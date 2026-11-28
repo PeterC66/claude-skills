@@ -359,6 +359,57 @@ class PickAnchorNearTheCentre(unittest.TestCase):
         # ...and the tie between them still goes to the nearer, Tesco (1.45 km).
         self.assertEqual(got["atco"], "0190NSC30586")
 
+    # ---- drop_undrawable rule 3: a route that only grazes the rim is not the town's
+    # (same draft: the X1 and X1a were drafted as "Yatton - Bristol / Weston-super-
+    # Mare" on Tesco in Congresbury, 1.45 km out; the B1's one stop in the circle is
+    # Cadbury Court, 0.80 km out on the Congresbury road, and it stays).
+    CADBURY = ("0190NSC31075", "Cadbury Court", 51.38024, -2.8108)
+
+    def _yatton_services(self):
+        cur, stops = self._db(self.YATTON + [self.CADBURY], {
+            "0190NSC30577": self.A370, "0190NSC30581": self.A370, "0190NSC30586": self.A370,
+            "0190NSC31129": self.VILLAGE, "0190NSC31125": self.VILLAGE,
+            "0190NSC31075": ("B1",)})
+        svcs = [{"route": r} for r in ("B1", "X1", "X10", "X11", "X1a")]
+        return cur, stops, svcs
+
+    def test_a_route_that_only_grazes_the_rim_is_dropped_with_its_nearest_stop_and_the_flag(self):
+        cur, stops, svcs = self._yatton_services()
+        kept, dropped = bt.drop_undrawable(cur, svcs, stops, -1, 1.6, centre=self.CENTRE)
+        self.assertEqual([s["route"] for s in kept], ["B1", "X10", "X11"])
+        self.assertEqual([r for r, _ in dropped], ["X1", "X1a"])
+        why = dict(dropped)["X1"]
+        # this fixture's Tesco is the southbound stop, 1.48 km; the northbound
+        # 0190NSC30585 at 1.45 km is not in it
+        self.assertIn("Tesco (0190NSC30586), is 1.48 km", why)
+        self.assertIn("beyond the 1.2 km", why)
+        self.assertIn("--serve-km 1.53", why)
+
+    def test_the_flag_it_names_keeps_the_route(self):
+        cur, stops, svcs = self._yatton_services()
+        kept, dropped = bt.drop_undrawable(cur, svcs, stops, -1, 1.6, centre=self.CENTRE, serve_km=1.53)
+        self.assertEqual(dropped, [])
+        self.assertEqual(len(kept), 5)
+
+    def test_half_the_radius_would_have_dropped_the_b1_and_is_not_the_default(self):
+        # The line is three quarters of the radius, read off the sample; the
+        # anchor's half-radius would drop Cadbury Court's B1 at 0.80 km.
+        cur, stops, svcs = self._yatton_services()
+        kept, _ = bt.drop_undrawable(cur, svcs, stops, -1, 1.6, centre=self.CENTRE, serve_km=0.79)
+        self.assertNotIn("B1", [s["route"] for s in kept])
+        kept, _ = bt.drop_undrawable(cur, svcs, stops, -1, 1.6, centre=self.CENTRE)
+        self.assertIn("B1", [s["route"] for s in kept])
+
+    def test_no_centre_or_a_reach_at_the_radius_turns_the_rule_off(self):
+        cur, stops, svcs = self._yatton_services()
+        for kw in ({}, {"centre": self.CENTRE, "serve_km": 1.6}):
+            kept, dropped = bt.drop_undrawable(cur, svcs, stops, -1, 1.6, **kw)
+            self.assertEqual(dropped, [], kw)
+
+    def test_bootstrap_main_passes_the_centre_so_the_rule_is_live(self):
+        src = open(bt.__file__, encoding="utf-8").read()
+        self.assertRegex(src, r'drop_undrawable\(cur, facts\["services"\], stops, a\.expiring_days, a\.radius_km,\s*\n\s*centre=\(geo\["lat"\],geo\["lon"\]\), serve_km=a\.serve_km\)')
+
 
 class RouteFarStop(unittest.TestCase):
     """The draft external spoke: the far end of a route that actually calls here."""

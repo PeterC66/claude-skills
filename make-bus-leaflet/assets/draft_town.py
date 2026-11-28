@@ -1088,11 +1088,18 @@ def internal_roads_block(termini, merged_away=()):
     Taunton end) printed "to Merriott" on the road to Taunton, and Chudleigh
     Knighton, Folkestone, Yatton and Bedlington did the same (buses-data
     Development Docs/phase1-zero-touch-rerun_2026-11-28.md).
+
+    `sheetEndNames: True` because those same values are each end's OWN place, read
+    off its far stop, so a side whose line ends on the sheet can print its name
+    beside the terminus badge (frame_gaps.js sheetEndNames()). A hand config's
+    termini are destination captions instead -- High Wycombe Aldi's 27, a loop from
+    the Post Office, has `end: "Totteridge"` -- so the key is the drafter's alone
+    and not implied by terminiLiteral.
     """
     return {"focus": {"coreKm": 0.9, "comp": 0.3},
             "roadLabelMax": 16, "badgeEvery": 70,
             "termini": {r: t for r, t in termini.items() if r not in merged_away},
-            "terminiLiteral": True}
+            "terminiLiteral": True, "sheetEndNames": True}
 
 
 def describe_route(route, town, externals, termini, lead_of=None):
@@ -1269,6 +1276,11 @@ def main():
                     help="A5: drop a service whose GTFS registration ends within this many "
                          "days of the build. Negative turns the rule off. See "
                          "bootstrap_town.py's drop_undrawable().")
+    ap.add_argument("--serve-km", type=float, default=None,
+                    help="a service must call at a stop within this many km of the centre to be "
+                         "this town's; one that only grazes the rim of the circle goes to "
+                         "notOnLeaflet[]. Default three quarters of --radius-km. See "
+                         "bootstrap_town.py's drop_undrawable().")
     ap.add_argument("--max-edge-km", type=float, default=2.5,
                     help="town-edge cap for the drawn buffer stops (derive_intown)")
     ap.add_argument("--buses-root", default=None)
@@ -1298,6 +1310,8 @@ def main():
                 "--expiring-days", str(a.expiring_days)]
     if a.centre:
         scaffold += ["--centre", a.centre]
+    if a.serve_km is not None:
+        scaffold += ["--serve-km", str(a.serve_km)]
     out = run(scaffold)
     print(out)
     m = re.search(r"^S1 dir: (.+)$", out, re.M)

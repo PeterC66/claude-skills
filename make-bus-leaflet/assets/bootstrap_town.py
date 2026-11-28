@@ -167,8 +167,8 @@ def pick_anchor(cur, stops, centre=None, radius_km=None):
     return {"atco":sid,"name":m[1],"routes":n,"lat":m[2],"lon":m[3],
             "namedStation":bool(named)}
 
-def drop_undrawable(cur, services, stops, expiring_days, radius_km):
-    """A5 -- the two services a draft should never have carried, both read off GTFS.
+def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None, serve_km=None):
+    """A5 -- the services a draft should never have carried, all read off GTFS.
 
     Returns (kept, [(route, why), ...]); draft_town.py writes both into the S1
     record, the kept as `services[]` and the dropped as `notOnLeaflet[]`.
@@ -178,8 +178,8 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km):
     registration good to June 2027, and Wisbech's X46 runs to May 2027; the live
     sheets carry neither, and no rule reading GTFS can say why. Those are decisions
     a person makes and writes into `notOnLeaflet[]` with a reason (Peter, 2026-09-22).
-    These two are the cases where the FEED ITSELF says the route does not belong on
-    a sheet for this town.
+    These are the cases where the FEED ITSELF says the route does not belong on a
+    sheet for this town.
 
     1. THE REGISTRATION HAS RUN OUT, or is about to. `validTo` is the last date any
        calendar row of this route's town-serving trips covers. Whippet's 101 was
@@ -198,11 +198,33 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km):
        Neots places); the town half of it is this guard, and on a town whose
        prefix block sits inside its radius it is expected to drop nothing at all.
        That is the correct outcome for a guard, not a reason to leave it out.
+
+    3. IT ONLY GRAZES THE RIM. A stop inside the circle is not a stop in the town:
+       the circle is a search radius, and a trunk road passing a village picks up
+       its outermost quarter. Yatton (buses-data Phase 1b, 28 Nov 2026, after
+       claude-skills #412) drafted the X1 and X1a as "Yatton - Bristol /
+       Weston-super-Mare" because they call at Tesco in Congresbury, 1.45 km from
+       Yatton's centre on a 1.6 km circle; neither enters Yatton. So a route must
+       call within `serve_km` of `centre`, three quarters of the radius by default.
+       The line was read off the 30-town Phase 1b sample, not chosen: at 1.2 km it
+       keeps every route that calls in the town's own NaPTAN locality (Ferndown's
+       704 at 1.11, Gerrards Cross's 808 at 0.98, Darlaston's 11 and 79 at 0.84),
+       bar Borrowash's IF, whose stops are all in Spondon, and drops 23 that touch
+       only the outer quarter -- among them East Rainton's 454,
+       the one route its external drew, and nine in Cleadon. Half the radius, the
+       line #412 uses for the anchor, would have dropped those four as well. With
+       no centre (no caller does this) the rule is off; --serve-km at or past
+       --radius-km turns it off too.
     """
     today=time.strftime("%Y%m%d")
     horizon=(None if expiring_days<0
              else time.strftime("%Y%m%d", time.localtime(time.time()+expiring_days*86400)))
     in_radius={s[0] for s in stops}
+    reach=(radius_km*0.75 if serve_km is None else serve_km)
+    dist={}
+    if centre is not None:
+        dist={s[0]:_km(centre[0],centre[1],s[2],s[3]) for s in stops}
+    name={s[0]:s[1] for s in stops}
     kept,dropped=[],[]
     for s in services:
         vt=s.get("validTo")
@@ -226,6 +248,15 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km):
                     f"no stop within {radius_km} km of the centre -- it qualified on the "
                     f"ATCO prefix alone. Widen --radius-km if the town really reaches it."))
                 continue
+            if dist and reach < radius_km:
+                near=min(called & in_radius, key=lambda x:(dist[x],x))
+                if dist[near] > reach:
+                    dropped.append((s["route"],
+                        f"it only grazes the rim -- its nearest stop, {name.get(near) or near} "
+                        f"({near}), is {dist[near]:.2f} km from the centre, beyond the "
+                        f"{reach:g} km a service must reach to be this town's, so it never "
+                        f"enters the town. Use --serve-km {dist[near]+0.05:.2f} to draft it anyway."))
+                    continue
         kept.append(s)
     return kept,dropped
 
@@ -401,6 +432,11 @@ def main():
                          "many days of today. 0 drops only the ones that have already "
                          "run out; a negative number turns the rule off and drafts "
                          "every service the feed carries.")
+    ap.add_argument("--serve-km",type=float,default=None,
+                    help="a service must call at a stop within this many km of the centre to be "
+                         "this town's; one that only grazes the rim of the circle goes to "
+                         "notOnLeaflet[]. Default three quarters of --radius-km. See "
+                         "bootstrap_town.py's drop_undrawable().")
     ap.add_argument("--db", default=None,
                    help="this region's sqlite. NO DEFAULT - every region is treated the same (see _gtfs/regions.json); $GTFS_DB also works.")
     ap.add_argument("--out",default=".")
@@ -425,7 +461,8 @@ def main():
     prefixes,prefix_counts=dominant_prefixes(stops)
     anchor=pick_anchor(cur,stops,(geo["lat"],geo["lon"]),a.radius_km)
     facts=gtfs_query.query(a.db, prefixes=prefixes, town=a.town)
-    services,dropped=drop_undrawable(cur, facts["services"], stops, a.expiring_days, a.radius_km)
+    services,dropped=drop_undrawable(cur, facts["services"], stops, a.expiring_days, a.radius_km,
+                                     centre=(geo["lat"],geo["lon"]), serve_km=a.serve_km)
     for route,why in dropped:
         print(f"  DROPPED {route}: {why}")
 
@@ -537,7 +574,7 @@ def main():
     # reviewer has no way to disagree with a decision nothing wrote down. OA-436.
     if dropped:
         R.append(f"\n## Services the feed carries and this draft DROPPED ({len(dropped)})")
-        R.append("Both rules read GTFS and neither is a judgement about whether the route "
+        R.append("Every rule here reads GTFS and none is a judgement about whether the route "
                  "is worth drawing -- that decision belongs in the town's `notOnLeaflet[]`. "
                  "If one of these is wrong, the flag to override it is in the reason.")
         for route,why in dropped:

@@ -99,8 +99,7 @@
 //                                      // rotationDeg 0. Absent => no arrow (gate-safe).
 //     badgeEvery:70,                  // route badge spacing along lines (mm)
 //     termini:{ r:{start:"X",end:"Y",gap:"Z"} } // arrow labels per cut end (falls back to terminiLabels); gap: design.gapExits devices (OA-519)
-//     terminiLiteral:true,            // each cut takes ITS side's label, never the other's (draft_town.py sets it; frame_gaps.js cutLabels). Absent => a single cut takes the one configured label.
-//     sheetEndNames:true,             // a side whose line ENDS on the sheet prints its own termini name beside its terminus badge -- for drafted termini, which name each end's own place, never hand captions (draft_town.py sets it; frame_gaps.js sheetEndNames). Absent => an on-sheet end is unnamed.
+//     terminiLiteral:true,            // each cut takes ITS side's label, never the other's (draft_town.py sets it; frame_gaps.js cutLabels). Absent => a single cut takes the one configured label. Its sibling sheetEndNames:true: a side whose line ENDS on the sheet prints its own termini name beside its terminus badge -- for drafted termini, which name each end's own place, never hand captions (draft_town.py sets it; frame_gaps.js sheetEndNames). Absent => an on-sheet end is unnamed.
 //   }
 // The build-version stamp is READ here (LEAFLET_VERSION env, else routes.json
 // "version") and passed to footerBand, which ACCEPTS AND IGNORES it: printing the
@@ -205,7 +204,7 @@ const { drawServicesPanel, readMinorityNotes } = require(_dep('services_panel.js
 const { complexityLadder, coreBoxGeometry, partnerBoxFit, partnerBoxGeometry, drawPartnerBox, thinKeep } = require(_dep('complexity_ladder.js'));
 const { northArrow } = require(_dep('north_arrow.js'));
 const { smoothCasingWidths, drawnLaneCasings } = require(_dep('casing_width.js'));
-const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames } = require(_dep('frame_gaps.js'));
+const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, queueSheetEndNames } = require(_dep('frame_gaps.js'));
 const TS = require(_dep('trunk_segments.js'));
 const { featureLabels } = require(_dep('feature_labels.js'));
 const { placePointer, pointerOn, inkFromSvg } = require(_dep('place_pointer.js'));
@@ -2238,24 +2237,7 @@ if(IR && TRIM){
     return Math.hypot(dx,dy)-(a.r+b.r);
   };
   const badgeClash=(x,y,w,h,r)=>bboxes.some(b=>-badgeGap(b,{x,y,w,h,r}) > TBOL);
-  /* AN END THAT FINISHES ON THE SHEET IS NAMED THERE, in a drafted config.
-   *
-   * A hand-built town's frame is the town, so a route that ends on it ends at a
-   * stop a reader can see named among the others, and its terminus badge alone
-   * says "it ends here". A DRAFTED config's frame is whatever the route geometry
-   * spans, and on Yatton (buses-data Phase 1b, 28 Nov 2026, after claude-skills
-   * #412) that took in Worle and Wrington: the B1 and the X10 ended on the sheet
-   * with a badge and no name, nothing on the page said where, and the build
-   * reported 0 warnings. draft_town.py writes each end's name into
-   * internalRoads.termini read off the same chain the matcher draws, and #411's
-   * cutLabels() gave a cut end that name and held an on-sheet end's back. This
-   * prints it beside the terminus badge -- the plain name, not "to X", because the
-   * line stops there -- through the labeller as a mustPlace label, so a name that
-   * cannot be placed is reported rather than lost. Gated on its own key,
-   * internalRoads.sheetEndNames, which only draft_town.py sets -- not on
-   * terminiLiteral, because a hand config's termini are destination captions
-   * (High Wycombe Aldi's 27 would read "Totteridge" at the Aldi loop) -- so every
-   * hand-built sheet is byte-identical; the rule is frame_gaps.js sheetEndNames(). */
+  // name: an on-sheet end's own name, drafted configs only (frame_gaps.js sheetEndNames, queueSheetEndNames).
   const termBadge=(p,r,grp,name)=>{
     if(inCore(p)) return;                                      // coreBox owns the centre
     // and never on an end whose run was dropped as a stub (see clipOutCore)
@@ -2347,20 +2329,7 @@ if(IR && TRIM){
       noteBadge(bpx,bpy,2.6+bs.xw,bs.h,2.6);
       reserve(bpx-2.8-bs.xw,bpy-bs.h-0.2,bpx+2.8+bs.xw,bpy+bs.h+0.2,
               'the '+list.join('/')+' terminus badge');
-      // The on-sheet end's own name (sheetEndNames(), at termBadge above). One label per distinct name;
-      // a name shared by two routes' ends prints in black, as a shared "to X" does.
-      const named=ms.filter(m=>m.name);
-      if(named.length){
-        const own=[bpx-2.9-bs.xw,bpy-bs.h-0.3,bpx+2.9+bs.xw,bpy+bs.h+0.3];
-        const byName=new Map();
-        for(const m of named){ if(!byName.has(m.name)) byName.set(m.name,new Set()); byName.get(m.name).add(m.r); }
-        for(const [text,rs] of byName){
-          const col=rs.size===1?inkOnWhite(C[[...rs][0]]||'#333'):'#111';
-          if(LAB) LAB.add({ id:'termend:'+[...rs].join('-')+'@'+bpx.toFixed(1)+','+bpy.toFixed(1),
-            at:[bpx,bpy], own, ownMarks:[own], text, size:2.7, fill:col, priority:20, wrap:false, mustPlace:true });
-          else placeLabel(bpx, bpy, text, 2.7, col, false, null, own);
-        }
-      }
+      queueSheetEndNames(ms, bpx, bpy, bs, { C, LAB, inkOnWhite, placeLabel });
     }
   }
   // -- consolidate frame-cut termini into ONE box per exit cluster (item 5,
@@ -2602,9 +2571,7 @@ if(IR && TRIM){
     symbols:pois.map(poiSite).filter(Boolean).map(q=>[q.x-POI_HALF,q.y-POI_HALF,q.x+POI_HALF,q.y+POI_HALF]),
     ink:new Labeller({ page:[W,H] }).stampSvg(s, (st,w)=>new Set(Object.values(C).concat(TRUNKCFG.color).map(v=>String(v).toLowerCase())).has(String(st).toLowerCase())||(w>=0.5&&rawLumHex(st)<0.62)).ink });
   for(const r of order){ const tr=TRIM[r]; if(!tr)continue;
-    const closed = tr.pts.length>2 && Math.hypot(tr.pts[0][0]-tr.pts[tr.pts.length-1][0], tr.pts[0][1]-tr.pts[tr.pts.length-1][1])<2;
-    // Each on-sheet end's own name, drafted configs only (see termBadge).
-    const nm=sheetEndNames(((IR.termini||{})[r])||{},tr,IR.sheetEndNames===true);
+    const closed = tr.pts.length>2 && Math.hypot(tr.pts[0][0]-tr.pts[tr.pts.length-1][0], tr.pts[0][1]-tr.pts[tr.pts.length-1][1])<2, nm=sheetEndNames(((IR.termini||{})[r])||{},tr,IR.sheetEndNames===true);
     if(!closed){
       if(!tr.endCut   && tr.pts.length>=2 && inFrame(tr.pts[tr.pts.length-1])){
         const g=badgeGroup(r,segIdxOf(tr,tr.pts.length-2));

@@ -154,4 +154,24 @@ function sheetEndNames(lt, tr, on) {
            end: tr.endCut ? null : name(lt.end) };
 }
 
-module.exports = { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, OUT_AND_BACK };
+// Queue the names sheetEndNames() gave a terminus-badge cluster, once its badge stack
+// is drawn and reserved at (bx, by). `ms` are the cluster's events, each {r, name?};
+// `bs` is badgeStack()'s {xw, h}. The plain name, not "to X", because the line stops
+// there, and through the labeller as mustPlace, so a name that cannot be placed is
+// reported rather than lost. One label per distinct name; a name two routes' ends
+// share prints in black, as a shared "to X" does. With no named member it does
+// nothing, which is every hand-built sheet.
+function queueSheetEndNames(ms, bx, by, bs, { C, LAB, inkOnWhite, placeLabel }) {
+  const byName = new Map();
+  for (const m of ms) if (m.name) { if (!byName.has(m.name)) byName.set(m.name, new Set()); byName.get(m.name).add(m.r); }
+  if (!byName.size) return;
+  const own = [bx - 2.9 - bs.xw, by - bs.h - 0.3, bx + 2.9 + bs.xw, by + bs.h + 0.3];
+  for (const [text, rs] of byName) {
+    const col = rs.size === 1 ? inkOnWhite(C[[...rs][0]] || '#333') : '#111';
+    if (LAB) LAB.add({ id: 'termend:' + [...rs].join('-') + '@' + bx.toFixed(1) + ',' + by.toFixed(1),
+      at: [bx, by], own, ownMarks: [own], text, size: 2.7, fill: col, priority: 20, wrap: false, mustPlace: true });
+    else placeLabel(bx, by, text, 2.7, col, false, null, own);
+  }
+}
+
+module.exports = { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, queueSheetEndNames, OUT_AND_BACK };

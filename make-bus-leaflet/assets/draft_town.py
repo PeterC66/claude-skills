@@ -469,24 +469,25 @@ def spoke_for_route(chain, ll, prefix, anchor_ll, namer, town=None):
     Chatteris off Ramsey's 303. It is reported, not drawn -- a second spoke is a
     bearing/collision decision a human should make.
     """
+    def _in_town(a):
+        v = namer.in_town(a, town) if town else None
+        return a.startswith(prefix) if v is None else v
+
     best = None
     for d in chain.get("canonical") or chain.get("directions") or []:
         stops = [a for a in d["stops"] if a in ll]
         if len(stops) < 2:
             continue
+        span = _pass_span(stops, ll, anchor_ll, _in_town)
+        if span is None:
+            continue                          # this pattern never comes near the town
         end = stops[-1]
         dist = km_between(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1])
         if best is None or dist > best[0]:
-            best = (dist, stops)
+            best = (dist, stops, span)
     if not best or best[0] < 1.0:            # never leaves town -> no spoke
         return None
-    dist, stops = best
-
-    def _in_town(a):
-        v = namer.in_town(a, town) if town else None
-        return a.startswith(prefix) if v is None else v
-
-    first_in, last_in = _pass_span(stops, ll, anchor_ll, _in_town)
+    dist, stops, (first_in, last_in) = best
     primary = _arm_spoke(stops[last_in:], ll, anchor_ll, namer, town)
     if not primary:
         return None
@@ -526,6 +527,12 @@ def _pass_span(stops, ll, anchor_ll, in_town):
         return idx[0], idx[-1]
     near = min(range(len(stops)), key=lambda i: km_between(
         anchor_ll[0], anchor_ll[1], ll[stops[i]][0], ll[stops[i]][1]))
+    # NOR A PATTERN THAT NEVER COMES NEAR. A town's ATCO block can reach a town miles
+    # away: Chard's also holds Frome, 60 km off, whose own route 30 then chained as
+    # Chard's, and the re-run drew Chard's 30 "to Frome ~7 min". A pattern whose
+    # nearest stop is more than PASS_KM out does not pass this town; None says so.
+    if km_between(anchor_ll[0], anchor_ll[1], ll[stops[near]][0], ll[stops[near]][1]) > PASS_KM:
+        return None
     return near, near
 
 
@@ -587,6 +594,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
 
 
 SAME_ROAD_DEG = 30       # two ends of one route this close in bearing are one road
+PASS_KM = 3.0            # a pattern whose nearest stop is farther out does not pass the town
 
 
 def _bearing_gap(a, b):
@@ -616,7 +624,10 @@ def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
         stops = [a for a in d["stops"] if a in ll]
         if len(stops) < 2:
             continue
-        first_in, last_in = _pass_span(stops, ll, anchor_ll, in_town)
+        span = _pass_span(stops, ll, anchor_ll, in_town)
+        if span is None:
+            continue
+        first_in, last_in = span
         cands.append((0, stops[last_in:]))
         cands.append((1, stops[:first_in + 1][::-1]))
     out = []

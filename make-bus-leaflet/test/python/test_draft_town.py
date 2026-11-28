@@ -1111,6 +1111,17 @@ class EveryRoadOutGetsItsOwnSpoke(unittest.TestCase):
         sp = self._spoke(["T001", "E001", "E002"], ["T001", "E001"])
         self.assertEqual(self._labels(sp), ["Fareast"])
 
+    def test_a_pattern_that_never_comes_near_the_town_draws_nothing(self):
+        # Chard's block also holds Frome, 60 km off, and Frome's own route 30 chained
+        # as Chard's: "30 to Frome ~7 min". Its nearest stop is far beyond PASS_KM.
+        self.ll.update({"F001": _at(10), "F002": _at(11)})
+        self.namer = _namer(self, [_stop("T001", "Town"), _stop("E001", "Eastby"),
+                                   _stop("E002", "Fareast"), _stop("F001", "Frome"),
+                                   _stop("F002", "Lower Keyford")])
+        sp = self._spoke(["T001", "E001", "E002"], ["F001", "F002"])
+        self.assertEqual(self._labels(sp), ["Fareast"])
+        self.assertIsNone(self._spoke(["F001", "F002"]))
+
     def test_a_second_end_on_the_same_bearing_is_the_same_road(self):
         # Wendens Ambo's 319: Haverhill one way, Withersfield beside it the other.
         self.ll["E009"] = (ANCHOR[0] + 0.004, ANCHOR[1] + 0.06)        # ~10 deg off east

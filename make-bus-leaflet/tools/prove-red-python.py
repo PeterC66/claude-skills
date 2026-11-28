@@ -1575,6 +1575,11 @@ MUTATIONS = [
      "to": '        if False:'},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a pattern that never comes near the town is split at its nearest stop anyway, so Chard's block draws Frome's own route 30 as Chard's, ~7 min",
+     "find": '    if km_between(anchor_ll[0], anchor_ll[1], ll[stops[near]][0], ll[stops[near]][1]) > PASS_KM:',
+     "to": '    if False:'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "an impossible journey time is accepted, so Truro prints as two minutes away",
      "find": '    if mins < 1 or km / (mins / 60) > MAX_KMH:',
      "to": '    if mins < 1:'},

@@ -441,6 +441,12 @@ def main():
       "anchor":anchor["atco"] if anchor else "<no anchor found>",
       "anchorLabel":qualify_anchor(anchor["name"] if anchor else "<bus station>", a.town),
       "atcoPrefix":prefixes[0],
+      # EVERY block the services above were drafted from, for scaffold_town.py's S1
+      # pull and draft_town.py's chains. With only `atcoPrefix` carried on, a town
+      # spanning two blocks drafted routes that S1 never recorded and S2 never chained
+      # -- Yatton's X1 and X1a, printed "Yatton - <dest>" (buses-data Phase 1 trial,
+      # 2026-11-28). Underscored: scaffolding, not a key of the shipped config.
+      "_atcoPrefixes":prefixes,
       "titleColor":palette.get(order[0],"#4477AA") if order else "#4477AA",
       # A15: the estate's own answer, not the drafter's first guess. Measured across
       # the ten shipped configs on 2026-09-22: four towns carry comp 0.3 with core

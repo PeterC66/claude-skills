@@ -48,7 +48,7 @@ Usage:
       [--radius-km 1.6] [--buses-root "C:\\Buses\\buses-data"] [--db PATH]
       [--max-edge-km 2.5]
 """
-import argparse, json, math, os, re, shutil, sqlite3, subprocess, sys, time
+import argparse, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, time
 import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
 import urllib.parse, urllib.request
 from datetime import date
@@ -73,6 +73,50 @@ def node(*args, cwd=None, check=True):
     exe = shutil.which("node") or "node"
     argv = [os.path.join(HERE, a) if i == 0 else a for i, a in enumerate(args)]
     return run([exe, *argv], cwd=cwd, check=check)
+
+
+def node_rc(*args, cwd=None):
+    """Run a node script from this folder and return its exit code, echoing a failure's
+    output -- for the one step whose refusal the drafter reads rather than dies on."""
+    exe = shutil.which("node") or "node"
+    p = subprocess.run([exe, os.path.join(HERE, args[0]), *args[1:]], cwd=cwd,
+                       capture_output=True, text=True, encoding="utf-8")
+    if p.returncode:
+        sys.stderr.write(p.stdout + "\n" + p.stderr + "\n")
+    return p.returncode
+
+
+FEATURE_LABEL_REFUSAL = re.compile(
+    r'^\[internal\] feature: label "(.+)" is set to labelPos:"auto", but no spot')
+
+
+def feature_label_refusals(warnings_path):
+    """build-warnings.txt -> (feature labels refused for want of room, other BLOCKING lines).
+
+    Read from the BLOCKING section only; a label that merely moved is not in it."""
+    try:
+        text = open(warnings_path, encoding="utf-8").read()
+    except OSError:
+        return [], []
+    m = re.search(r"^--- BLOCKING \(\d+\) ---\n(.*?)(?=^--- |\Z)", text, re.M | re.S)
+    labels, other = [], []
+    for line in (m.group(1).splitlines() if m else []):
+        if not line.strip():
+            continue
+        hit = FEATURE_LABEL_REFUSAL.match(line)
+        (labels if hit else other).append(hit.group(1) if hit else line)
+    return labels, other
+
+
+def retract_feature_labels(draft, labels):
+    """Draw these features with no label: `labelPos: null` is the engine's own "no
+    label here" (the `_none` placeholder below uses it). The line, its key and its
+    name in the config are kept, so a reviewer can place the label by hand."""
+    want = set(labels)
+    for f in draft.get("features", []):
+        if f.get("label") in want and f.get("labelPos") == "auto":
+            f["labelPos"] = None
+    return draft
 
 
 def km_between(la1, lo1, la2, lo2):
@@ -123,6 +167,21 @@ class PlaceNamer:
     SETTLEMENT = ("town", "village", "city", "suburb", "hamlet")
     WIDER = ("municipality", "county", "state_district")
     ADMIN = re.compile(r"(shire|\bDistrict\b|\bBorough\b|\bCounty\b|\bCouncil\b)\s*$", re.I)
+    # A DISTRICT IN THE `city` SLOT, which ADMIN cannot see because its name carries no
+    # admin word. Measured in the Phase 1 trial (buses-data, 2026-11-28): the stop at
+    # Haverhill answers {suburb: "Haverhill", city: "West Suffolk"}, and Babraham's and
+    # Wendens Ambo's sheets printed "West Suffolk" as a destination. A compass-point
+    # district reads as a place to nobody, so it is no answer and the suburb -- here the
+    # town itself -- is used. "City of Nottingham" and "City of Westminster" are the
+    # unitary-authority spelling of a real place, so they lose the prefix rather than
+    # the answer.
+    DISTRICT_CITY = re.compile(r"^(North|South|East|West|Mid|Central|Greater)\s+\S", re.I)
+    CITY_OF = re.compile(r"^City of\s+", re.I)
+    # A NaPTAN locality that is its parent's centre: "Leek Town Centre" (parent Leek),
+    # "Sheffield Centre". The trial's sheets named those as destinations where every
+    # hand-built map says "Leek" -- a bus goes TO Leek, and the stop it ends at is a
+    # detail of Leek.
+    CENTRE = re.compile(r"^(.*?\S)\s+(Town Centre|City Centre|Centre)$")
 
     def __init__(self, naptan_db=None, delay=1.1):
         self.cache = {}
@@ -204,6 +263,10 @@ class PlaceNamer:
         addr = r.get("address", {})
         for k in self.SETTLEMENT:
             v = addr.get(k)
+            if v and k == "city":
+                v = self.CITY_OF.sub("", v)
+                if self.DISTRICT_CITY.match(v):
+                    continue
             if v and not self.ADMIN.search(v):
                 return self.tidy(v), True
         for k in self.WIDER:                       # too coarse to trust as a place
@@ -214,8 +277,11 @@ class PlaceNamer:
     def name(self, stop_id, lat, lon):
         """-> (name, confident). name is never None; an unresolved stop keeps its
         own stop-level identity so the draft still renders, flagged not-confident."""
-        loc, _parent = self.locality(stop_id)
+        loc, parent = self.locality(stop_id)
         if loc:
+            m = self.CENTRE.match(loc)
+            if m and (parent == m.group(1) or m.group(2) != "Centre"):
+                return m.group(1), True       # "Leek Town Centre" is Leek
             return loc, True                  # NaPTAN is authoritative; no call needed
         key = stop_id[:9]
         if key not in self.cache:
@@ -294,6 +360,12 @@ def gtfs_full_chains(db, routes, prefix):
     dropped by it are counted and printed, so the scoping is visible rather than
     silent. See OA-097.
     """
+    # EVERY BLOCK THE TOWN SPANS, not the first. bootstrap_town.py keeps each ATCO block
+    # holding 12% or more of the in-radius stops and drafts services from all of them,
+    # so a town whose stops sit in two blocks had routes in its config with no chain:
+    # Yatton's X1 and X1a (Bristol - Weston) and Upper Saxondale's 657 were in the
+    # Services panel as "Yatton - <dest>" and drawn nowhere. Phase 1 trial, 2026-11-28.
+    prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix)
     con = sqlite3.connect(db); cur = con.cursor()
     out = {}
     dropped_total = 0
@@ -304,11 +376,12 @@ def gtfs_full_chains(db, routes, prefix):
             out[route] = {"directions": [], "canonical": [], "all": []}
             continue
         ph = ",".join("?" * len(route_ids))
+        like = " OR ".join("s.stop_id LIKE ?" for _ in prefixes)
         in_town = {r[0] for r in cur.execute(
             "SELECT DISTINCT t.trip_id FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id "
             "JOIN stops s ON s.stop_id=st.stop_id "
-            "WHERE t.route_id IN (%s) AND s.stop_id LIKE ?" % ph,
-            route_ids + [prefix + "%"])}
+            "WHERE t.route_id IN (%s) AND (%s)" % (ph, like),
+            route_ids + [p + "%" for p in prefixes])}
         groups = {}
         for rid in route_ids:
             for tid, headsign, did in cur.execute(
@@ -353,7 +426,7 @@ def gtfs_full_chains(db, routes, prefix):
         for tid in in_town:
             for (sid,) in cur.execute(
                     "SELECT stop_id FROM stop_times WHERE trip_id=?", (tid,)):
-                if sid.startswith(prefix) and sid not in kept:
+                if sid.startswith(prefixes) and sid not in kept:
                     missed[sid] = missed.get(sid, 0) + 1
         for sid, n in sorted(missed.items(), key=lambda kv: -kv[1]):
             nm = cur.execute("SELECT stop_name FROM stops WHERE stop_id=?", (sid,)).fetchone()
@@ -362,7 +435,7 @@ def gtfs_full_chains(db, routes, prefix):
                   f"Decide whether it should -- see OA-175.")
     con.close()
     if dropped_total:
-        print(f"  chains scoped to {prefix}*: dropped {dropped_total} trip(s) on same-numbered "
+        print(f"  chains scoped to {'*, '.join(prefixes)}*: dropped {dropped_total} trip(s) on same-numbered "
               f"routes that never call at this town (see OA-097)")
     return out
 
@@ -396,34 +469,92 @@ def spoke_for_route(chain, ll, prefix, anchor_ll, namer, town=None):
     Chatteris off Ramsey's 303. It is reported, not drawn -- a second spoke is a
     bearing/collision decision a human should make.
     """
+    def _in_town(a):
+        v = namer.in_town(a, town) if town else None
+        return a.startswith(prefix) if v is None else v
+
     best = None
     for d in chain.get("canonical") or chain.get("directions") or []:
         stops = [a for a in d["stops"] if a in ll]
         if len(stops) < 2:
             continue
+        span = _pass_span(stops, ll, anchor_ll, _in_town)
+        if span is None:
+            continue                          # this pattern never comes near the town
         end = stops[-1]
         dist = km_between(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1])
         if best is None or dist > best[0]:
-            best = (dist, stops)
+            best = (dist, stops, span)
     if not best or best[0] < 1.0:            # never leaves town -> no spoke
         return None
-    dist, stops = best
-
-    def _in_town(a):
-        v = namer.in_town(a, town) if town else None
-        return a.startswith(prefix) if v is None else v
-
-    last_in_town = max((i for i, a in enumerate(stops) if _in_town(a)), default=-1)
-    outward = stops[last_in_town + 1:] if last_in_town >= 0 else stops
-    if not outward:
+    dist, stops, (first_in, last_in) = best
+    primary = _arm_spoke(stops[last_in:], ll, anchor_ll, namer, town)
+    if not primary:
         return None
-    places, parents, seen = [], {}, set()
+    places = primary["stops"]
+    # A through service reaches a second place the chosen direction never names.
+    other = None
+    for d in chain.get("canonical") or chain.get("directions") or []:
+        ds = [x for x in d["stops"] if x in ll]
+        if len(ds) < 2:
+            continue
+        for x in (ds[0], ds[-1]):
+            if _in_town(x):
+                continue
+            nm, _ok = namer.name(x, ll[x][0], ll[x][1])
+            if nm and nm not in places and km_between(
+                    anchor_ll[0], anchor_ll[1], ll[x][0], ll[x][1]) >= 1.0:
+                other = nm
+    primary.update({"far_km": round(dist, 1), "otherEnd": other,
+                    "endChoice": _end_candidates(chain, ll, anchor_ll, namer, primary["label"])})
+    primary["arms"] = _other_arms(chain, ll, anchor_ll, namer, town, _in_town, primary)
+    return primary
+
+
+def _pass_span(stops, ll, anchor_ll, in_town):
+    """(first, last) index of where a chain passes the town.
+
+    The town's own stops where the chain has any. Where it has NONE -- the route skirts
+    the town, or the town's NaPTAN block is not its locality -- the one stop nearest the
+    anchor, so that the chain is still split where it passes. Until the Phase 1 trial
+    (buses-data, 2026-11-28) a chain with no in-town stop was treated as all outward,
+    and the spoke then listed both ends as one journey: East Rainton's 454 drawn with
+    Fatfield "on the way to" Easington Lane, which lie on opposite sides of the town,
+    and Bedlington's 57A to North Shields drawn via Ashington, which is the other way.
+    """
+    idx = [i for i, a in enumerate(stops) if in_town(a)]
+    if idx:
+        return idx[0], idx[-1]
+    near = min(range(len(stops)), key=lambda i: km_between(
+        anchor_ll[0], anchor_ll[1], ll[stops[i]][0], ll[stops[i]][1]))
+    # NOR A PATTERN THAT NEVER COMES NEAR. A town's ATCO block can reach a town miles
+    # away: Chard's also holds Frome, 60 km off, whose own route 30 then chained as
+    # Chard's, and the re-run drew Chard's 30 "to Frome ~7 min". A pattern whose
+    # nearest stop is more than PASS_KM out does not pass this town; None says so.
+    if km_between(anchor_ll[0], anchor_ll[1], ll[stops[near]][0], ll[stops[near]][1]) > PASS_KM:
+        return None
+    return near, near
+
+
+def _arm_spoke(arm, ll, anchor_ll, namer, town):
+    """One spoke from one arm: `arm[0]` is where the bus leaves the town, the rest is
+    its road out, in travel order. None when the arm names nowhere 1 km or more out.
+
+    Returns label, ordered stops, bearing, and `fromStop` / `toStop` -- the two stops
+    the journey time is measured between (see arm_minutes)."""
+    if len(arm) < 2:
+        return None
+    origin, outward = arm[0], arm[1:]
+    end = outward[-1]
+    if km_between(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1]) < 1.0:
+        return None
+    places, parents, sure, seen = [], {}, {}, set()
     for a in outward:
         if town and namer.of_town(a, town):
             continue                          # the town's own outskirts, not a destination
         nm, ok = namer.name(a, ll[a][0], ll[a][1])
-        if nm and nm not in seen:
-            seen.add(nm); places.append(nm if ok else f"{nm} <check>")
+        if nm and nm not in seen and nm != town:
+            seen.add(nm); places.append(nm); sure[nm] = ok
             parents[nm] = namer.locality(a)[1]
     if not places:
         return None
@@ -432,9 +563,16 @@ def spoke_for_route(chain, ll, prefix, anchor_ll, namer, town=None):
     # early, so dedup-by-first-sighting left the spoke labelled "Newtown" -- a
     # suburb standing in for the town, which is the same class of error as
     # "Whittlesey" standing in for Pondersbridge.
-    term, _ok = namer.name(outward[-1], ll[outward[-1]][0], ll[outward[-1]][1])
+    term, _ok = namer.name(end, ll[end][0], ll[end][1])
     if term in places:
         places = [p for p in places if p != term] + [term]
+    # A terminus nobody could name is not the destination to print. Until the Phase 1
+    # trial the re-ordering above dropped its doubt flag, so a district answer
+    # ("West Suffolk", "City of Nottingham") went out as a confident destination. The
+    # last confident place on the road is where the reader is told it goes; only if
+    # there is none does the spoke keep the flagged name, for review to replace.
+    while len(places) > 1 and not sure[places[-1]]:
+        places.pop()
     # Fold the terminus's own suburbs into it. NaPTAN's ParentLocalityName makes
     # Stanground and Fletton parts of Peterborough, Hartford and Sapley parts of
     # Huntingdon, Westry part of March -- and a spoke naming three suburbs before
@@ -449,24 +587,67 @@ def spoke_for_route(chain, ll, prefix, anchor_ll, namer, town=None):
         mids = places[:-1]
         step = len(mids) / MAX_INTERMEDIATE
         places = [mids[int(i * step)] for i in range(MAX_INTERMEDIATE)] + [places[-1]]
-    end = outward[-1]
+    places = [p if sure[p] else f"{p} <check>" for p in places]
     bearing = _bearing(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1])
-    # A through service reaches a second place the chosen direction never names.
-    other = None
-    for d in chain.get("canonical") or chain.get("directions") or []:
-        ds = [x for x in d["stops"] if x in ll]
-        if len(ds) < 2:
-            continue
-        for x in (ds[0], ds[-1]):
-            if _in_town(x):
-                continue
-            nm, _ok = namer.name(x, ll[x][0], ll[x][1])
-            if nm and nm not in places and km_between(
-                    anchor_ll[0], anchor_ll[1], ll[x][0], ll[x][1]) >= 1.0:
-                other = nm
     return {"label": places[-1], "stops": places, "bearing": round(bearing),
-            "far_km": round(dist, 1), "otherEnd": other,
-            "endChoice": _end_candidates(chain, ll, anchor_ll, namer, places[-1])}
+            "fromStop": origin, "toStop": end}
+
+
+SAME_ROAD_DEG = 30       # two ends of one route this close in bearing are one road
+PASS_KM = 3.0            # a pattern whose nearest stop is farther out does not pass the town
+
+
+def _bearing_gap(a, b):
+    d = abs(a - b) % 360
+    return min(d, 360 - d)
+
+
+def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
+    """Every OTHER end of a through route, each as a spoke of its own.
+
+    A spoke is one road out of town, so a route that runs through has two, and until
+    the Phase 1 trial (buses-data, 2026-11-28) the second was only reported, never
+    drawn: Sandbach's external omitted Crewe and Alsager, Barkisland's Huddersfield and
+    West Vale, Chard's Axminster, Babraham's Cambridge, all with the internal sheet's
+    arrows pointing to them. A passenger reads a missing
+    end as "you cannot get there from here".
+
+    Each direction's OUTBOUND arm is a real journey away from the town, so those come
+    first. The part BEFORE the town, read backwards, is used only where no direction
+    leaves that way -- a feed carrying one direction of a route. An arm is dropped when
+    it names the same place as a spoke already kept, or ends at a place that spoke
+    calls at (a short working along the same road).
+    """
+    kept = [primary]
+    cands = []
+    for d in chain.get("canonical") or chain.get("directions") or []:
+        stops = [a for a in d["stops"] if a in ll]
+        if len(stops) < 2:
+            continue
+        span = _pass_span(stops, ll, anchor_ll, in_town)
+        if span is None:
+            continue
+        first_in, last_in = span
+        cands.append((0, stops[last_in:]))
+        cands.append((1, stops[:first_in + 1][::-1]))
+    out = []
+    for _rank, arm in sorted(cands, key=lambda c: c[0]):
+        sp = _arm_spoke(arm, ll, anchor_ll, namer, town)
+        if not sp:
+            continue
+        if any(sp["label"] == k["label"] or sp["label"] in k["stops"]
+               or k["label"] in sp["stops"] for k in kept):
+            continue
+        # Within SAME_ROAD_DEG of a spoke already kept, it is the same road out under
+        # another name, not the other end: the re-run of the Phase 1 trial drew Wendens
+        # Ambo's 319 to Haverhill AND to Withersfield beside it (18 degrees apart), and
+        # Perranarworthal's 36S to Truro and to Penair, a part of Truro (20 degrees).
+        if any(_bearing_gap(sp["bearing"], k["bearing"]) < SAME_ROAD_DEG for k in kept):
+            continue
+        sp["far_km"] = round(km_between(anchor_ll[0], anchor_ll[1],
+                                        ll[sp["toStop"]][0], ll[sp["toStop"]][1]), 1)
+        kept.append(sp); out.append(sp)
+    return out
 
 
 def _end_candidates(chain, ll, anchor_ll, namer, chosen):
@@ -843,6 +1024,107 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
     return ends or None
 
 
+def describe_route(route, town, externals, termini, lead_of=None):
+    """The Services panel's title for a route, in the house form -> str.
+
+    "<Town> – A" for one road out, "<Town> – A / B" for a route through the town
+    (March's 56, "March – Manea / Wisbech"), and "<Town> Town Service" for one that
+    never leaves (Wisbech's 66). The ends are the route's own spokes, or its LEAD's
+    when it was merged onto another line; then the internal sheet's termini.
+
+    What it never prints is the fallback it replaces: the first GTFS headsign, which is
+    a stop ("Durham Road - South Street", "Middelburg Square F3", "BASFORD BRIDGE LANE
+    BOT"), the town itself ("Matlock - Matlock" for a circular), or bootstrap's
+    template placeholder ("Wendens Ambo - <dest>"). All three were printed on the
+    Phase 1 trial's sheets (buses-data, 2026-11-28).
+    """
+    key = route
+    if lead_of and not any(e["route"] == route for e in externals):
+        key = lead_of.get(route, route)
+    ends = []
+    for e in externals:
+        if e["route"] == key and e["label"] not in ends and "<check>" not in e["label"]:
+            ends.append(e["label"])
+    if not ends:
+        for v in (termini.get(key) or {}).values():
+            if v and v != town and "<check>" not in v and v not in ends:
+                ends.append(v)
+    if not ends:
+        return f"{town} Town Service"
+    return f"{town} – {' / '.join(ends[:2])}"
+
+
+# ------------------------------------------------------- journey time, per spoke
+MAX_KMH = 65             # crow-fly; no bus in the estate averages more between stops
+
+
+def _secs(hms):
+    try:
+        h, m, s = str(hms).split(":")
+        return int(h) * 3600 + int(m) * 60 + int(s)
+    except (ValueError, AttributeError):
+        return None
+
+
+def arm_minutes(cur, route, from_stop, to_stop, ll, namer=None, sample=300):
+    """Median scheduled minutes for the journey a spoke DRAWS -> (minutes, why_not).
+
+    From `from_stop`, where the drawn arm leaves the town, to `to_stop`, the arm's
+    terminus -- or, on a trip that does not call at that exact stop, to its first call
+    in the terminus's NaPTAN locality. Both stops are the spoke's own, so the time
+    cannot come from another arm of the route.
+
+    WHY NOT gtfs_duration.py --fill, which this replaces in the unattended path only.
+    That tool is handed a route number and a destination NAME, times from the last
+    stop of the town's ATCO block on each trip, and falls back to whichever terminus
+    most trips reach. In the Phase 1 trial (buses-data, 2026-11-28) that put a time
+    from a different journey on six spokes: Chard's 99 to Taunton "~12 min" beside
+    the 30's 50, Rudloe's coach to Westminster "~23 min", Perranarworthal's Truro "~2"
+    and "~3", Chudleigh Knighton's Newton Abbot "~1", Ferndown's Hightown "~4" after
+    four villages. A drafter that knows which two stops it drew does not need to ask
+    by name. A time implying more than MAX_KMH crow-fly is refused as well, because a
+    number a reader acts on is better absent than wrong.
+    """
+    route_ids = [r[0] for r in cur.execute(
+        "SELECT route_id FROM routes WHERE route_short_name=?", (route,))]
+    if not route_ids:
+        return None, "the route is not in the feed"
+    ph = ",".join("?" * len(route_ids))
+    tids = [r[0] for r in cur.execute(
+        "SELECT DISTINCT t.trip_id FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id "
+        "WHERE t.route_id IN (%s) AND st.stop_id=? LIMIT ?" % ph,
+        route_ids + [from_stop, sample])]
+    to_loc = namer.locality(to_stop)[0] if namer else None
+    durs = []
+    for tid in tids:
+        rows = cur.execute(
+            "SELECT stop_id, departure_time, arrival_time FROM stop_times WHERE trip_id=? "
+            "ORDER BY CAST(stop_sequence AS INT)", (tid,)).fetchall()
+        i = j = None
+        for k, (sid, _d, _a) in enumerate(rows):
+            if sid == from_stop:
+                i, j = k, None                  # the LAST departure before the arrival
+            elif i is not None and j is None and sid == to_stop:
+                j = k
+        if i is not None and j is None and to_loc:
+            j = next((k for k in range(i + 1, len(rows))
+                      if namer.locality(rows[k][0])[0] == to_loc), None)
+        if i is None or j is None:
+            continue
+        t0 = _secs(rows[i][1] or rows[i][2])
+        t1 = _secs(rows[j][2] or rows[j][1])
+        if t0 is not None and t1 is not None and t1 >= t0:
+            durs.append((t1 - t0) / 60)
+    if len(durs) < 3:
+        return None, f"only {len(durs)} trip(s) run from the drawn stop to the drawn terminus"
+    mins = round(statistics.median(durs))
+    km = km_between(ll[from_stop][0], ll[from_stop][1], ll[to_stop][0], ll[to_stop][1])
+    if mins < 1 or km / (mins / 60) > MAX_KMH:
+        return None, (f"{mins} min for {km:.1f} km crow-fly is faster than {MAX_KMH} km/h, "
+                      f"so it is not this journey")
+    return mins, None
+
+
 # ------------------------------------------------------------------ Overpass
 # OA-339: this used to write {"elements": []} to `dest` when two tries failed,
 # which on disk is a town with no landmarks or no river. A failed pull is now a
@@ -953,6 +1235,9 @@ def main():
     s1 = m.group(1).strip()
     draft = json.load(open(os.path.join(s1, "routes.draft.json"), encoding="utf-8"))
     prefix = draft["atcoPrefix"]
+    # Every ATCO block bootstrap drafted services from (see gtfs_full_chains); the
+    # first stays `atcoPrefix`, which is what the generator reads for road labels.
+    prefixes = tuple(draft.pop("_atcoPrefixes", None) or [prefix])
 
     # ---- S1: GTFS-only verified-services.json (no bustimes/operator cross-check)
     # A5: bootstrap's drops travel in routes.draft.json and land in the S1 record's
@@ -969,10 +1254,13 @@ def main():
     s2 = node("stage.js", "new", "S2", cwd=town_dir)
     print("S2 dir:", s2)
 
-    chains = gtfs_full_chains(a.db, routes, prefix)
+    chains = gtfs_full_chains(a.db, routes, prefixes)
     json.dump(chains, open(os.path.join(s2, "routes_full_atco.json"), "w", encoding="utf-8"), ensure_ascii=False)
     all_atco = sorted(set(x for r in chains.values() for x in r["all"]))
-    ll, nm = gtfs_coords(a.db, all_atco)
+    # The anchor too, whether or not a kept chain calls at it: Greatham's anchor sat
+    # outside the block its chains were scoped to, had no coordinates, and S3 died on
+    # a KeyError (Phase 1 trial, 2026-11-28).
+    ll, nm = gtfs_coords(a.db, sorted(set(all_atco) | {draft["anchor"]}))
     json.dump(ll, open(os.path.join(s2, "atco2ll.json"), "w", encoding="utf-8"), ensure_ascii=False)
     json.dump(nm, open(os.path.join(s2, "atco2name.json"), "w", encoding="utf-8"), ensure_ascii=False)
     missing_coords = [x for x in all_atco if x not in ll]
@@ -980,6 +1268,15 @@ def main():
         print(f"WARNING: {len(missing_coords)}/{len(all_atco)} stops have no GTFS lat/lon")
 
     intown_cfg = {"prefix": prefix, "buf": 1, "anchor": draft["anchor"], "maxEdgeKm": a.max_edge_km}
+    # derive_intown.js takes one prefix; the town's other blocks reach it as extraCore,
+    # limited to the drafting radius so a block that also covers a neighbour does not
+    # make the neighbour "in town".
+    if len(prefixes) > 1 and draft["anchor"] in ll:
+        alat, alon = ll[draft["anchor"]]
+        extra = [x for x in all_atco if x in ll and x.startswith(prefixes[1:])
+                 and km_between(alat, alon, ll[x][0], ll[x][1]) <= a.radius_km]
+        if extra:
+            intown_cfg["extraCore"] = extra
     json.dump(intown_cfg, open(os.path.join(s2, "intown_cfg.json"), "w", encoding="utf-8"), ensure_ascii=False)
     node("derive_intown.js", os.path.join(s2, "routes_full_atco.json"), os.path.join(s2, "atco2ll.json"),
          os.path.join(s2, "intown_cfg.json"), os.path.join(s2, "routes_intown_atco.json"))
@@ -1003,6 +1300,17 @@ def main():
         d = overpass(feature_query(bbox, feat), os.path.join(s2, f"_feat_{feat['key']}.json"))
         features_geo[feat["key"]] = [[[p["lat"], p["lon"]] for p in el["geometry"]]
                                      for el in d.get("elements", []) if el.get("geometry")]
+    # A feature the drafter picked that Overpass returns no ink for is the drafter's
+    # mistake, not a fact about the town: Perranarworthal's was a river named "River",
+    # which matches no way, and S4 then refused its label for having no line under it.
+    # The draft retracts its own pick and says so in DRAFT-REVIEW.md.
+    feature_notes = []
+    for feat in list(draft.get("features", [])):
+        if not features_geo.get(feat["key"]):
+            draft["features"].remove(feat)
+            features_geo.pop(feat["key"], None)
+            feature_notes.append(f"{feat['type']} \"{feat['label']}\" was dropped: OpenStreetMap "
+                                 f"returned no line for it inside the map's box")
     json.dump(features_geo, open(os.path.join(s2, "features_geo.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
     # reachExtend for every route: without it (and with --max-edge-km's tight
@@ -1096,20 +1404,29 @@ def main():
         key=lambda s: str(s["route"]),
         what="draft_town S1 gtfs-services.json")
     externals, termini, unnamed, through, end_choices = [], {}, [], [], []
+    primary_of = {}          # route -> its first spoke, which the variant test reads
     for r in draft.get("routeOrder", routes):
         ch = chains.get(r)
         if not ch:
             continue
-        sp = spoke_for_route(ch, ll, prefix, anchor_ll, namer, a.town)
+        sp = spoke_for_route(ch, ll, prefixes, anchor_ll, namer, a.town)
         if sp:
             svc = facts_by_route.get(r, {})
-            externals.append({"route": r, "label": sp["label"], "days": svc.get("days", ""),
-                              "bearing": sp["bearing"], "side": "up", "stops": sp["stops"]})
-            if "<check>" in sp["label"]:
-                unnamed.append(f"external spoke {r} -> {sp['label']}")
-            if sp.get("otherEnd"):
-                through.append(f"{r} also reaches {sp['otherEnd']} (it runs THROUGH "
-                               f"the town; only {sp['label']} gets a spoke)")
+            for arm in [sp, *sp.get("arms", [])]:
+                externals.append({"route": r, "label": arm["label"], "days": svc.get("days", ""),
+                                  "bearing": arm["bearing"], "side": "up", "stops": arm["stops"],
+                                  "_from": arm["fromStop"], "_to": arm["toStop"]})
+                if "<check>" in arm["label"]:
+                    unnamed.append(f"external spoke {r} -> {arm['label']}")
+            primary_of[r] = externals[-1 - len(sp.get("arms", []))]
+            drawn = {arm["label"] for arm in sp.get("arms", [])}
+            for arm in sp.get("arms", []):
+                through.append(f"{r} runs THROUGH the town: it has a spoke to {sp['label']} "
+                               f"and a second to {arm['label']}")
+            if sp.get("otherEnd") and sp["otherEnd"] not in drawn and not any(
+                    sp["otherEnd"] in arm["stops"] for arm in sp.get("arms", [])):
+                through.append(f"{r} also reaches {sp['otherEnd']}, which no spoke draws "
+                               f"(it is on no arm that leaves the town by its own road)")
             # OA-436, in place of A13: the label is a CHOICE wherever the route's
             # own patterns offer more than one end. See _end_candidates().
             if sp.get("endChoice"):
@@ -1133,7 +1450,7 @@ def main():
                 end_choices.append(f"**{r}** got NO spoke, yet its own patterns reach {places} "
                                    f"-- a route that ends where it started reads as never "
                                    f"leaving town. Decide whether it needs one")
-        t = termini_for_route(ch, ll, prefix, namer, a.town)
+        t = termini_for_route(ch, ll, prefixes, namer, a.town)
         if t:
             termini[r] = t
             for v in t.values():
@@ -1149,7 +1466,7 @@ def main():
     # goes, taken from the spokes before the merge removes the members' own
     # entries. See variant_families() for why the stop list was not enough.
     paths = json.load(open(os.path.join(s2, "routes_paths.json"), encoding="utf-8"))
-    spoke_dest = {e["route"]: e for e in externals}
+    spoke_dest = dict(primary_of)
     families, fam_rejected = variant_families(all_services, paths, spoke_dest)
     for lead, member, why in fam_rejected:
         print(f"  NOT merged onto {lead}: {member} -- {why}")
@@ -1208,18 +1525,28 @@ def main():
     lead_of = {m: lead for lead, members in families.items() for m in members}
     for r in list(draft.get("internalDesc", {})):
         f = facts_by_route.get(r, {})
-        # A variant merged onto its family's spoke has no external[] entry of its
-        # own, so look up the LEAD's destination -- otherwise it falls back to the
-        # GTFS headsign, which is the street-name trap all over again ("Ramsey -
-        # Bus Station" for 301S/301V/301X).
-        key = r if any(e["route"] == r for e in externals) else lead_of.get(r, r)
-        dest = next((e["label"] for e in externals if e["route"] == key), None)
-        if not dest:
-            dest = (f.get("headsigns") or f.get("termini") or ["<dest>"])[0]
-        draft["internalDesc"][r] = [f"{a.town} - {dest}", f.get("days", "")]
+        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of),
+                                    f.get("days", "")]
+    # Journey times, from the two stops each spoke is drawn between (arm_minutes).
+    times_left = []
+    con = sqlite3.connect(a.db); cur = con.cursor()
+    for e in externals:
+        mins, why = arm_minutes(cur, e["route"], e["_from"], e["_to"], ll, namer)
+        if mins is not None:
+            e["minutesToDestination"] = mins
+        else:
+            times_left.append(f"{e['route']} to {e['label']}: {why}")
+    con.close()
+    for e in externals:
+        e.pop("_from", None); e.pop("_to", None)
     pin_north(draft)
     draft["validFrom"] = date.today().strftime("%B %Y")
     draft["version"] = "1.0"
+    # The sheets say what they are. Without this both footers credit a bustimes.org
+    # cross-check that never ran, and the watermark the module docstring promises was
+    # on no sheet of the Phase 1 trial (buses-data, 2026-11-28). The generators read it
+    # (gen_internal.js / gen_external_radial.js); a person deletes it at the S1 pass.
+    draft["unreviewedDraft"] = True
     draft["_bootstrap"] = ("Tier-2 auto-draft (process-efficiency-plan item 8, "
                            + date.today().isoformat() + "): unattended, unreviewed. See "
                            "DRAFT-REVIEW.md before treating this as a real leaflet.")
@@ -1228,12 +1555,12 @@ def main():
     rj = os.path.join(s3, "routes.json")
     json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 
-    # approximate journey times -- every built town carries these
-    print("filling minutesToDestination...")
-    run([py, os.path.join(HERE, "gtfs_duration.py"), prefix, "--fill", rj, "--db", a.db], check=False)
-    draft = json.load(open(rj, encoding="utf-8"))
+    # approximate journey times -- every built town carries these; arm_minutes() filled
+    # them above from each spoke's own two stops.
     filled = sum(1 for e in draft.get("external", []) if "minutesToDestination" in e)
     print(f"  {filled}/{len(draft.get('external', []))} spokes have a journey time")
+    for t in times_left:
+        print(f"    no time: {t}")
 
     node("stage.js", "commit", "S3", s3, "--outputs", "routes.json",
          "--note", "Tier-2 auto-draft: internalRoads + reverse-geocoded place names + GTFS durations",
@@ -1250,7 +1577,31 @@ def main():
     # the sheets are drawn without them -- Chatteris v1.1 stamped after and both
     # footers read no "build 1.0" until the sheets were redrawn.
     node("stage.js", "stamps", s4, cwd=town_dir)
-    node("build_s4.js", cwd=s4)
+    rc = node_rc("build_s4.js", cwd=s4)
+    refused = feature_label_refusals(os.path.join(s4, "build-warnings.txt")) if rc else ([], [])
+    if rc and refused[0]:
+        # THE DRAFTER RETRACTS ITS OWN PICK. bootstrap_town.py chose these features and
+        # "auto" placed their labels, and the engine found no clear spot for the name --
+        # 13 of the 15 S4 refusals in the Phase 1 trial (buses-data, 2026-11-28), "A11"
+        # included, so no rule about the label's length would have prevented them. The
+        # refusal is right and stays: what changes is that an unattended draft draws
+        # the line unlabelled, in a new S3 run, rather than stopping on a choice nobody
+        # made. A refusal of anything else still stops the draft, as before.
+        draft = retract_feature_labels(draft, refused[0])
+        feature_notes += [f"the label \"{t}\" was left off: the engine found no clear spot "
+                          f"on the line for it (the line is still drawn)" for t in refused[0]]
+        s3 = node("stage.js", "new", "S3", cwd=town_dir)
+        rj = os.path.join(s3, "routes.json")
+        json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+        node("stage.js", "commit", "S3", s3, "--outputs", "routes.json",
+             "--note", "Tier-2 auto-draft: feature labels the engine had no room for left off: "
+                       + "; ".join(refused[0]), cwd=town_dir)
+        node("stage.js", "pull", "S3", s4, cwd=town_dir)
+        node("stage.js", "stamps", s4, cwd=town_dir)
+        rc = node_rc("build_s4.js", cwd=s4)
+    if rc:
+        raise SystemExit(f"command failed ({rc}): build_s4.js -- see "
+                         f"{os.path.join(s4, 'build-warnings.txt')}")
     # corridors_report.json is the engine's own confirmation of the bundles the
     # merge above proposed. s4-s5-build-and-render.md: "a family that warns should
     # be dropped, not shipped" -- so it is surfaced rather than silently accepted.
@@ -1286,8 +1637,12 @@ def main():
     end_choice_block = ("\n".join(f"    - {c}" for c in end_choices)
                         if end_choices else
                         "    - (every spoke had exactly one candidate end)")
+    through = [t for t in through if t.split(" ", 1)[0] not in merged_away]
     through_block = ("\n".join(f"    - {t}" for t in through)
                      or "    - (none -- every route ends in this town)")
+    feature_block = "\n".join(f"   - {t}" for t in feature_notes)
+    times_block = ("\n".join(f"    - {t}" for t in times_left)
+                   or "    - (every spoke has one)")
     if band == "GREEN":
         amber_block = ""
     else:
@@ -1324,6 +1679,7 @@ Before this ships as a real leaflet:
 {nocheck}
    Search the config and both maps for `<check>` and replace by hand.
 5. **{"No linear feature (river/canal/railway/road) was found or drawn -- add one by hand once you've confirmed a candidate." if draft["features"][0].get("key") == "_none" else "Linear feature(s) were auto-picked by bootstrap_town.py (top OSM ranked candidates) and never confirmed -- check they're right and watch the river-blue palette clash."}**
+{feature_block}
 6. **POIs are un-approved** -- the full auto OSM set was drawn without the normal
    human "does this list look right" pass.
 7. **Palette is the untouched Tol-Bright default** -- not a deliberate choice, and not
@@ -1337,12 +1693,14 @@ Before this ships as a real leaflet:
    `references/s6-verify.md` before treating this as trustworthy.
 10. **`internalDesc` subtitles are auto-generated** from the derived terminus and
     GTFS days -- proofread the Services panel text.
-11. **The footer credits "bustimes.org (operator-verified)"** -- the engine's generic
-    default, and **not true** for this draft (see point 1). Left as-is rather than
-    editing the shared generator; override it by hand once the real S1 pass is done.
-12. **{filled}/{len(draft.get("external", []))} external spokes have a journey time.**
-    `gtfs_duration.py --fill` skips round-trip/circular services and anything with
-    fewer than 3 sampled trips -- fill the rest by hand or leave them absent.
+11. **Both sheets carry `unreviewedDraft: true`**, so the footer says the routes were
+    NOT cross-checked at bustimes.org or with the operators, and each sheet is
+    watermarked as an unreviewed draft. Delete the key once the real S1 pass is done
+    and the footer's bustimes.org credit becomes true.
+12. **{filled}/{len(draft.get("external", []))} external spokes have a journey time**, each
+    timed between the two stops that spoke is drawn between. A spoke is left without
+    one rather than given a number from another journey:
+{times_block}
 13. **Check the external map's spoke count against the Services legend** --
     `gen_external_radial.js` drops a spoke whose label box collides with another;
     fix `side`/`bearing` for any route that went missing. Spoke bearings were
@@ -1356,12 +1714,11 @@ Before this ships as a real leaflet:
     ends name the same destination -- but that is still a claim worth eyeballing.
 {rejected_block}
     {"**The engine's corridors_report.json flags these as weakly-overlapping (<0.6) -- s4-s5-build-and-render.md says drop a family that warns: " + "; ".join(weak_families) + "**" if weak_families else "The engine's overlap report raised no warnings." if families else ""}
-15. **Routes running THROUGH the town reach a second destination that has no spoke.**
-    A spoke is one direction of travel, so a through service can only draw one of its
-    two ends and the other is silently absent from "Buses from {a.town} to nearby
-    places" -- which reads to a passenger as "you cannot get there from here". Decide
-    for each whether to add a second spoke (pick a `bearing` and re-check collisions)
-    or to accept the omission:
+15. **Routes running THROUGH the town get a spoke for each road out.** A spoke is one
+    road away from the town, so a through service is drawn twice, once to each end,
+    rather than leaving one end absent from "Buses from {a.town} to nearby places"
+    (which reads to a passenger as "you cannot get there from here"). Check each pair
+    is two real ends, and any end listed as drawn by no spoke:
 {through_block}
 16. **Where a spoke's label was a CHOICE, these are the ends it was chosen between.**
     The drafter picks the farthest end of the route's own stop patterns, which is a
@@ -1382,7 +1739,7 @@ Recommended next step: work through `references/s1-services.md` for a real S1 pa
     if unnamed:
         print(f"  {len(unnamed)} place name(s) flagged <check>")
     if through:
-        print(f"  {len(through)} through-route destination(s) with no spoke -- see DRAFT-REVIEW item 15")
+        print(f"  {len(through)} through-route note(s) -- see DRAFT-REVIEW item 15")
 
 
 if __name__ == "__main__":

@@ -84,8 +84,12 @@ def main():
     print(run(boot))
     draft=json.load(open(os.path.join(s1,"routes.draft.json"),encoding="utf-8"))
     prefix=draft.get("atcoPrefix")
+    # Every block bootstrap drafted services from, not only the first: with one, a town
+    # spanning two blocks had routes in its draft that this S1 record never listed
+    # (Yatton's X1, buses-data Phase 1 trial, 2026-11-28).
+    prefixes=draft.get("_atcoPrefixes") or ([prefix] if prefix else [])
     if prefix:
-        run([py, os.path.join(HERE,"gtfs_query.py"), prefix, "--town", a.town,
+        run([py, os.path.join(HERE,"gtfs_query.py"), *prefixes, "--town", a.town,
              "--db", a.db, "--out", os.path.join(s1,"gtfs-services.json")])
     else:
         # A draft with no atcoPrefix is a REFUSAL, not an absence, and it silently costs
@@ -101,7 +105,7 @@ def main():
     try:
         tp=json.load(open(tp_path,encoding="utf-8"))
         if a.town not in tp and prefix:
-            entry={"prefixes":[prefix]}
+            entry={"prefixes":list(prefixes)}
             # Record the region on EVERY town. There is no default region (buses-data OA-370
             # stopped greg.load() reading `_default`), so a town without it is refused by the
             # monthly refresh; before 2026-08-21 such a town was diffed against the default

@@ -1491,8 +1491,8 @@ MUTATIONS = [
     # sheet reproduces byte-for-byte for ever and every gate is green over it.
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "PlaceNamer.name reverse-geocodes before consulting NaPTAN, which is the ordering that put Whittlesey on a published sheet",
-     "find": '        loc, _parent = self.locality(stop_id)\n        if loc:\n            return loc, True                  # NaPTAN is authoritative; no call needed',
-     "to": '        loc, _parent = self.locality(stop_id)\n        if False:\n            return loc, True                  # NaPTAN is authoritative; no call needed'},
+     "find": '        loc, parent = self.locality(stop_id)\n        if loc:\n',
+     "to": '        loc, parent = self.locality(stop_id)\n        if False:\n'},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "in_town folds the town's own outlying parts in, which re-creates the fault it replaced: Ramsey Heights then sits after Bury and Wistow and both villages are thrown off the spoke",
@@ -1547,6 +1547,43 @@ MUTATIONS = [
      "find": '    a = math.sin(dla / 2) ** 2 + math.cos(math.radians(la1)) * math.cos(math.radians(la2)) * math.sin(dlo / 2) ** 2',
      "to": '    a = math.sin(dla / 2) ** 2 + math.sin(dlo / 2) ** 2'},
 
+    # The Phase 1 trial's silent faults (buses-data, 2026-11-28): each of these put
+    # something false on an unattended sheet that every gate passed.
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a compass-point district in Nominatim's city slot is accepted again, so Haverhill prints as West Suffolk",
+     "find": '                if self.DISTRICT_CITY.match(v):\n                    continue',
+     "to": '                if False:\n                    continue'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "an unconfident terminus is kept as the label, so a district answer goes out as a confident destination",
+     "find": '    while len(places) > 1 and not sure[places[-1]]:',
+     "to": '    while False:'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a through route's other road out is never drawn, so Sandbach loses Crewe and Alsager and Chard loses Axminster",
+     "find": '    primary["arms"] = _other_arms(chain, ll, anchor_ll, namer, town, _in_town, primary)',
+     "to": '    primary["arms"] = []'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a chain with no in-town stop is read as all outward, so East Rainton's 454 draws Fatfield on the way to Easington Lane",
+     "find": '    near = min(range(len(stops)), key=lambda i: km_between(',
+     "to": '    near = min(range(1), key=lambda i: km_between('},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a second end on the same bearing is drawn, so Wendens Ambo's 319 goes to Haverhill and to Withersfield beside it",
+     "find": '        if any(_bearing_gap(sp["bearing"], k["bearing"]) < SAME_ROAD_DEG for k in kept):',
+     "to": '        if False:'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a pattern that never comes near the town is split at its nearest stop anyway, so Chard's block draws Frome's own route 30 as Chard's, ~7 min",
+     "find": '    if km_between(anchor_ll[0], anchor_ll[1], ll[stops[near]][0], ll[stops[near]][1]) > PASS_KM:',
+     "to": '    if False:'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "an impossible journey time is accepted, so Truro prints as two minutes away",
+     "find": '    if mins < 1 or km / (mins / 60) > MAX_KMH:',
+     "to": '    if mins < 1:'},
+
     # ---------------------------------------------------------------- scaffold_town.py
     # The one module that runs BEFORE every human gate in the pipeline, once per
     # town, from a person's hand. Its output is what the S1 reviewer reviews, so
@@ -1574,7 +1611,7 @@ MUTATIONS = [
 
     {"suite": "test_scaffold_town.py", "file": "scaffold_town.py",
      "what": "gtfs_query is asked for the TOWN NAME rather than the ATCO prefix the bootstrap derived, which matches no stop and produces an empty, plausible service set",
-     "find": '        run([py, os.path.join(HERE,"gtfs_query.py"), prefix, "--town", a.town,',
+     "find": '        run([py, os.path.join(HERE,"gtfs_query.py"), *prefixes, "--town", a.town,',
      "to": '        run([py, os.path.join(HERE,"gtfs_query.py"), a.town, "--town", a.town,'},
 
     {"suite": "test_scaffold_town.py", "file": "scaffold_town.py",

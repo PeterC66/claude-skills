@@ -1111,6 +1111,14 @@ class EveryRoadOutGetsItsOwnSpoke(unittest.TestCase):
         sp = self._spoke(["T001", "E001", "E002"], ["T001", "E001"])
         self.assertEqual(self._labels(sp), ["Fareast"])
 
+    def test_a_second_end_on_the_same_bearing_is_the_same_road(self):
+        # Wendens Ambo's 319: Haverhill one way, Withersfield beside it the other.
+        self.ll["E009"] = (ANCHOR[0] + 0.004, ANCHOR[1] + 0.06)        # ~10 deg off east
+        self.namer = _namer(self, [_stop("T001", "Town"), _stop("E001", "Eastby"),
+                                   _stop("E002", "Fareast"), _stop("E009", "Besideast")])
+        sp = self._spoke(["T001", "E001", "E002"], ["E009", "T001"])
+        self.assertEqual(self._labels(sp), ["Fareast"])
+
     def test_each_spoke_names_the_two_stops_its_time_is_measured_between(self):
         sp = self._spoke(["W002", "W001", "T001", "E001", "E002"])
         for arm in [sp, *sp["arms"]]:

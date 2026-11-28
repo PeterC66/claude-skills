@@ -1570,6 +1570,11 @@ MUTATIONS = [
      "to": '    near = min(range(1), key=lambda i: km_between('},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a second end on the same bearing is drawn, so Wendens Ambo's 319 goes to Haverhill and to Withersfield beside it",
+     "find": '        if any(_bearing_gap(sp["bearing"], k["bearing"]) < SAME_ROAD_DEG for k in kept):',
+     "to": '        if False:'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "an impossible journey time is accepted, so Truro prints as two minutes away",
      "find": '    if mins < 1 or km / (mins / 60) > MAX_KMH:',
      "to": '    if mins < 1:'},

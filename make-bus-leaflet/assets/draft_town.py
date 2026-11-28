@@ -586,6 +586,14 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
             "fromStop": origin, "toStop": end}
 
 
+SAME_ROAD_DEG = 30       # two ends of one route this close in bearing are one road
+
+
+def _bearing_gap(a, b):
+    d = abs(a - b) % 360
+    return min(d, 360 - d)
+
+
 def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
     """Every OTHER end of a through route, each as a spoke of its own.
 
@@ -618,6 +626,12 @@ def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
             continue
         if any(sp["label"] == k["label"] or sp["label"] in k["stops"]
                or k["label"] in sp["stops"] for k in kept):
+            continue
+        # Within SAME_ROAD_DEG of a spoke already kept, it is the same road out under
+        # another name, not the other end: the re-run of the Phase 1 trial drew Wendens
+        # Ambo's 319 to Haverhill AND to Withersfield beside it (18 degrees apart), and
+        # Perranarworthal's 36S to Truro and to Penair, a part of Truro (20 degrees).
+        if any(_bearing_gap(sp["bearing"], k["bearing"]) < SAME_ROAD_DEG for k in kept):
             continue
         sp["far_km"] = round(km_between(anchor_ll[0], anchor_ll[1],
                                         ll[sp["toStop"]][0], ll[sp["toStop"]][1]), 1)

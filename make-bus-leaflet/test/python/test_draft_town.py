@@ -1260,5 +1260,51 @@ class TheDraftRetractsALabelItCannotPlace(unittest.TestCase):
         self.assertEqual(len(out["features"]), 3)
 
 
+class ABundledVariantHasNoBadgeOfItsOwn(unittest.TestCase):
+    """Phase 1 re-run: Yatton's X1a was in no panel but still a grey badge on the X1."""
+
+    def draft(self):
+        return {"palette": {"X1": "#c00", "X1a": "#0c0", "X10": "#00c", "32": "#111", "X32": "#222"},
+                "textOn": {"X1": "#fff", "X1a": "#fff"},
+                "internalDesc": {"X1": ["Yatton – Bristol", "Daily"], "X1a": ["Yatton – Bristol", "Daily"]},
+                "routeOrder": ["X1a", "X1", "X10", "32", "X32"], "panelOrder": ["X1", "X1a", "X10"],
+                "operators": [{"name": "First", "routes": ["X1", "X1a"]}, {"name": "Stage", "routes": ["X1a"]}],
+                "orientationRoute": "X1a", "titleColor": "#0c0"}
+
+    def externals(self):
+        return [{"route": "X1", "label": "Bristol"}, {"route": "X1a", "label": "Bristol"},
+                {"route": "X1", "label": "Weston-super-Mare"}, {"route": "X10", "label": "Wrington"},
+                {"route": "32", "routes": ["32", "X32"], "label": "Peterborough"}]
+
+    def test_every_badge_on_a_spoke_has_a_colour_and_a_panel_line(self):
+        d = self.draft()
+        kept, away = dt.merge_variant_families(d, self.externals(), {"X1": ["X1a"]})
+        self.assertEqual(away, {"X1a"})
+        badges = [r for e in kept for r in (e.get("routes") or [e["route"]])]
+        self.assertNotIn("X1a", badges)
+        self.assertTrue(all(r in d["palette"] for r in badges))
+        self.assertEqual([e["label"] for e in kept if e["route"] == "X1"], ["Bristol", "Weston-super-Mare"])
+        self.assertNotIn("routes", kept[0])
+
+    def test_a_shared_spoke_of_separate_services_keeps_both(self):
+        kept, _ = dt.merge_variant_families(self.draft(), self.externals(), {"X1": ["X1a"]})
+        self.assertEqual([e.get("routes") for e in kept if e["route"] == "32"], [["32", "X32"]])
+
+    def test_the_member_leaves_every_route_keyed_map(self):
+        d = self.draft()
+        dt.merge_variant_families(d, self.externals(), {"X1": ["X1a"]})
+        self.assertNotIn("X1a", d["palette"]); self.assertNotIn("X1a", d["textOn"])
+        self.assertNotIn("X1a", d["internalDesc"])
+        self.assertEqual(d["routeOrder"], ["X1", "X10", "32", "X32"])
+        self.assertEqual(d["panelOrder"], ["X1", "X10"])
+        self.assertEqual(d["operators"], [{"name": "First", "routes": ["X1"]}])
+        self.assertEqual((d["orientationRoute"], d["titleColor"]), ("X1", "#c00"))
+
+    def test_no_family_changes_nothing(self):
+        d, ex = self.draft(), self.externals()
+        kept, away = dt.merge_variant_families(d, ex, {})
+        self.assertEqual((kept, away, d), (ex, set(), self.draft()))
+
+
 if __name__ == "__main__":
     unittest.main()

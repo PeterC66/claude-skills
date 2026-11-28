@@ -950,6 +950,58 @@ def variant_families(services, paths=None, dest=None):
     return {lead: sorted(m) for lead, m in fam.items()}, rejected
 
 
+def merge_variant_families(draft, externals, families):
+    """Fold each family's members onto its lead -> (externals kept, members merged away).
+
+    `draft` is changed in place; `families` is variant_families()'s {lead: [members]}.
+
+    A12 -- A MERGED MEMBER IS TAKEN OUT OF EVERY ROUTE-KEYED MAP, which until OA-436
+    the merge did not do. It removed 301S/301V/301X from external[] and recorded the
+    family in internalCorridors, but bootstrap_town.py had already given each of them
+    its own palette colour, its own routeOrder and panelOrder slot, its own
+    internalDesc line and its own row under the operator -- so the draft still shipped
+    twelve routes where the live St Ives map has nine, and the Services panel listed
+    three variants that no line on either sheet draws. A route merged onto another's
+    line is not a route this map has; it is a member of one. The internalCorridors
+    entry main() writes is where it still exists.
+
+    AND OFF THE LEAD'S SPOKE, which OA-436 missed. The lead's spoke was still given
+    `routes: [lead, *members]`, so gen_external_radial.js stacked a badge for every
+    member on it -- in grey, because the member no longer had a palette colour -- and
+    the badge named a route that no Services panel lists. Five of the Phase 1 re-run's
+    nineteen pairs carried one (Greatham's 36A, Perranarworthal's 32A, Rudloe's 10A,
+    Yatton's X1a, Babraham's 13A; buses-data, 2026-11-28). Ramsey's published sheet is
+    the precedent: its 301S/301V/301X are in internalCorridors and on no spoke, no
+    palette and no panel, and its 301 spoke carries the 301 alone. A spoke's routes[]
+    is for SEPARATE services sharing one destination (High Wycombe, Whittlesey's 32 and
+    X32), every one of them in the palette and the panel; a bundled member is not one.
+    """
+    merged_away = {m for members in families.values() for m in members}
+    kept = [e for e in externals if e["route"] not in merged_away]
+    for e in kept:
+        if isinstance(e.get("routes"), list):
+            e["routes"] = [r for r in e["routes"] if r not in merged_away]
+            if e["routes"] in ([], [e["route"]]):
+                del e["routes"]
+    if not merged_away:
+        return kept, merged_away
+    for key in ("palette", "textOn", "internalDesc"):
+        if isinstance(draft.get(key), dict):
+            draft[key] = {r: v for r, v in draft[key].items() if r not in merged_away}
+    for key in ("routeOrder", "panelOrder"):
+        if isinstance(draft.get(key), list):
+            draft[key] = [r for r in draft[key] if r not in merged_away]
+    draft["operators"] = [o for o in ({**o, "routes": [r for r in o.get("routes", [])
+                                                       if r not in merged_away]}
+                                      for o in draft.get("operators", []))
+                          if o["routes"]]
+    if draft.get("orientationRoute") in merged_away:
+        draft["orientationRoute"] = (draft.get("routeOrder") or [""])[0]
+    if draft.get("routeOrder"):
+        draft["titleColor"] = draft["palette"].get(draft["routeOrder"][0], draft.get("titleColor"))
+    return kept, merged_away
+
+
 def decollide_bearings(spokes, min_gap=20):
     """Nudge spokes apart so two destinations don't overprint.
 
@@ -1489,42 +1541,11 @@ def main():
     families, fam_rejected = variant_families(all_services, paths, spoke_dest)
     for lead, member, why in fam_rejected:
         print(f"  NOT merged onto {lead}: {member} -- {why}")
-    merged_away = {m for members in families.values() for m in members}
-    kept = []
-    for e in externals:
-        if e["route"] in merged_away:
-            continue
-        members = families.get(e["route"])
-        if members:
-            e["routes"] = [e["route"], *members]
-        kept.append(e)
-    externals = decollide_bearings(kept)
+    externals, merged_away = merge_variant_families(draft, externals, families)
+    externals = decollide_bearings(externals)
     draft["external"] = externals
-    # A12 -- AND TAKE THE MERGED MEMBERS OUT OF EVERY ROUTE-KEYED MAP, which until
-    # OA-436 the merge did not do. It removed 301S/301V/301X from external[] and
-    # recorded the family in internalCorridors, but bootstrap_town.py had already
-    # given each of them its own palette colour, its own routeOrder and panelOrder
-    # slot, its own internalDesc line and its own row under the operator -- so the
-    # draft still shipped twelve routes where the live St Ives map has nine, and the
-    # Services panel listed three variants that no line on either sheet draws. A
-    # route merged onto another's line is not a route this map has; it is a member
-    # of one. The internalCorridors entry below is where it still exists.
     if merged_away:
-        for key in ("palette", "textOn", "internalDesc"):
-            if isinstance(draft.get(key), dict):
-                draft[key] = {r: v for r, v in draft[key].items() if r not in merged_away}
-        for key in ("routeOrder", "panelOrder"):
-            if isinstance(draft.get(key), list):
-                draft[key] = [r for r in draft[key] if r not in merged_away]
-        draft["operators"] = [o for o in ({**o, "routes": [r for r in o.get("routes", [])
-                                                           if r not in merged_away]}
-                                          for o in draft.get("operators", []))
-                              if o["routes"]]
-        if draft.get("orientationRoute") in merged_away:
-            draft["orientationRoute"] = (draft["routeOrder"] or [""])[0]
-        if draft.get("routeOrder"):
-            draft["titleColor"] = draft["palette"].get(draft["routeOrder"][0], draft["titleColor"])
-        print(f"  merged variants removed from palette/order/desc/operators: "
+        print(f"  merged variants removed from the spokes and palette/order/desc/operators: "
               f"{', '.join(sorted(merged_away))}")
     # internalRoads: THE standard drawing model -- all 7 built towns use it. Gates
     # route badges, "to X" terminus arrows, road names/labels, the north arrow, the
@@ -1725,8 +1746,10 @@ Before this ships as a real leaflet:
     compass bearings derived from the stops.
 14. **{f"Route variants were bundled into one line/spoke: {json.dumps(families)}" if families else "No route variants were bundled."}**
     A bundled member has been taken out of the palette, the route order, the Services
-    panel and the operator list: it is a badge on the lead's spoke and its stops are
-    already on the lead's line. It was only bundled because at least
+    panel, the operator list and the lead's spoke: it is drawn as the lead, under the
+    lead's number, and its stops are already on the lead's line. If a passenger needs
+    its own number, give it a panel line AND a palette colour, never one without the other.
+    It was only bundled because at least
     {int(MIN_CORUN*100)}% of the stops this map draws for it are the lead's AND both
     ends name the same destination -- but that is still a claim worth eyeballing.
 {rejected_block}

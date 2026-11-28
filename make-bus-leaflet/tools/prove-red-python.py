@@ -1711,8 +1711,13 @@ MUTATIONS = [
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a stop merely NAMED like a bus station becomes the anchor however few routes call there, so a one-route layby outranks the real interchange and the whole internal sheet is centred on it",
-     "find": '    named=[(sid,n) for sid,n in rows if STN.search(nm_by.get(sid,"") or "") and n>=max(2,nmax*0.5)]',
-     "to": '    named=[(sid,n) for sid,n in rows if STN.search(nm_by.get(sid,"") or "")]'},
+     "find": '    named=[(sid,n) for sid,n in pool if STN.search(meta[sid][1] or "") and n>=max(2,nmax*0.5)]',
+     "to": '    named=[(sid,n) for sid,n in pool if STN.search(meta[sid][1] or "")]'},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "the anchor is looked for anywhere in the circle rather than near the centre, so Yatton's sheet is drawn round a busier A370 stop 1.57 km out in Congresbury (the Phase 1b draft of 2026-11-28)",
+     "find": '        pool=[r for r in rows if dist(r[0])<=radius_km/2] or rows',
+     "to": '        pool=rows'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the boundary check's reach is ignored, so a council 20 km away is named as a neighbour and the reviewer is sent to read pages that cannot matter",
@@ -1726,8 +1731,13 @@ MUTATIONS = [
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the anchor candidates are ordered quietest-first, so the fallback picks the least-served stop in town and `nmax` -- which the naming gate is measured against -- becomes the minimum",
-     "find": '        WHERE st.stop_id IN ({ph}) GROUP BY st.stop_id ORDER BY n DESC""", ids).fetchall()',
-     "to": '        WHERE st.stop_id IN ({ph}) GROUP BY st.stop_id ORDER BY n ASC""", ids).fetchall()'},
+     "find": '    rows.sort(key=lambda r:(-r[1],dist(r[0]),r[0]))',
+     "to": '    rows.sort(key=lambda r:(r[1],dist(r[0]),r[0]))'},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "a tie between equally served anchor candidates goes to the stop FARTHEST from the centre, so of two stops with the same routes the sheet is centred on the one nearer the circle's rim",
+     "find": '    rows.sort(key=lambda r:(-r[1],dist(r[0]),r[0]))',
+     "to": '    rows.sort(key=lambda r:(-r[1],-dist(r[0]),r[0]))'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the draft spoke is taken from trips that do NOT call in the town, so a route passing nearby gets an external spoke drawn for it and the reviewer is shown a destination this town cannot reach",

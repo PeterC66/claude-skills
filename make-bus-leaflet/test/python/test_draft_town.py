@@ -457,6 +457,13 @@ class TheTailsUnderInternalRoads(unittest.TestCase):
         self.assertIs(ir["terminiLiteral"], True)
         self.assertEqual(ir["termini"], {"95": {"start": "Taunton", "end": "Merriott"}})
 
+    def test_the_drafted_block_names_the_ends_that_stop_on_the_sheet(self):
+        # its termini are each end's own place, so an end on the sheet may print it:
+        # Yatton's B1 and X10 ended at Worle and Wrington with no name (Phase 1b,
+        # after claude-skills #412). A hand config never gets this key implicitly.
+        ir = dt.internal_roads_block({"B1": {"start": "Worle", "end": "Bristol"}})
+        self.assertIs(ir["sheetEndNames"], True)
+
 
 # --------------------------------------------------------------------------
 # What is merged, and what is only moved apart

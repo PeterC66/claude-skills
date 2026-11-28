@@ -52,6 +52,11 @@ def main():
     ap.add_argument("--expiring-days",type=int,default=28,
                     help="passed to bootstrap_town.py (A5): drop a service whose GTFS "
                          "registration ends within this many days. Negative turns it off.")
+    ap.add_argument("--serve-km",type=float,default=None,
+                    help="passed to bootstrap_town.py (A5): "+"a service must call at a stop within this many km of the centre to be "
+                         "this town's; one that only grazes the rim of the circle goes to "
+                         "notOnLeaflet[]. Default three quarters of --radius-km. See "
+                         "bootstrap_town.py's drop_undrawable().")
     ap.add_argument("--buses-root",default=None)
     ap.add_argument("--db", default=None,
                    help="this region's sqlite. NO DEFAULT - every region is treated the same (see _gtfs/regions.json); $GTFS_DB also works.")
@@ -81,6 +86,7 @@ def main():
           "--region", a.region, "--radius-km", str(a.radius_km),
           "--expiring-days", str(a.expiring_days), "--db", a.db, "--out", s1]
     if a.centre: boot += ["--centre", a.centre]
+    if a.serve_km is not None: boot += ["--serve-km", str(a.serve_km)]
     print(run(boot))
     draft=json.load(open(os.path.join(s1,"routes.draft.json"),encoding="utf-8"))
     prefix=draft.get("atcoPrefix")

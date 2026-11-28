@@ -17,7 +17,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { load, ENGINE_DIR } = require('./_engine.js');
-const { findGapCuts, gapEvents, gapLabel, cutLabels } = load('frame_gaps.js');
+const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames } = load('frame_gaps.js');
 
 // A 0..100 square frame and gen_internal's own two helpers, restated.
 const inFrame = (p) => p[0] >= 0 && p[0] <= 100 && p[1] >= 0 && p[1] <= 100;
@@ -148,4 +148,31 @@ test('gen_internal.js takes its cut labels from cutLabels, with terminiLiteral r
   const src = fs.readFileSync(path.join(ENGINE_DIR, 'gen_internal.js'), 'utf8');
   assert.match(src, /cutLabels\(lt,tr,TL\[r\],IR\.terminiLiteral===true\)/);
   assert.doesNotMatch(src, /const only = \(eDef/, 'the private copy of the single-tail rule is gone');
+});
+
+// ---- sheetEndNames: the name an end that finishes ON the sheet prints beside its
+// terminus badge (buses-data Phase 1b, Yatton after claude-skills #412: the B1 ended
+// at Worle and the X10 at Wrington with a badge, no name, and 0 build warnings).
+const NONE = { startCut: null, endCut: null };
+
+test('sheetEndNames: a tail that ends on the sheet names itself, and a cut tail leaves its name to cutLabels (Yatton B1, X10)', () => {
+  assert.deepStrictEqual(sheetEndNames({ start: 'Worle', end: 'Bristol' }, E, true), { start: 'Worle', end: null });
+  assert.deepStrictEqual(sheetEndNames({ start: 'Bristol', end: 'Wrington' }, S, true), { start: null, end: 'Wrington' });
+  assert.deepStrictEqual(sheetEndNames({ start: 'A', end: 'B' }, NONE, true), { start: 'A', end: 'B' });
+  assert.deepStrictEqual(sheetEndNames({ start: 'A', end: 'B' }, BOTH, true), { start: null, end: null });
+});
+
+test('without the key no on-sheet end is named, so a hand-built sheet is byte-identical', () => {
+  for (const tr of [NONE, S, E, BOTH]) assert.deepStrictEqual(sheetEndNames({ start: 'A', end: 'B' }, tr, false), { start: null, end: null });
+});
+
+test('sheetEndNames: false, blank and absent sides print nothing', () => {
+  assert.deepStrictEqual(sheetEndNames({ start: false, end: '  ' }, NONE, true), { start: null, end: null });
+  assert.deepStrictEqual(sheetEndNames({}, NONE, true), { start: null, end: null });
+});
+
+test('gen_internal.js names on-sheet ends through sheetEndNames, gated on internalRoads.sheetEndNames and NOT terminiLiteral, as a mustPlace label', () => {
+  const src = fs.readFileSync(path.join(ENGINE_DIR, 'gen_internal.js'), 'utf8');
+  assert.match(src, /sheetEndNames\(\(\(IR\.termini\|\|\{\}\)\[r\]\)\|\|\{\},tr,IR\.sheetEndNames===true\)/);
+  assert.match(src, /id:'termend:'[\s\S]{0,200}mustPlace:true/);
 });

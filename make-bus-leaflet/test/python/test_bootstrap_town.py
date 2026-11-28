@@ -265,6 +265,101 @@ class PickAnchor(unittest.TestCase):
         self.assertIsNone(bt.pick_anchor(cur, stops))
 
 
+class PickAnchorNearTheCentre(unittest.TestCase):
+    """The anchor is looked for near the centre, not anywhere in the circle.
+
+    The fixture is the Phase 1b Yatton draft of 2026-11-28, with the stops' real
+    positions and route sets from that run's GTFS: --centre on Yatton High
+    Street, radius 1.6 km. Three A370 stops on the circle's edge, in Congresbury,
+    carry X1, X1a and X11 -- three short names -- and every stop in Yatton carries
+    two, X10 and X11. The old rule took the busiest stop anywhere and drew the
+    whole sheet round Old Weston Road, 1.57 km out. The edge stops are listed
+    first so that row order, which settled the real six-way tie, favours them.
+    """
+
+    CENTRE = (51.38568, -2.81835)
+
+    def _db(self, stops, served):
+        d = _stubs.scratch("bootstrap-anchor-centre-")
+        names = sorted({r for rs in served.values() for r in rs})
+        routes = [{"route_id": "r" + r, "route_short_name": r} for r in names]
+        trips = [{"trip_id": "t" + r, "route_id": "r" + r} for r in names]
+        times = []
+        for sid, rs in served.items():
+            for r in rs:
+                times.append({"trip_id": "t" + r, "stop_id": sid, "stop_sequence": str(len(times) + 1)})
+        rows = [{"stop_id": s, "stop_name": n, "stop_lat": str(la), "stop_lon": str(lo)}
+                for s, n, la, lo in stops]
+        path = _stops_db(os.path.join(d, "g.sqlite"), rows, routes, trips, times)
+        con, cur = _cur(path)
+        self.addCleanup(con.close)
+        return cur, [(s, n, la, lo) for s, n, la, lo in stops]
+
+    YATTON = [
+        ("0190NSC30577", "Old Weston Road", 51.37289, -2.82808),
+        ("0190NSC30581", "Strawberry Line", 51.37194, -2.81728),
+        ("0190NSC30586", "Tesco", 51.37492, -2.80581),
+        ("0190NSC31129", "Market Inn", 51.39242, -2.82709),
+        ("0190NSC31125", "Chescombe Road", 51.38648, -2.81902),
+    ]
+    A370 = ("X1", "X1a", "X11")
+    VILLAGE = ("X10", "X11")
+
+    def _yatton(self):
+        return self._db(self.YATTON, {
+            "0190NSC30577": self.A370, "0190NSC30581": self.A370, "0190NSC30586": self.A370,
+            "0190NSC31129": self.VILLAGE, "0190NSC31125": self.VILLAGE})
+
+    def test_yatton_is_anchored_in_yatton_not_on_the_rim_in_congresbury(self):
+        cur, stops = self._yatton()
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        # Chescombe Road (0.10 km) and Market Inn (0.96 km, outside the inner
+        # 0.8 km) both carry two; the busier rim stops are outside it too.
+        self.assertEqual(got["atco"], "0190NSC31125")
+        self.assertEqual(got["name"], "Chescombe Road")
+        self.assertEqual(got["routes"], 2)
+        self.assertFalse(got["namedStation"])
+        self.assertLess(bt._km(self.CENTRE[0], self.CENTRE[1], got["lat"], got["lon"]), 0.8)
+
+    def test_a_tie_goes_to_the_stop_nearest_the_centre_not_to_row_order(self):
+        # Widen the radius so Market Inn is in the inner zone too: it ties with
+        # Chescombe Road on two routes, is listed first, and is the farther.
+        cur, stops = self._db(self.YATTON[3:], {
+            "0190NSC31129": self.VILLAGE, "0190NSC31125": self.VILLAGE})
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 4.0)
+        self.assertEqual(got["atco"], "0190NSC31125")
+
+    def test_a_named_station_on_the_rim_does_not_beat_the_town_itself(self):
+        # Darlaston, same sample: the circle reached Wednesbury Bus Station,
+        # 1.42 km out, and the named preference took it over Darlaston's own stops.
+        cur, stops = self._db(
+            [("RIM", "Wednesbury Bus Station", 51.37289, -2.82808),
+             ("0190NSC31125", "Chescombe Road", 51.38648, -2.81902)],
+            {"RIM": ("1", "2", "3"), "0190NSC31125": ("1", "2", "3")})
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertEqual(got["atco"], "0190NSC31125")
+        self.assertFalse(got["namedStation"])
+
+    def test_a_named_station_near_the_centre_still_wins(self):
+        cur, stops = self._db(
+            [("BUSY", "High Street", 51.38648, -2.81902),
+             ("STN", "Yatton Bus Station", 51.38700, -2.81800)],
+            {"BUSY": ("1", "2", "3", "4"), "STN": ("1", "2")})
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertEqual(got["atco"], "STN")
+        self.assertTrue(got["namedStation"])
+
+    def test_the_whole_circle_is_used_when_nothing_near_the_centre_is_served(self):
+        # Only the rim stops have services: the inner zone is empty, so the
+        # anchor falls back to the circle rather than to nothing.
+        cur, stops = self._db(self.YATTON, {
+            "0190NSC30586": self.A370, "0190NSC30577": self.A370})
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertIn(got["atco"], ("0190NSC30586", "0190NSC30577"))
+        # ...and the tie between them still goes to the nearer, Tesco (1.45 km).
+        self.assertEqual(got["atco"], "0190NSC30586")
+
+
 class RouteFarStop(unittest.TestCase):
     """The draft external spoke: the far end of a route that actually calls here."""
 

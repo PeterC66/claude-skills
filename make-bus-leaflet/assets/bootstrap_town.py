@@ -120,24 +120,51 @@ def dominant_prefixes(stops):
     tot=sum(c.values()); keep=[p for p,n in c.most_common() if n/tot>=0.12]
     return keep or [c.most_common(1)[0][0]], c.most_common(8)
 
-def pick_anchor(cur, stops):
-    """The interchange / bus station: prefer an in-town stop NAMED like a bus
-    station/interchange with many routes; else the stop hit by the most routes."""
+def pick_anchor(cur, stops, centre=None, radius_km=None):
+    """The interchange / bus station: prefer a stop NAMED like a bus
+    station/interchange with many routes; else the stop hit by the most routes.
+
+    Both are looked for in the INNER HALF of the radius first -- the stops within
+    radius_km/2 of `centre` -- and the whole circle is used only if no stop there
+    is served at all. Every tie goes to the stop nearest the centre.
+
+    Until 2026-11-28 the whole circle competed and ties fell to sqlite row order.
+    Yatton (centre on its High Street, radius 1.6 km) was anchored on Old Weston
+    Road, NaPTAN locality Congresbury, 1.57 km out: six A370 stops on the circle's
+    edge carried X1, X1a and X11 -- three short names, two services -- against
+    two at every stop in Yatton itself, and the six-way tie was settled by row
+    order. Measured over the Phase 1b sample of 30 towns, the anchor sat 1.2 km or
+    more from the centre in 11, and in 9 of those NaPTAN puts it in a neighbouring
+    locality (Congresbury, Platt Bridge, Ripponden, Spondon, East Boldon, The Fens,
+    St Blazey, Bebside; and Wednesbury Bus Station for Darlaston, which is why the
+    NAMED preference is held to the inner half too).
+    The anchor centres the internal sheet and roots every drafted spoke, so a
+    busy stop on the rim of the circle is the wrong answer however busy it is.
+
+    With no centre (no caller does this) the whole circle competes and ties go
+    to stop_id, so the answer at least does not depend on row order."""
     import re
     ids=[s[0] for s in stops]; ph=",".join("?"*len(ids))
     rows=cur.execute(f"""SELECT st.stop_id, COUNT(DISTINCT r.route_short_name) n
         FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
         JOIN routes r ON r.route_id=t.route_id
-        WHERE st.stop_id IN ({ph}) GROUP BY st.stop_id ORDER BY n DESC""", ids).fetchall()
+        WHERE st.stop_id IN ({ph}) GROUP BY st.stop_id""", ids).fetchall()
     if not rows: return None
-    nm_by={s[0]:s[1] for s in stops}
+    meta={s[0]:s for s in stops}
+    def dist(sid):
+        if centre is None: return 0.0
+        return _km(centre[0],centre[1],meta[sid][2],meta[sid][3])
+    rows.sort(key=lambda r:(-r[1],dist(r[0]),r[0]))
+    pool=rows
+    if centre is not None and radius_km:
+        pool=[r for r in rows if dist(r[0])<=radius_km/2] or rows
     STN=re.compile(r"bus\s*st(?:atio)?n|interchange|bus\s*stn", re.I)
-    # candidates named like a station, with at least half the max route count
-    nmax=rows[0][1]
-    named=[(sid,n) for sid,n in rows if STN.search(nm_by.get(sid,"") or "") and n>=max(2,nmax*0.5)]
-    sid,n=(named[0] if named else rows[0])
-    meta=next(s for s in stops if s[0]==sid)
-    return {"atco":sid,"name":meta[1],"routes":n,"lat":meta[2],"lon":meta[3],
+    # candidates named like a station, with at least half the pool's max route count
+    nmax=pool[0][1]
+    named=[(sid,n) for sid,n in pool if STN.search(meta[sid][1] or "") and n>=max(2,nmax*0.5)]
+    sid,n=(named[0] if named else pool[0])
+    m=meta[sid]
+    return {"atco":sid,"name":m[1],"routes":n,"lat":m[2],"lon":m[3],
             "namedStation":bool(named)}
 
 def drop_undrawable(cur, services, stops, expiring_days, radius_km):
@@ -396,7 +423,7 @@ def main():
     stops=in_town_stops(cur,geo["lat"],geo["lon"],a.radius_km)
     if not stops: raise SystemExit(f"No GTFS stops within {a.radius_km} km of {geo['lat']},{geo['lon']} -- widen --radius-km or check --db region.")
     prefixes,prefix_counts=dominant_prefixes(stops)
-    anchor=pick_anchor(cur,stops)
+    anchor=pick_anchor(cur,stops,(geo["lat"],geo["lon"]),a.radius_km)
     facts=gtfs_query.query(a.db, prefixes=prefixes, town=a.town)
     services,dropped=drop_undrawable(cur, facts["services"], stops, a.expiring_days, a.radius_km)
     for route,why in dropped:

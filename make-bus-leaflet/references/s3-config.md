@@ -21,6 +21,12 @@ Prints in the footer as `cross-checked at bustimes.org (August 2026)`. Set it fr
 
 **Absent ⇒ the parenthetical is omitted entirely**, not defaulted. That is deliberate: a missing date is honest and a wrong one is not, and until 2026-08-28 this was a hardcoded `June 2026` in three generators, identical on all 20 maps and false on 19 of them (OA-153). It is **not** derived from `validFrom` — that is when the timetable takes effect, this is when we last checked it against the operator, and the two already disagree on Huntingdon. `test/provenance_date.test.js` refuses any month-and-year literal in a generator, so re-hardcoding it fails the suite.
 
+## `unreviewedDraft` — a sheet nobody has checked says so
+
+`"unreviewedDraft": true` replaces the first footer note on both sheets with *Routes & stops: UK Bus Open Data Service (Open Government Licence v3.0) only — NOT yet checked against bustimes.org or the operators. Unreviewed draft.* and draws a diagonal **UNREVIEWED DRAFT** watermark over everything, last, so no placer moves it and no override hides it (`page.js`'s `draftWatermark`). `draft_town.py` writes it on every unattended draft; **delete it at the real S1 pass**, which is what makes the footer's bustimes.org credit true. Absent or false ⇒ byte-identical, which is every shipped map.
+
+Why: on the Phase 1 zero-touch trial (buses-data `Development Docs/phase1-zero-touch-trial_2026-11-28.md`), every one of the twenty unattended sheet pairs credited a bustimes.org cross-check that never ran, and none carried the watermark `draft_town.py`'s docstring had promised since August — while twelve of them told a reader something false.
+
 ## Everything town-specific is a `routes.json` key (the generators have NO town literals)
 The config-driven keys the generators read (2026-06-07 — the per-town code edits were all lifted into config; `bootstrap_town.py` drafts most of them):
 - **`routeOrder`** — internal draw order (default = palette key order).

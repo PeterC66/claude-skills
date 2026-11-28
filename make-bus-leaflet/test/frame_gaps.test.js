@@ -17,7 +17,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { load, ENGINE_DIR } = require('./_engine.js');
-const { findGapCuts, gapEvents, gapLabel } = load('frame_gaps.js');
+const { findGapCuts, gapEvents, gapLabel, cutLabels } = load('frame_gaps.js');
 
 // A 0..100 square frame and gen_internal's own two helpers, restated.
 const inFrame = (p) => p[0] >= 0 && p[0] <= 100 && p[1] >= 0 && p[1] <= 100;
@@ -103,4 +103,49 @@ test('OA-519 case 3: the label is the route\'s own "to X" only where no terminus
   assert.strictEqual(gapLabel({ start: false, end: false }, none, 'Ely'), 'Ely');                      // terminiLabels behind it
   assert.strictEqual(gapLabel({ start: false, end: false, gap: false }, none, 'Ely'), null);
   assert.strictEqual(gapLabel({ gap: 'Witchford' }, cut, null), 'Witchford');
+});
+
+// ---- cutLabels: which "to X" each terminus cut carries (buses-data Phase 1 re-run,
+// Development Docs/phase1-zero-touch-rerun_2026-11-28.md). The cut shapes below are
+// the ones DBG_TRIM printed for each place's real S4 build.
+const S = { startCut: { p: [0, 0] } }, E = { endCut: { p: [0, 0] } }, BOTH = { ...S, ...E };
+
+test('terminiLiteral: a route cut only at its start carries its START label, not its end\'s (Chard 95)', () => {
+  const lt = { start: 'Taunton', end: 'Merriott' };
+  assert.deepStrictEqual(cutLabels(lt, S, null, true), { start: 'Taunton', end: null });
+  // the historic rule, kept for hand configs, is the fault the drafts printed
+  assert.deepStrictEqual(cutLabels(lt, S, null, false), { start: 'Merriott', end: null });
+  for (const [s, e] of [['Exeter', 'Newton Abbot'], ['Bristol', 'Wrington'], ['Blyth', 'Ashington'],
+    ['Widdrington Station', 'Bedlington Station'], ['Guide Post', 'Bedlington Station']])
+    assert.strictEqual(cutLabels({ start: s, end: e }, S, null, true).start, s);   // Chudleigh Knighton 39, Yatton X10, Bedlington 1/434/448
+});
+
+test('terminiLiteral: a label never moves to the other tail\'s cut (Folkestone 71)', () => {
+  // the 71's end, Cheriton, is drawn on the sheet; its cut is the other end
+  assert.deepStrictEqual(cutLabels({ end: 'Cheriton' }, S, null, true), { start: null, end: null });
+  assert.deepStrictEqual(cutLabels({ end: 'Cheriton' }, S, null, false), { start: 'Cheriton', end: null });
+});
+
+test('both tails cut: each side takes its own label in either mode (Kingsbury 767)', () => {
+  const lt = { start: 'Dordon', end: 'Atherstone' };
+  for (const lit of [true, false]) assert.deepStrictEqual(cutLabels(lt, BOTH, null, lit), { start: 'Dordon', end: 'Atherstone' });
+});
+
+test('without terminiLiteral the one configured label still follows the cut that exists (66/C2/193, 2026-07-20)', () => {
+  assert.deepStrictEqual(cutLabels({ end: 'Somersham' }, S, null, false), { start: 'Somersham', end: null });
+  assert.deepStrictEqual(cutLabels({ start: 'Ramsey' }, E, null, false), { start: null, end: 'Ramsey' });
+  assert.deepStrictEqual(cutLabels({}, E, 'Ely', false), { start: null, end: 'Ely' });
+  assert.deepStrictEqual(cutLabels({ end: false, start: 'Ramsey' }, E, null, false), { start: null, end: null });
+});
+
+test('terminiLiteral: false suppresses, and terminiLabels stands in only when neither side is set', () => {
+  assert.deepStrictEqual(cutLabels({ start: false, end: 'Ely' }, BOTH, null, true), { start: null, end: 'Ely' });
+  assert.deepStrictEqual(cutLabels({}, BOTH, 'Ely', true), { start: 'Ely', end: 'Ely' });
+  assert.deepStrictEqual(cutLabels({ end: 'March' }, BOTH, 'Ely', true), { start: null, end: 'March' });
+});
+
+test('gen_internal.js takes its cut labels from cutLabels, with terminiLiteral read as exactly true', () => {
+  const src = fs.readFileSync(path.join(ENGINE_DIR, 'gen_internal.js'), 'utf8');
+  assert.match(src, /cutLabels\(lt,tr,TL\[r\],IR\.terminiLiteral===true\)/);
+  assert.doesNotMatch(src, /const only = \(eDef/, 'the private copy of the single-tail rule is gone');
 });

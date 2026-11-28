@@ -1024,6 +1024,25 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
     return ends or None
 
 
+def internal_roads_block(termini, merged_away=()):
+    """routes.json's `internalRoads` for a drafted town -> dict.
+
+    `terminiLiteral: True` because termini_for_route() reads "start" and "end" off
+    the chain's canonical direction, which is the direction match_routes.js draws
+    the line in, so each side's label belongs on that side's cut and nowhere else.
+    Without it the engine's single-tail rule, written for hand configs whose author
+    cannot know the matcher's direction, moves a label to whichever cut exists and
+    reads "end" first: Chard's 95 (start Taunton, end Merriott, cut only at the
+    Taunton end) printed "to Merriott" on the road to Taunton, and Chudleigh
+    Knighton, Folkestone, Yatton and Bedlington did the same (buses-data
+    Development Docs/phase1-zero-touch-rerun_2026-11-28.md).
+    """
+    return {"focus": {"coreKm": 0.9, "comp": 0.3},
+            "roadLabelMax": 16, "badgeEvery": 70,
+            "termini": {r: t for r, t in termini.items() if r not in merged_away},
+            "terminiLiteral": True}
+
+
 def describe_route(route, town, externals, termini, lead_of=None):
     """The Services panel's title for a route, in the house form -> str.
 
@@ -1510,9 +1529,7 @@ def main():
     # internalRoads: THE standard drawing model -- all 7 built towns use it. Gates
     # route badges, "to X" terminus arrows, road names/labels, the north arrow, the
     # version stamp and the focus compression (see gen_internal.js `IR`).
-    draft["internalRoads"] = {"focus": {"coreKm": 0.9, "comp": 0.3},
-                              "roadLabelMax": 16, "badgeEvery": 70,
-                              "termini": {r: t for r, t in termini.items() if r not in merged_away}}
+    draft["internalRoads"] = internal_roads_block(termini, merged_away)
     if families:
         draft["internalCorridors"] = families
     if not draft.get("features"):

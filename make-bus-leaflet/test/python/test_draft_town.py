@@ -448,6 +448,15 @@ class TheTailsUnderInternalRoads(unittest.TestCase):
     def test_no_directions_at_all_is_none_rather_than_an_error(self):
         self.assertIsNone(dt.termini_for_route({}, self.ll, "0500HRAMS", self.namer, "Ramsey"))
 
+    def test_the_drafted_block_asks_the_engine_to_honour_each_side(self):
+        # termini_for_route's start/end are the drawn chain's, so the engine must not
+        # move a label to the other tail's cut: Chard's 95 printed "to Merriott" on
+        # the road to Taunton (buses-data phase1-zero-touch-rerun_2026-11-28.md)
+        ir = dt.internal_roads_block({"95": {"start": "Taunton", "end": "Merriott"},
+                                      "96A": {"start": "Yeovil"}}, {"96A"})
+        self.assertIs(ir["terminiLiteral"], True)
+        self.assertEqual(ir["termini"], {"95": {"start": "Taunton", "end": "Merriott"}})
+
 
 # --------------------------------------------------------------------------
 # What is merged, and what is only moved apart

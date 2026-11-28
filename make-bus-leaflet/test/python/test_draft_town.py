@@ -1006,5 +1006,231 @@ class RailwayIsRunningLinesOnly(unittest.TestCase):
         self.assertNotIn("service", q)
 
 
+# --------------------------------------------------------------------------
+# The Phase 1 trial's silent faults (buses-data, 2026-11-28). Each class is one
+# row of that note's "Why so few got through" table, written as a property.
+# --------------------------------------------------------------------------
+class ADistrictIsNotADestination(unittest.TestCase):
+    """Haverhill answers {suburb: Haverhill, city: West Suffolk}; the sheets printed
+    the district. And NaPTAN's "Leek Town Centre" is Leek."""
+
+    def setUp(self):
+        self.namer = _namer(self, [
+            _stop("3800C001", "Leek Town Centre", parent="Leek"),
+            _stop("3800C002", "Sheffield Centre", parent="Sheffield"),
+            _stop("3800C003", "Shopping Centre", parent="Leek"),
+            _stop("3800C004", "Bus Centre"),
+        ])
+        self.payload = {}
+        self.saved = dt.urllib
+        dt.urllib = types.SimpleNamespace(
+            parse=urllib.parse,
+            request=types.SimpleNamespace(
+                Request=urllib.request.Request,
+                urlopen=lambda req, timeout=None: io.BytesIO(
+                    json.dumps(self.payload).encode("utf-8"))))
+
+    def tearDown(self):
+        dt.urllib = self.saved
+
+    def _answer(self, address):
+        self.payload = {"address": address}
+        return self.namer._lookup(52.08, 0.44)
+
+    def test_a_compass_district_in_the_city_slot_gives_way_to_the_suburb(self):
+        self.assertEqual(self._answer({"suburb": "Haverhill", "city": "West Suffolk"}),
+                         ("Haverhill", True))
+        for d in ("South Cambridgeshire", "East Hertfordshire", "Mid Suffolk",
+                  "North Norfolk", "Central Bedfordshire", "Greater Manchester"):
+            self.assertNotEqual(self._answer({"city": d})[0], d, d)
+
+    def test_city_of_is_the_place_not_the_authority(self):
+        self.assertEqual(self._answer({"city": "City of Nottingham"}), ("Nottingham", True))
+
+    def test_a_real_city_is_untouched(self):
+        self.assertEqual(self._answer({"city": "Westminster", "suburb": "Soho"}),
+                         ("Westminster", True))
+        self.assertEqual(self._answer({"city": "Northampton"}), ("Northampton", True))
+
+    def test_a_town_centre_locality_is_its_town(self):
+        self.assertEqual(self.namer.name("3800C001", 0, 0), ("Leek", True))
+        self.assertEqual(self.namer.name("3800C002", 0, 0), ("Sheffield", True))
+
+    def test_a_plain_centre_is_folded_only_into_its_own_parent(self):
+        self.assertEqual(self.namer.name("3800C003", 0, 0), ("Shopping Centre", True))
+        self.assertEqual(self.namer.name("3800C004", 0, 0), ("Bus Centre", True))
+
+
+class EveryRoadOutGetsItsOwnSpoke(unittest.TestCase):
+    """A through route is two spokes, and a chain is split where it passes the town
+    even when no stop on it is in the town's locality (East Rainton's 454)."""
+
+    def setUp(self):
+        self.namer = _namer(self, [
+            _stop("T001", "Town"), _stop("W001", "Westby"), _stop("W002", "Farwest"),
+            _stop("E001", "Eastby"), _stop("E002", "Fareast"),
+            _stop("N001", "Nearby"),
+        ])
+        self.ll = {"T001": _at(0), "W001": _at(-1), "W002": _at(-2),
+                   "E001": _at(1), "E002": _at(2.5),
+                   "N001": (ANCHOR[0] + 0.012, ANCHOR[1])}      # ~1.3 km north
+
+    def _spoke(self, *dirs):
+        return dt.spoke_for_route(_chain(*dirs), self.ll, ("T00",), ANCHOR,
+                                  self.namer, town="Town")
+
+    def _labels(self, sp):
+        return [sp["label"]] + [a["label"] for a in sp["arms"]]
+
+    def test_a_through_route_in_both_directions_is_two_spokes(self):
+        sp = self._spoke(["W002", "W001", "T001", "E001", "E002"],
+                         ["E002", "E001", "T001", "W001", "W002"])
+        self.assertEqual(sorted(self._labels(sp)), ["Fareast", "Farwest"])
+        west = next(a for a in [sp, *sp["arms"]] if a["label"] == "Farwest")
+        self.assertEqual(west["stops"], ["Westby", "Farwest"])
+        self.assertTrue(240 <= west["bearing"] <= 300, west["bearing"])
+
+    def test_one_direction_in_the_feed_still_draws_both_ends(self):
+        sp = self._spoke(["W002", "W001", "T001", "E001", "E002"])
+        self.assertEqual(sorted(self._labels(sp)), ["Fareast", "Farwest"])
+
+    def test_a_chain_that_never_enters_the_locality_is_split_where_it_passes(self):
+        # The old rule read the whole chain as outward and drew Farwest "on the way
+        # to" Fareast. N001 is the stop nearest the anchor, so the split is there.
+        sp = self._spoke(["W002", "W001", "N001", "E001", "E002"])
+        for arm in [sp, *sp["arms"]]:
+            self.assertFalse({"Westby", "Farwest"} & set(arm["stops"])
+                             and {"Eastby", "Fareast"} & set(arm["stops"]), arm["stops"])
+        self.assertEqual(sorted(self._labels(sp)), ["Fareast", "Farwest"])
+
+    def test_a_route_that_starts_in_town_is_one_spoke(self):
+        sp = self._spoke(["T001", "E001", "E002"], ["E002", "E001", "T001"])
+        self.assertEqual(self._labels(sp), ["Fareast"])
+
+    def test_a_short_working_on_the_same_road_is_not_a_second_spoke(self):
+        sp = self._spoke(["T001", "E001", "E002"], ["T001", "E001"])
+        self.assertEqual(self._labels(sp), ["Fareast"])
+
+    def test_each_spoke_names_the_two_stops_its_time_is_measured_between(self):
+        sp = self._spoke(["W002", "W001", "T001", "E001", "E002"])
+        for arm in [sp, *sp["arms"]]:
+            self.assertEqual(arm["fromStop"], "T001")
+        self.assertEqual({a["toStop"] for a in [sp, *sp["arms"]]}, {"W002", "E002"})
+
+
+class AnUnnamedTerminusIsNotPrintedAsOne(unittest.TestCase):
+    """The terminus used to be re-appended without its doubt flag."""
+
+    def test_the_last_confident_place_is_the_label(self):
+        namer = _namer(self, [_stop("T001", "Town"), _stop("E001", "Eastby")])
+        namer._lookup = lambda lat, lon: ("West Suffolk", False)
+        ll = {"T001": _at(0), "E001": _at(1), "X9999999901": _at(2)}
+        sp = dt.spoke_for_route(_chain(["T001", "E001", "X9999999901"]), ll, ("T00",),
+                                ANCHOR, namer, town="Town")
+        self.assertEqual(sp["label"], "Eastby")
+        self.assertNotIn("West Suffolk", " ".join(sp["stops"]))
+
+
+class ThePanelTitleIsAPlace(unittest.TestCase):
+    """Never a headsign, never the town twice, never bootstrap's placeholder."""
+
+    EXT = [{"route": "56", "label": "Manea"}, {"route": "56", "label": "Wisbech"},
+           {"route": "46", "label": "Wisbech"}]
+
+    def test_one_end_two_ends_and_none(self):
+        self.assertEqual(dt.describe_route("46", "March", self.EXT, {}), "March – Wisbech")
+        self.assertEqual(dt.describe_route("56", "March", self.EXT, {}), "March – Manea / Wisbech")
+        self.assertEqual(dt.describe_route("33A", "March", self.EXT, {}), "March Town Service")
+
+    def test_a_merged_member_takes_its_leads_ends(self):
+        self.assertEqual(dt.describe_route("46A", "March", self.EXT, {}, {"46A": "46"}),
+                         "March – Wisbech")
+
+    def test_with_no_spoke_the_internal_termini_name_it_but_never_the_town(self):
+        t = {"157": {"start": "Matlock"}, "141": {"start": "Alfreton", "end": "Matlock"}}
+        self.assertEqual(dt.describe_route("157", "Matlock", [], t), "Matlock Town Service")
+        self.assertEqual(dt.describe_route("141", "Matlock", [], t), "Matlock – Alfreton")
+
+    def test_a_flagged_name_is_not_a_title(self):
+        ext = [{"route": "9", "label": "Somewhere <check>"}]
+        self.assertEqual(dt.describe_route("9", "March", ext, {}), "March Town Service")
+
+
+class TheTimeIsTheJourneyDrawn(unittest.TestCase):
+    """arm_minutes times between the spoke's own two stops, and refuses the
+    impossible. Chard's 99 to Taunton was "~12 min" from another journey."""
+
+    def setUp(self):
+        self.namer = _namer(self, [_stop("T001", "Town"), _stop("E001", "Eastby"),
+                                   _stop("E002", "Fareast"), _stop("E003", "Fareast")])
+        self.ll = {"T001": _at(0), "E001": _at(1), "E002": _at(5), "E003": _at(5.01)}
+        trips, times = [], []
+        for n in range(4):
+            trips.append({"route_id": "R", "service_id": "S", "trip_id": f"out{n}"})
+            for seq, (sid, t) in enumerate([("T001", "08:00:00"), ("E001", "08:10:00"),
+                                            ("E002" if n else "E003", "08:30:00")]):
+                times.append({"trip_id": f"out{n}", "stop_id": sid, "stop_sequence": str(seq),
+                              "arrival_time": t, "departure_time": t})
+            # the other direction, which must not lend its time to this spoke
+            trips.append({"route_id": "R", "service_id": "S", "trip_id": f"back{n}"})
+            for seq, (sid, t) in enumerate([("E002", "09:00:00"), ("T001", "09:02:00")]):
+                times.append({"trip_id": f"back{n}", "stop_id": sid, "stop_sequence": str(seq),
+                              "arrival_time": t, "departure_time": t})
+        path = os.path.join(_stubs.scratch("draft-town-gtfs-"), "g.sqlite")
+        _stubs.gtfs_db(path, {"routes": [{"route_id": "R", "route_short_name": "99"}],
+                              "trips": trips, "stop_times": times})
+        import sqlite3
+        self.con = sqlite3.connect(path)
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_the_drawn_journey_is_timed_and_a_trip_to_the_same_locality_counts(self):
+        mins, why = dt.arm_minutes(self.con.cursor(), "99", "T001", "E002", self.ll, self.namer)
+        self.assertEqual((mins, why), (30, None))
+
+    def test_the_reverse_journey_is_not_this_spokes_time(self):
+        # The only trips from E002 to T001 take 2 minutes for 10 km, so it is refused.
+        mins, why = dt.arm_minutes(self.con.cursor(), "99", "E002", "T001", self.ll, self.namer)
+        self.assertIsNone(mins)
+        self.assertIn("km/h", why)
+
+    def test_too_few_trips_is_no_time(self):
+        mins, why = dt.arm_minutes(self.con.cursor(), "99", "E001", "T001", self.ll, self.namer)
+        self.assertIsNone(mins)
+        self.assertIn("trip", why)
+
+
+class TheDraftRetractsALabelItCannotPlace(unittest.TestCase):
+    """13 of the trial's 15 S4 refusals were the drafter's own feature labels."""
+
+    WARN = (
+        "3 warnings, 2 blocking.\n\n--- BLOCKING (2) ---\n"
+        '[internal] feature: label "A11" is set to labelPos:"auto", but no spot along its '
+        "drawn ink is both clear of other ink and big enough for the name — it was not drawn.\n"
+        "[s1] s1: route 13A is in S1's services but not drawn\n\n"
+        "--- WARN (1) ---\n"
+        '[internal] feature: label "A505" is set to labelPos:"auto", but no spot here\n')
+
+    def test_only_blocking_label_refusals_are_read(self):
+        path = os.path.join(_stubs.scratch("draft-town-warn-"), "build-warnings.txt")
+        open(path, "w", encoding="utf-8").write(self.WARN)
+        labels, other = dt.feature_label_refusals(path)
+        self.assertEqual(labels, ["A11"])
+        self.assertEqual(len(other), 1)
+        self.assertIn("13A", other[0])
+
+    def test_a_missing_file_is_no_refusal(self):
+        self.assertEqual(dt.feature_label_refusals("Z:/no/such/file.txt"), ([], []))
+
+    def test_the_line_stays_and_only_the_auto_label_goes(self):
+        d = {"features": [{"key": "a11", "label": "A11", "labelPos": "auto"},
+                          {"key": "r", "label": "River Cam", "labelPos": {"x": 1, "y": 2}},
+                          {"key": "a505", "label": "A505", "labelPos": "auto"}]}
+        out = dt.retract_feature_labels(d, ["A11", "River Cam"])
+        self.assertEqual([f["labelPos"] for f in out["features"]], [None, {"x": 1, "y": 2}, "auto"])
+        self.assertEqual(len(out["features"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

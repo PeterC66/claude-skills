@@ -142,8 +142,27 @@ function homes(routes, verified, folder) {
     for (const st of (ix && ix.stands) || []) for (const r of st.routes || []) set.add(normRoute(String(r)));
   }
   for (const f of ['routeOrder', 'panelOrder', 'notShown']) for (const r of (routes && routes[f]) || []) set.add(normRoute(String(r)));
+  for (const r of corridorMembers(routes)) set.add(normRoute(String(r)));
   for (const src of [verified, routes]) for (const r of knownOff(src || {}).found.keys()) set.add(normRoute(r));
   return set;
+}
+
+// A variant BUNDLED onto another route's line is drawn: its stops are the lead's line
+// and its badge is on the lead's spoke. Two declarations say so — `internalCorridors`
+// {lead: [members]} (or {lead: {routes: [...]}}) and an external spoke's `routes[]` —
+// and both are homes. Before they were, draft_town.py's own merge failed its own S4:
+// it takes a member out of routeOrder and panelOrder, by design (OA-436), and six of
+// the Phase 1 trial's thirty drafts were refused for exactly that, Cirencester's 54A
+// its only block (buses-data, 2026-11-28).
+function corridorMembers(routes) {
+  const out = [];
+  const ic = (routes && routes.internalCorridors) || {};
+  for (const v of Object.values(ic)) {
+    const list = Array.isArray(v) ? v : (v && Array.isArray(v.routes) ? v.routes : []);
+    out.push(...list);
+  }
+  for (const e of (routes && routes.external) || []) if (Array.isArray(e.routes)) out.push(...e.routes);
+  return out;
 }
 const housed = (set, s) => set.has(idOf(s)) || set.has(normRoute(String(s.route || '')));
 

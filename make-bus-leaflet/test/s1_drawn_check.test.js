@@ -143,6 +143,22 @@ test('a map with nothing published blocks on every service with no home', () => 
   m.done();
 });
 
+test('a variant bundled onto its lead is housed by internalCorridors or a spoke\'s routes[] — Cirencester\'s 54A', () => {
+  // draft_town.py's merge takes a member out of routeOrder and panelOrder on purpose
+  // (OA-436), and until both declarations were homes its own S4 refused it.
+  const v = { services: [svc('54'), svc('54A'), svc('301'), svc('301S'), svc('303'), svc('305')] };
+  const rj = { routeOrder: ['54', '301', '303'],
+    internalCorridors: { 301: ['301S'], 303: { routes: ['305'], style: 'alternate' } },
+    external: [{ route: '54', routes: ['54', '54A'], label: 'Stroud' }] };
+  const m = mapWith({ now: v, published: null, built: rj });
+  assert.deepStrictEqual(s1DrawnCheck({ dir: m.dir }).messages, []);
+  m.done();
+  // and a variant nobody declared is still a gap
+  const n = mapWith({ now: { services: [svc('54'), svc('54B')] }, published: null, built: rj });
+  assert.match(s1DrawnCheck({ dir: n.dir }).messages.join('\n'), /route 54B/);
+  n.done();
+});
+
 test('servesTown:false and drawn:false need no home; hasGtfsShape:false still does', () => {
   const v = { services: [svc('9'), svc('X46', { servesTown: false }), svc('TIGER', { drawn: false }), svc('RH3', { hasGtfsShape: false })] };
   const m = mapWith({ now: v, published: null, built: { routeOrder: ['9'] } });

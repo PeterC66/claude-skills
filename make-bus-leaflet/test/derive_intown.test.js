@@ -57,3 +57,34 @@ test('CONTROL: "journeyWeights": false in intown_cfg.json ignores the file', () 
 test('a weight for another direction name drops nothing here', () => {
   assert.deepStrictEqual(derive({}, { R: { 'B to A': { drop: ['L1'] } } }).R, ['T1', 'L1', 'L2', 'T2', 'T3']);
 });
+
+// ---- coreRadiusKm, the drafter's geographic core (buses-data plan T3, 2026-11-29) ----
+// Matlock's bus station was 100051737 under the prefix 1000DMCR2, so by prefix it was
+// not in town at all. Here the anchor T1 is the only stop with the prefix; X2 and X3
+// are 0.56 and 0.68 km from it under another code, and X1 is 3.3 km out.
+const FULL2 = { Q: { directions: [{ name: 'out', stops: ['X1', 'X2', 'T1', 'X3'] }],
+  canonical: [{ name: 'out', stops: ['X1', 'X2', 'T1', 'X3'] }], all: ['X1', 'X2', 'T1', 'X3'] } };
+const LL2 = { T1: [52.2, -0.26], X1: [52.23, -0.26], X2: [52.205, -0.26], X3: [52.2, -0.25] };
+function derive2(cfg) {
+  const dir = scratchDir('derive-intown-r-');
+  const w = (f, o) => fs.writeFileSync(path.join(dir, f), JSON.stringify(o));
+  w('routes_full_atco.json', FULL2); w('atco2ll.json', LL2);
+  w('intown_cfg.json', Object.assign({ prefix: 'T', buf: 0, anchor: 'T1' }, cfg));
+  const out = path.join(dir, 'routes_intown_atco.json');
+  const r = spawnSync(process.execPath, [SCRIPT, path.join(dir, 'routes_full_atco.json'),
+    path.join(dir, 'atco2ll.json'), path.join(dir, 'intown_cfg.json'), out], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(fs.readFileSync(out, 'utf8'));
+}
+
+test('coreRadiusKm makes every stop within reach of the anchor core, whatever its ATCO code', () => {
+  assert.deepStrictEqual(derive2({ coreRadiusKm: 1.0 }).Q, ['X2', 'T1', 'X3']);
+});
+
+test('coreRadiusKm stops at its radius: a stop 3.3 km out is not in town', () => {
+  assert.ok(!derive2({ coreRadiusKm: 1.0 }).Q.includes('X1'));
+});
+
+test('CONTROL: without coreRadiusKm the prefix alone decides, exactly as before', () => {
+  assert.deepStrictEqual(derive2({}).Q, ['T1']);
+});

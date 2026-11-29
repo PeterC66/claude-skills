@@ -98,3 +98,56 @@ test('a zero-length segment is a point, and does not divide by zero', () => {
   const p = [52.46, -0.10];
   assert.ok(Number.isFinite(offMetres(p, [52.45, -0.10], [52.45, -0.10])));
 });
+
+// ---- internalRoads.fitAround, the drafter's frame (buses-data plan T3, 2026-11-29) ----
+// The anchor A2 sits in the prefix block's column; the drawn stops are A1..A4 on the
+// prefix and X1, 6.8 km west under another code, which a 1.2 km reach leaves out.
+const { kmBetween, anchorSquare } = require('./_engine.js').load('fit_set.js');
+const ROUTES_FA = { r1: ['0500RAM001', '0500RAM002', '0500RAM003', '0500RAM004', '0500OTH001'] };
+const FA = { fitAround: { radiusKm: 1.2, minHalfKm: 0.5 }, fitMaxOffPath: 0 };
+
+test('fitAround fits the stops within reach of the anchor, the anchor, and the square round it', () => {
+  const { stopPts } = fitSet({ ...base, ir: FA, routes: ROUTES_FA, anchor: LL.A2 });
+  // A1 and A3 are 1.11 km from A2, A4 is 2.2 km out, X1 is out of reach
+  assert.deepStrictEqual(stopPts.slice(0, 3), [LL.A1, LL.A2, LL.A3]);
+  assert.deepStrictEqual(stopPts.slice(3), [LL.A2, ...anchorSquare(LL.A2, 0.5)]);
+});
+
+test('fitAround ignores the prefix: a stop under another code within reach is in the frame', () => {
+  const near = [52.46, -0.11];                       // 0.68 km west of A2, code 0500OTH
+  const { stopPts } = fitSet({ ...base, ir: FA, routes: { r1: ['0500OTH002'] },
+    atco2ll: { ...atco2ll, '0500OTH002': near }, anchor: LL.A2 });
+  assert.deepStrictEqual(stopPts[0], near);
+});
+
+test('fitAround always holds the anchor, even when no drawn stop is near it (Matlock)', () => {
+  const { stopPts } = fitSet({ ...base, ir: FA, routes: { r1: ['0500RAM004'] }, anchor: LL.A1 });
+  assert.ok(stopPts.some(p => p[0] === LL.A1[0] && p[1] === LL.A1[1]));
+});
+
+test('the square keeps minHalfKm of ground either side of the anchor', () => {
+  const sq = anchorSquare(LL.A2, 0.5);
+  for (const c of sq) {
+    assert.ok(Math.abs(kmBetween(LL.A2, [c[0], LL.A2[1]]) - 0.5) < 1e-6);
+    assert.ok(Math.abs(kmBetween(LL.A2, [LL.A2[0], c[1]]) - 0.5) < 1e-3);
+  }
+});
+
+test('the anchor and its square survive the off-path rule, which judges stops only', () => {
+  const ir = { fitAround: { radiusKm: 50, minHalfKm: 0.5 } };   // off-path on at its default
+  const { stopPts, excluded } = fitSet({ ...base, ir, routes: { r1: ['0500RAM001', '0500RAM002', '0500RAM003', '0500RAM004', '0500RAM009'] }, anchor: LL.A2 });
+  assert.strictEqual(excluded, 1);                   // FAR, 47 km up the road
+  assert.strictEqual(stopPts.length, 4 + 5);
+});
+
+test('CONTROL: no anchor passed, fitAround is inert and the prefix rule fits as before', () => {
+  const a = fitSet({ ...base, ir: FA, routes: ROUTES_FA });
+  const b = fitSet({ ...base, ir: { fitMaxOffPath: 0 }, routes: ROUTES_FA });
+  assert.deepStrictEqual(a.stopPts, b.stopPts);
+});
+
+test('CONTROL: without fitAround an anchor changes nothing', () => {
+  const a = fitSet({ ...base, ir: { fitMaxOffPath: 0 }, routes: ROUTES_FA, anchor: LL.A2 });
+  const b = fitSet({ ...base, ir: { fitMaxOffPath: 0 }, routes: ROUTES_FA });
+  assert.deepStrictEqual(a.stopPts, b.stopPts);
+});

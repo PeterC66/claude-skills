@@ -985,6 +985,37 @@ class ANewMapIsDrawnNorthUp(unittest.TestCase):
                 self.assertEqual(draft["design"]["fixedOrientation"], chosen)
 
 
+class TheFrameIsTheTownByDistance(unittest.TestCase):
+    """buses-data plan T3: the drafter says how much of a place the sheet shows.
+
+    The anchor's ATCO prefix decided it, and drew Cheddleton as a junction at 50 m,
+    Babraham as a 100 m strip and Matlock without its bus station."""
+
+    def test_the_reach_is_three_quarters_of_the_radius_by_default(self):
+        # the same reach #414 uses to decide that a route is the town's at all
+        self.assertEqual(dt.town_reach_km(1.6), 1.2)
+
+    def test_serve_km_overrides_the_reach(self):
+        self.assertEqual(dt.town_reach_km(1.6, 0.9), 0.9)
+
+    def test_the_drafted_block_fits_the_frame_round_the_anchor(self):
+        ir = dt.internal_roads_block({}, (), 1.2)
+        self.assertEqual(ir["fitAround"], {"radiusKm": 1.2, "minHalfKm": dt.FRAME_MIN_HALF_KM})
+
+    def test_the_square_is_at_least_half_a_kilometre(self):
+        # less, and a village is a junction again; the anchor's label needs the ground
+        self.assertGreaterEqual(dt.FRAME_MIN_HALF_KM, 0.5)
+
+    def test_CONTROL_no_reach_no_fitAround(self):
+        self.assertNotIn("fitAround", dt.internal_roads_block({}))
+
+    def test_the_key_lists_only_what_the_sheet_draws(self):
+        self.assertIs(dt.frame_the_town({})["design"]["keyDrawnOnly"], True)
+
+    def test_a_key_choice_somebody_made_is_left_alone(self):
+        self.assertIs(dt.frame_the_town({"design": {"keyDrawnOnly": False}})["design"]["keyDrawnOnly"], False)
+
+
 # --------------------------------------------------------------------------
 # Which railway ways a feature pull asks for (buses-data OA-520)
 # --------------------------------------------------------------------------

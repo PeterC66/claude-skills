@@ -106,6 +106,7 @@ import { portalClicks, formatPortalClicks } from './portal_clicks.mjs';
 import { undeliveredRows, s5Row, s6Verdict, foldUnderHolds } from './undelivered.mjs';
 import { s6RecipeFor } from './s6_next.mjs';
 import { assetsDir, parseArgs, resolveBuses, resolvePortal, loadPortalEnv, assertLocalPortalDb } from './engine.mjs';
+import { readFreeze, applyFreeze, freezeWarning, frozenKindOf } from './estate_freeze.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -1449,7 +1450,15 @@ if (RUN_GATES && SK) {
 // so the confident sentence now requires the board to be AUTHORITATIVE for the row:
 // a portal source reached, and it the live one. Every `draft-*` row comes from that
 // source, so REMOTE is the whole test; a hold naming another source would carry it.
+// THE FROZEN ESTATE (buses-data plan, Decision 2, 29 Nov 2026; estate_freeze.mjs says why). One filter
+// over every source, the portal's own refresh rows included, and BEFORE the holds, so a hold naming a
+// frozen row is told apart below from a hold whose row has genuinely cleared.
+const freeze = readFreeze(BUSES); if (freeze.warning) warnings.push(freeze.warning);
+const frozenOut = applyFreeze(items, freeze); { const w = freezeWarning(freeze, frozenOut); if (w) warnings.push(w); }
 const heldRows = applyHolds(items, loopHolds.holds); foldUnderHolds(items); // undelivered.mjs: a hold naming the map carries its undelivered row
+const frozenHolds = freeze.on ? heldRows.unmatched.filter((h) => frozenKindOf(h.key)) : [];
+heldRows.unmatched = heldRows.unmatched.filter((h) => !frozenHolds.includes(h));
+for (const g of groupUnmatched(frozenHolds)) warnings.push(`loop/your-move/${g.file} names ${g.keys.map((k) => `\`${k}\``).join(', ')}, which the frozen estate no longer raises, so its question went with the freeze — /triage may retire it.`);
 const foldedRows = foldHeldRows(items); foldedRows.push(...und.folded); // OA-574: a held row the shadow found regressed is the hold's question, not a row; und.folded went to the OA that owns a blocked S6
 const boardAuthoritative = !!portal && REMOTE;
 // OA-376 — ONE finding per FILE, and a value that is not a key list is a fault in the
@@ -1507,6 +1516,8 @@ const meta = {
   // the console, because a caller reading --json must not see a shorter list than a
   // person does with no way to find out why.
   adjudicated,
+  // The frozen estate (estate_freeze.mjs): what was not raised, by key and kind, for the same reason.
+  frozen: freeze.on ? { since: freeze.since, decision: freeze.decision, notRaised: frozenOut } : null,
   // Which threads declared themselves finished, and what they said. Same
   // argument as `adjudicated` directly above.
   correspondenceSettled,

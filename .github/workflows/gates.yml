@@ -464,6 +464,16 @@ jobs:
         working-directory: skills/bus-work
         run: npm run test:prove-red-undelivered
 
+      # buses-data, 2026-11-29 (the plan's Decision 2). While estate-freeze.json is
+      # at the buses root the worklist raises no per-map upkeep row (rebuild, refresh,
+      # S6, undelivered, owed line, re-pull, knob adoption), counts what it held back,
+      # and freezes nothing on a file it cannot read. End to end through worklist.mjs,
+      # each case paired with the unfrozen run, six mutants on a scratch copy. One fake
+      # portal on 127.0.0.1; no other network.
+      - name: Prove a frozen estate raises no per-map row and says so, and an unreadable freeze freezes nothing
+        working-directory: skills/bus-work
+        run: npm run test:prove-red-estate-freeze
+
       # buses-data, 2026-10-17 (step 1 of the S6-commissioning proposal). The loop is
       # handed ONE stale S6: delivery-pending first, then longest-waiting, never a
       # BLOCKED map; the recipe borrows a parent town's answer before buying and asks

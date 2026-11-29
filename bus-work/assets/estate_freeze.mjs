@@ -24,6 +24,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { groupUnmatched } from './loop_your_move.mjs';
 
 /* Longer prefixes FIRST, so `refresh-local-X` counts as refresh-local and not
  * refresh, and `s6-stale-places` as itself and not s6-stale. */
@@ -61,6 +62,32 @@ export function applyFreeze(items, freeze) {
     items.splice(i, 1);
   }
   return notRaised;
+}
+
+/**
+ * The whole of worklist.mjs's wiring, kept here because that file has a line ceiling
+ * (make-bus-leaflet/tools/line-ratchet.js, the OA-001 rule). Called once every source
+ * has run and BEFORE the holds are applied: it reads the file, drops the frozen rows
+ * from `items`, and pushes its warnings. `sortHolds(heldRows)` is then called on what
+ * applyHolds() returned, and takes a hold naming a frozen row out of `unmatched` with
+ * a warning of its own, so it is not mistaken for a hold whose row genuinely cleared.
+ * `meta` is what --json carries as `meta.frozen`.
+ */
+export function freezeBoard({ busesDir, items, warnings }) {
+  const freeze = readFreeze(busesDir);
+  if (freeze.warning) warnings.push(freeze.warning);
+  const notRaised = applyFreeze(items, freeze);
+  const w = freezeWarning(freeze, notRaised);
+  if (w) warnings.push(w);
+  return {
+    meta: freeze.on ? { since: freeze.since, decision: freeze.decision, notRaised } : null,
+    sortHolds(heldRows) {
+      if (!freeze.on) return;
+      const frozen = heldRows.unmatched.filter((h) => frozenKindOf(h.key));
+      heldRows.unmatched = heldRows.unmatched.filter((h) => !frozen.includes(h));
+      for (const g of groupUnmatched(frozen)) warnings.push(`loop/your-move/${g.file} names ${g.keys.map((k) => `\`${k}\``).join(', ')}, which the frozen estate no longer raises, so its question went with the freeze — /triage may retire it.`);
+    },
+  };
 }
 
 /** The one warning line that says the freeze is on and what it held back; null when it is off. */

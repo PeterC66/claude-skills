@@ -348,6 +348,38 @@ const MUTATIONS = [
     find: "    for (const r in routes) for (const a of routes[r]) if (atco2ll[a]) stopPts.push(atco2ll[a]);",
     to: "    for (const r in routes) for (const a of routes[r]) if (atco2ll[a] && a.startsWith(prefix)) stopPts.push(atco2ll[a]);" },
 
+  // fitAround, the drafter's frame (buses-data plan T3, 2026-11-29). No committed map
+  // sets it, so the byte gate cannot see any of these: the suite is all there is.
+  { suite: 'fit_set.test.js', file: 'fit_set.js',
+    what: 'fitAround goes back to the prefix, so Cheddleton is a junction at 50 m again and Matlock loses its bus station',
+    find: "    if (FA ? kmBetween(anchor, atco2ll[a]) <= FA.radiusKm : (a.startsWith(prefix) || xc.has(a))) stopPts.push(atco2ll[a]);",
+    to: "    if (a.startsWith(prefix) || xc.has(a)) stopPts.push(atco2ll[a]);" },
+
+  { suite: 'fit_set.test.js', file: 'fit_set.js',
+    what: 'the anchor and its square are left out of the fit, so the bus station can land on the footer line (Folkestone) or under the panel (Nailsworth)',
+    find: "  const around = FA ? [anchor, ...anchorSquare(anchor, FA.minHalfKm != null ? FA.minHalfKm : 0.5)] : [];",
+    to: "  const around = [];" },
+
+  { suite: 'fit_set.test.js', file: 'fit_set.js',
+    what: 'the square is a point, so a village frame collapses round its handful of stops and the anchor touches the edge',
+    find: "  const dLat = halfKm / 111.32, dLon = halfKm / (111.32 * Math.cos(anchor[0] * Math.PI / 180));",
+    to: "  const dLat = 0, dLon = 0;" },
+
+  { suite: 'fit_set.test.js', file: 'fit_set.js',
+    what: 'the off-path rule throws the anchor square away with the far stops, so a broken match also loses the anchor',
+    find: "      stopPts.length = 0; stopPts.push(...near, ...around);",
+    to: "      stopPts.length = 0; stopPts.push(...near);" },
+
+  { suite: 'derive_intown.test.js', file: 'derive_intown.js',
+    what: 'coreRadiusKm is ignored, so a drafted town is its ATCO block again and its bus station is not in town',
+    find: "const CORER=(cfg.coreRadiusKm||0)*1000;",
+    to: "const CORER=0;" },
+
+  { suite: 'derive_intown.test.js', file: 'derive_intown.js',
+    what: 'coreRadiusKm has no edge, so a stop 3 km out is in town and the frame swallows the neighbour',
+    find: "  || (CORER>0 && !!ANC && !!ll[a] && distM(a)<=CORER);",
+    to: "  || (CORER>0 && !!ANC && !!ll[a]);" },
+
   // poi_select.js - extracted 2026-08-27 from gen_internal.js. Unlike
   // strict_guards this block IS covered by the byte gate: measured, every
   // optional branch is exercised by at least one committed map. These six guard

@@ -1076,7 +1076,35 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
     return ends or None
 
 
-def internal_roads_block(termini, merged_away=()):
+# THE FRAME (buses-data plan T3, 2026-11-29). How much of a place the internal sheet
+# shows was decided by the anchor's ATCO prefix -- an authority's filing block, not a
+# town -- and the Phase 1 trial drew a junction at 50 m (Cheddleton, Upper Saxondale), a
+# 100 m strip (Babraham), and the bus station off the sheet or under a panel (Matlock,
+# Nailsworth, Folkestone). The drafter now says what the town is by DISTANCE: every stop
+# within the serve reach of the anchor -- the same three quarters of the radius #414
+# uses to decide that a route is the town's at all -- is in town and in the frame, and
+# the frame always holds FRAME_MIN_HALF_KM of ground either side of the anchor.
+FRAME_MIN_HALF_KM = 0.5
+
+
+def town_reach_km(radius_km, serve_km=None):
+    """How far from the anchor a stop is in the town, in km: the serve reach."""
+    return round(serve_km if serve_km is not None else radius_km * 0.75, 3)
+
+
+def frame_the_town(draft):
+    """design.keyDrawnOnly: the Key lists only symbols the sheet draws (plan T3).
+
+    The OpenStreetMap pull covers about 2 km round the centre and the frame less,
+    so a drafted Key listed what the pull found: Matlock's hospital, library and
+    theatre, and the whole Key over Cheddleton's and Babraham's junctions. A value
+    already present is somebody's decision and is left alone.
+    """
+    draft.setdefault("design", {}).setdefault("keyDrawnOnly", True)
+    return draft
+
+
+def internal_roads_block(termini, merged_away=(), reach_km=None):
     """routes.json's `internalRoads` for a drafted town -> dict.
 
     `terminiLiteral: True` because termini_for_route() reads "start" and "end" off
@@ -1095,11 +1123,18 @@ def internal_roads_block(termini, merged_away=()):
     termini are destination captions instead -- High Wycombe Aldi's 27, a loop from
     the Post Office, has `end: "Totteridge"` -- so the key is the drafter's alone
     and not implied by terminiLiteral.
+
+    `fitAround` (plan T3) when `reach_km` is given: the frame is fitted to every
+    drawn stop within reach_km of the anchor, the anchor, and a square
+    FRAME_MIN_HALF_KM either side of it (fit_set.js says why).
     """
-    return {"focus": {"coreKm": 0.9, "comp": 0.3},
-            "roadLabelMax": 16, "badgeEvery": 70,
-            "termini": {r: t for r, t in termini.items() if r not in merged_away},
-            "terminiLiteral": True, "sheetEndNames": True}
+    block = {"focus": {"coreKm": 0.9, "comp": 0.3},
+             "roadLabelMax": 16, "badgeEvery": 70,
+             "termini": {r: t for r, t in termini.items() if r not in merged_away},
+             "terminiLiteral": True, "sheetEndNames": True}
+    if reach_km:
+        block["fitAround"] = {"radiusKm": reach_km, "minHalfKm": FRAME_MIN_HALF_KM}
+    return block
 
 
 def describe_route(route, town, externals, termini, lead_of=None):
@@ -1352,7 +1387,11 @@ def main():
     if missing_coords:
         print(f"WARNING: {len(missing_coords)}/{len(all_atco)} stops have no GTFS lat/lon")
 
-    intown_cfg = {"prefix": prefix, "buf": 1, "anchor": draft["anchor"], "maxEdgeKm": a.max_edge_km}
+    reach_km = town_reach_km(a.radius_km, a.serve_km)
+    # coreRadiusKm (plan T3): every stop within the town's reach is in town, whatever its
+    # ATCO block; the prefix stays as well, so this only adds stops.
+    intown_cfg = {"prefix": prefix, "buf": 1, "anchor": draft["anchor"], "maxEdgeKm": a.max_edge_km,
+                  "coreRadiusKm": reach_km}
     # derive_intown.js takes one prefix; the town's other blocks reach it as extraCore,
     # limited to the drafting radius so a block that also covers a neighbour does not
     # make the neighbour "in town".
@@ -1564,7 +1603,8 @@ def main():
     # internalRoads: THE standard drawing model -- all 7 built towns use it. Gates
     # route badges, "to X" terminus arrows, road names/labels, the north arrow, the
     # version stamp and the focus compression (see gen_internal.js `IR`).
-    draft["internalRoads"] = internal_roads_block(termini, merged_away)
+    draft["internalRoads"] = internal_roads_block(termini, merged_away,
+                                                  town_reach_km(a.radius_km, a.serve_km))
     if families:
         draft["internalCorridors"] = families
     if not draft.get("features"):
@@ -1592,6 +1632,7 @@ def main():
     for e in externals:
         e.pop("_from", None); e.pop("_to", None)
     pin_north(draft)
+    frame_the_town(draft)
     draft["validFrom"] = date.today().strftime("%B %Y")
     draft["version"] = "1.0"
     # The sheets say what they are. Without this both footers credit a bustimes.org

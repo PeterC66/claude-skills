@@ -48,7 +48,16 @@ const distM=a=>(!ANC||!ll[a])?0:Math.hypot((ll[a][0]-ANC[0])*111320,(ll[a][1]-AN
 // 040000001 spans Beaconsfield + Gerrards Cross + Denham). Absent ⇒ inert
 // (prefix alone defines core), so pre-existing towns stay byte-identical.
 const COREM=(cfg.coreMaxKm||0)*1000;
-const isCore=a=> EXTRA.has(a) || (a.startsWith(PREFIX) && (!COREM || !ANC || distM(a)<=COREM));
+// optional GEOGRAPHIC core (the drafter's, buses-data plan T3, 2026-11-29): a stop
+// within coreRadiusKm of the anchor is core WHATEVER its ATCO code. A prefix is an
+// authority's filing block, not a town, and a drafted town's prefix is the anchor's
+// own block: at Cheddleton and Babraham it held two or three stops, so the town was
+// a junction or a 100 m strip, and at Matlock, Nailsworth and Greatham the anchor
+// was not in it at all. Prefix stops stay core too, so this can only ADD stops.
+// Absent => inert, every hand-built town byte-identical.
+const CORER=(cfg.coreRadiusKm||0)*1000;
+const isCore=a=> EXTRA.has(a) || (a.startsWith(PREFIX) && (!COREM || !ANC || distM(a)<=COREM))
+  || (CORER>0 && !!ANC && !!ll[a] && distM(a)<=CORER);
 const farFromTown=a=>{ if(!ANC||!MAXM||!ll[a]) return false; return distM(a) > MAXM; };
 
 function clipDir(stops){               // core stops + buf-neighborhood, in chain order

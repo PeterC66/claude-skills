@@ -1286,6 +1286,27 @@ def _secs(hms):
         return None
 
 
+def box_minutes(legs, timer):
+    """One box's time from its legs [(route, from, to)] -> (minutes or None, [(route, why)]).
+
+    The fastest leg, and only when EVERY leg was timed. A box badges every bus that goes
+    to its place, and its time reads as the time to get there; if one bus could not be
+    timed it may be the fast road, and the fastest of the rest is then a real journey
+    printed as an answer it is not. In the run after one box per destination (buses-data
+    plan, 2026-11-29) that was 15 of 33 shared boxes, Yatton's "Bristol ~85 min" being
+    the X10 via Portishead beside a B1 via Nailsea that could not be timed and is
+    probably faster. A missing time is a gap the reader can see; that one is not, so
+    the box goes without and every untimed bus is named in DRAFT-REVIEW.md item 12."""
+    times, whys = [], []
+    for r, frm, to in legs:
+        mins, why = timer(r, frm, to)
+        if mins is None:
+            whys.append((r, why))
+        else:
+            times.append(mins)
+    return (min(times) if times and not whys else None), whys
+
+
 def arm_minutes(cur, route, from_stop, to_stop, ll, namer=None, sample=300):
     """Median scheduled minutes for the journey a spoke DRAWS -> (minutes, why_not).
 
@@ -1738,20 +1759,11 @@ def main():
     times_left = []
     con = sqlite3.connect(a.db); cur = con.cursor()
     for e in externals:
-        # A shared box is timed on every bus it badges and shows the fastest, as the
-        # place radial's --fill-place does; a single spoke has the one leg it always had.
         legs = e.get("_legs") or [(e["route"], e["_from"], e["_to"])]
-        best, whys = None, []
-        for r, frm, to in legs:
-            mins, why = arm_minutes(cur, r, frm, to, ll, namer)
-            if mins is not None and (best is None or mins < best):
-                best = mins
-            elif mins is None:
-                whys.append((r, why))
+        best, whys = box_minutes(legs, lambda r, frm, to: arm_minutes(cur, r, frm, to, ll, namer))
         if best is not None:
             e["minutesToDestination"] = best
-        else:
-            times_left.extend(f"{r} to {e['label']}: {why}" for r, why in whys)
+        times_left.extend(f"{r} to {e['label']}: {why}" for r, why in whys)
     con.close()
     for e in externals:
         e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None)
@@ -1953,7 +1965,8 @@ Before this ships as a real leaflet:
 17. **Each destination is one box, with a badge for every bus that goes there.** Spokes
     naming the same place were merged (`external[].routes`), as the place radial does:
     the spoke is drawn in the first route's colour, ticks only the places every one of
-    its buses calls at, and shows the fastest bus's time. A name whose spokes leave
+    its buses calls at, and shows the fastest bus's time -- or no time, if any of its
+    buses could not be timed (item 12 names which). A name whose spokes leave
     more than {SAME_DEST_DEG} degrees apart was left as two boxes, since one place lies
     one way; check that each of these really is the same place:
 {apart_block}

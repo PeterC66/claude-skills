@@ -1443,5 +1443,29 @@ class OneBoxPerDestination(unittest.TestCase):
                          "Borrowash – Derby / Nottingham")
 
 
+class ABoxWithAnUntimedBusPrintsNoTime(unittest.TestCase):
+    """buses-data plan, 2026-11-29: Yatton's "Bristol ~85 min" was the X10 via Portishead,
+    printed beside a B1 via Nailsea that could not be timed and is probably faster."""
+
+    def timer(self, answers):
+        return lambda r, frm, to: answers[r]
+
+    def test_every_bus_timed_gives_the_fastest(self):
+        legs = [("X10", "a", "b"), ("B1", "c", "d")]
+        self.assertEqual(dt.box_minutes(legs, self.timer({"X10": (85, None), "B1": (40, None)})),
+                         (40, []))
+
+    def test_one_untimed_bus_leaves_the_box_without_a_time_and_names_it(self):
+        legs = [("X10", "a", "b"), ("B1", "c", "d")]
+        why = "fewer than 3 journeys between the drawn stops"
+        self.assertEqual(dt.box_minutes(legs, self.timer({"X10": (85, None), "B1": (None, why)})),
+                         (None, [("B1", why)]))
+
+    def test_a_single_spoke_is_timed_as_before(self):
+        self.assertEqual(dt.box_minutes([("9", "a", "b")], self.timer({"9": (22, None)})), (22, []))
+        self.assertEqual(dt.box_minutes([("9", "a", "b")], self.timer({"9": (None, "no trips")})),
+                         (None, [("9", "no trips")]))
+
+
 if __name__ == "__main__":
     unittest.main()

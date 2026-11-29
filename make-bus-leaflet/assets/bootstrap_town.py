@@ -142,19 +142,43 @@ def pick_anchor(cur, stops, centre=None, radius_km=None):
     busy stop on the rim of the circle is the wrong answer however busy it is.
 
     With no centre (no caller does this) the whole circle competes and ties go
-    to stop_id, so the answer at least does not depend on row order."""
+    to stop_id, so the answer at least does not depend on row order.
+
+    Routes are counted per STAND GROUP (stand_groups), not per stop, since
+    2026-11-29: a bus station split over stands is one place a reader boards,
+    and counted stand by stand it loses to any single busy stop nearby. The
+    anchor is the group's busiest stand; `stands` says how many it stands for.
+    Groups are ordered by routes, then by stands (three or more), then by
+    nearness to the centre."""
     import re
     ids=[s[0] for s in stops]; ph=",".join("?"*len(ids))
-    rows=cur.execute(f"""SELECT st.stop_id, COUNT(DISTINCT r.route_short_name) n
+    pairs=cur.execute(f"""SELECT DISTINCT st.stop_id, r.route_short_name
         FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
         JOIN routes r ON r.route_id=t.route_id
-        WHERE st.stop_id IN ({ph}) GROUP BY st.stop_id""", ids).fetchall()
-    if not rows: return None
+        WHERE st.stop_id IN ({ph})""", ids).fetchall()
+    if not pairs: return None
+    served={}
+    for sid,route in pairs: served.setdefault(sid,set()).add(route)
     meta={s[0]:s for s in stops}
     def dist(sid):
         if centre is None: return 0.0
         return _km(centre[0],centre[1],meta[sid][2],meta[sid][3])
-    rows.sort(key=lambda r:(-r[1],dist(r[0]),r[0]))
+    # A bus station split over stands is ONE stop: score each stand group on the
+    # union of its routes, and stand it for its busiest member (ties to the centre).
+    rows=[]
+    for members in stand_groups([meta[s] for s in served]):
+        union=set().union(*(served[m] for m in members))
+        rep=min(members,key=lambda m:(-len(served[m]),dist(m),m))
+        rows.append((rep,len(union),len(members)))
+    stands={r[0]:r[2] for r in rows}
+    # On equal routes the group with more stands is the interchange: Folkestone's
+    # bus station (five stands) and its railway station (three stops round the
+    # forecourt) both carry the same 18 routes, and nearness to a centre that is
+    # itself a median of stops is the weaker witness. Only three or more stands
+    # make an interchange: two are the two sides of a street, and preferring the
+    # pair moved Chard's anchor off Boden Street to St Mary's Church.
+    def hub(k): return k if k>=3 else 1
+    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]
     pool=rows
     if centre is not None and radius_km:
         pool=[r for r in rows if dist(r[0])<=radius_km/2] or rows
@@ -165,7 +189,36 @@ def pick_anchor(cur, stops, centre=None, radius_km=None):
     sid,n=(named[0] if named else pool[0])
     m=meta[sid]
     return {"atco":sid,"name":m[1],"routes":n,"lat":m[2],"lon":m[3],
-            "namedStation":bool(named)}
+            "namedStation":bool(named),"stands":stands[sid]}
+
+STAND_KM=0.15
+
+def stand_groups(stops, link_km=STAND_KM):
+    """Stops that share a name and lie within `link_km` of another member, chained:
+    the stands of one bus station, or the two sides of one street. Each group is a
+    list of stop_ids; a stop with no partner is a group of one.
+
+    Folkestone bus station is six stands named "Middelburg Square" (F1 to F6,
+    0.18 km end to end, each within 0.09 km of the next), carrying 18 routes
+    between them and at most nine at one stand; counted stop by stop it lost to
+    Folkestone Central station's single Stop B with fourteen, and the T2 sheet of
+    2026-11-29 (buses-data, Phase 1) was drawn round the railway station with the
+    town centre in a corner. 150 m chains the stands and stays short of the next
+    stop of the same name along a street, which is usually 300 m or more away."""
+    def key(nm): return " ".join((nm or "").lower().split())
+    by={}
+    for s in stops: by.setdefault(key(s[1]),[]).append(s)
+    out=[]
+    for _nm,ss in sorted(by.items()):
+        left=sorted(ss,key=lambda s:s[0])
+        while left:
+            grp=[left.pop(0)]; i=0
+            while i<len(grp):
+                a=grp[i]; near=[b for b in left if _km(a[2],a[3],b[2],b[3])<=link_km]
+                for b in near: left.remove(b); grp.append(b)
+                i+=1
+            out.append([s[0] for s in grp])
+    return out
 
 def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None, serve_km=None):
     """A5 -- the services a draft should never have carried, all read off GTFS.
@@ -562,7 +615,7 @@ def main():
     R.append(f"- ATCO prefix(es): {', '.join(prefixes)}   (top: "+
              ", ".join(f"{p}×{n}" for p,n in prefix_counts)+")")
     if anchor:
-        R.append(f"- Anchor (interchange): {anchor['atco']} = {anchor['name']}  ({anchor['routes']} routes)")
+        R.append(f"- Anchor (interchange): {anchor['atco']} = {anchor['name']}  ({anchor['routes']} routes" + (f", over {anchor['stands']} stands of one name" if anchor.get('stands',1)>1 else "") + ")")
     R.append(f"\n## Services from BODS GTFS ({len(services)})  -- confirm vs bustimes; community/DRT buses are NOT here")
     for s in services:
         v=f" (variant of {s['possibleVariantOf']})" if s.get("possibleVariantOf") else ""

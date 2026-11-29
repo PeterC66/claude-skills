@@ -1731,13 +1731,33 @@ MUTATIONS = [
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the anchor candidates are ordered quietest-first, so the fallback picks the least-served stop in town and `nmax` -- which the naming gate is measured against -- becomes the minimum",
-     "find": '    rows.sort(key=lambda r:(-r[1],dist(r[0]),r[0]))',
-     "to": '    rows.sort(key=lambda r:(r[1],dist(r[0]),r[0]))'},
+     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
+     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(r[1],-hub(r[2]),dist(r[0]),r[0]))]'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a tie between equally served anchor candidates goes to the stop FARTHEST from the centre, so of two stops with the same routes the sheet is centred on the one nearer the circle's rim",
-     "find": '    rows.sort(key=lambda r:(-r[1],dist(r[0]),r[0]))',
-     "to": '    rows.sort(key=lambda r:(-r[1],-dist(r[0]),r[0]))'},
+     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
+     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),-dist(r[0]),r[0]))]'},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "a bus station split over stands loses the tie to an equally served group with fewer stops, so Folkestone is drawn round its railway station's forecourt and the Town Hall falls in a corner (Phase 1 T2, 2026-11-29)",
+     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
+     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],0,dist(r[0]),r[0]))]'},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "two stops either side of a street count as an interchange, so on a tie the pair beats the nearer single stop and Chard's sheet moves off Boden Street to St Mary's Church",
+     "find": '    def hub(k): return k if k>=3 else 1',
+     "to": '    def hub(k): return k'},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "a stand group is scored on its busiest stand alone rather than the union of its routes, so the five Middelburg Square stands count nine and lose to the railway station's single stop with fourteen",
+     "find": '        rows.append((rep,len(union),len(members)))',
+     "to": '        rows.append((rep,len(served[rep]),len(members)))'},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "the stand link stretches tenfold, so a stop of the same name 300 m down the street is merged into the bus station and its routes are counted as the interchange's",
+     "find": '                a=grp[i]; near=[b for b in left if _km(a[2],a[3],b[2],b[3])<=link_km]',
+     "to": '                a=grp[i]; near=[b for b in left if _km(a[2],a[3],b[2],b[3])<=link_km*10]'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the draft spoke is taken from trips that do NOT call in the town, so a route passing nearby gets an external spoke drawn for it and the reviewer is shown a destination this town cannot reach",

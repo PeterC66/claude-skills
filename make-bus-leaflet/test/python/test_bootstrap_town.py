@@ -411,6 +411,93 @@ class PickAnchorNearTheCentre(unittest.TestCase):
         self.assertRegex(src, r'drop_undrawable\(cur, facts\["services"\], stops, a\.expiring_days, a\.radius_km,\s*\n\s*centre=\(geo\["lat"\],geo\["lon"\]\), serve_km=a\.serve_km\)')
 
 
+class PickAnchorStandGroups(unittest.TestCase):
+    """A bus station split over stands is one stop.
+
+    The fixture is the Phase 1 T2 Folkestone draft of 2026-11-29 (buses-data), with
+    the real positions and route sets from that run's GTFS. --centre is the name's
+    centre (51.08319, 1.17499), radius 1.6 km. Folkestone bus station is five served
+    stands named "Middelburg Square", 18 routes between them and at most nine at
+    one; Folkestone Central station's Stop B carries fourteen. Counted stop by stop
+    the station won and the sheet was drawn round it, with the Town Hall in a corner.
+    """
+
+    CENTRE = (51.08319, 1.17499)
+    STATION = ("2400A029430A", "Folkestone Central Railway Station", 51.0825624, 1.1708597)
+    STATION_STOPS = [STATION,
+                     ("2400A028880A", "Folkestone Central Railway Station", 51.0822483, 1.1714952),
+                     ("240098102", "Folkestone Central Railway Station", 51.081864, 1.1707406)]
+    STANDS = [
+        ("2400109712", "Middelburg Square", 51.0794025, 1.1765001),
+        ("2400109713", "Middelburg Square", 51.0795314, 1.1767231),
+        ("2400109714", "Middelburg Square", 51.0798832, 1.177347),
+        ("2400109715", "Middelburg Square", 51.0800465, 1.1776295),
+        ("2400109716", "Middelburg Square", 51.0801753, 1.1778526),
+    ]
+    SERVED = {
+        "2400A029430A": ("74", "16", "71A", "71", "102", "104", "73", "17", "91", "D", "103", "91A", "FGS1", "10"),
+        "2400A028880A": ("71", "102", "16", "71A", "103", "104", "73", "17", "975", "19", "D", "972"),
+        "240098102": ("91", "91A", "74", "971"),
+        "2400109712": ("16",),
+        "2400109713": ("73", "17"),
+        "2400109714": ("74", "71", "71A", "972"),
+        "2400109715": ("102", "103", "10", "105", "91", "91A", "104", "975", "10A"),
+        "2400109716": ("10A", "105", "102", "104", "10", "D", "103", "19"),
+    }
+
+    _db = PickAnchorNearTheCentre._db
+
+    def test_folkestone_is_anchored_at_its_bus_station_not_its_railway_station(self):
+        # The real draft: the station's three stops ALSO carry 18 routes between
+        # them, and the station is the nearer to the centre (0.29 km against 0.45),
+        # so only the stand count separates them.
+        cur, stops = self._db(self.STATION_STOPS + self.STANDS, self.SERVED)
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertEqual(got["name"], "Middelburg Square")
+        self.assertEqual(got["atco"], "2400109715")      # the busiest stand stands for the group
+        self.assertEqual(got["routes"], 18)               # the union, not the stand's nine
+        self.assertEqual(got["stands"], 5)
+
+    def test_more_routes_still_beat_more_stands(self):
+        # Take the 19 away from the bus station's stand F5: 17 routes over five
+        # stands now lose to the station's 18 over three.
+        served = dict(self.SERVED)
+        served["2400109716"] = tuple(r for r in served["2400109716"] if r != "19")
+        cur, stops = self._db(self.STATION_STOPS + self.STANDS, served)
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertEqual((got["name"], got["routes"], got["stands"]),
+                         ("Folkestone Central Railway Station", 18, 3))
+
+    def test_a_single_stop_reports_one_stand(self):
+        cur, stops = self._db([self.STATION], {"2400A029430A": self.SERVED["2400A029430A"]})
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertEqual((got["atco"], got["routes"], got["stands"]), ("2400A029430A", 14, 1))
+
+    def test_a_pair_across_the_street_does_not_win_a_tie_over_a_nearer_stop(self):
+        # Two stops of one name either side of a road are not an interchange: on
+        # equal routes the nearer single stop keeps the anchor (Chard, Boden Street).
+        cur, stops = self._db(
+            [("NEAR", "Boden Street", 51.08330, 1.17500),
+             ("P1", "St Marys Church", 51.08600, 1.18000),
+             ("P2", "St Marys Church", 51.08610, 1.18010)],
+            {"NEAR": ("1", "2", "3", "4"), "P1": ("1", "2", "3", "4"), "P2": ("1", "2", "3", "4")})
+        got = bt.pick_anchor(cur, stops, self.CENTRE, 1.6)
+        self.assertEqual(got["atco"], "NEAR")
+
+    def test_stands_chain_but_a_same_named_stop_down_the_street_stays_apart(self):
+        far = ("FAR", "Middelburg Square", 51.0830, 1.1800)       # ~0.33 km from F5
+        groups = bt.stand_groups(self.STANDS + [far])
+        self.assertIn(sorted(s[0] for s in self.STANDS), [sorted(g) for g in groups])
+        self.assertIn(["FAR"], groups)
+
+    def test_two_names_side_by_side_are_two_stops(self):
+        groups = bt.stand_groups([self.STANDS[0], ("X", "Bouverie Road", 51.0794100, 1.1765100)])
+        self.assertEqual(sorted(groups), [["2400109712"], ["X"]])
+
+    def test_the_link_is_150_metres(self):
+        self.assertEqual(bt.STAND_KM, 0.15)
+
+
 class RouteFarStop(unittest.TestCase):
     """The draft external spoke: the far end of a route that actually calls here."""
 

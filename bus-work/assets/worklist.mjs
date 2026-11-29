@@ -104,7 +104,7 @@ import { waitingItems, readReviews, manifestReader } from './ink_review.mjs';
 import { parseUpcoming, parseDatasets, rebuiltFromScan, sectionMaps, changesPhrase } from './upcoming_sections.mjs';
 import { portalClicks, formatPortalClicks } from './portal_clicks.mjs';
 import { undeliveredRows, s5Row, s6Verdict, foldUnderHolds } from './undelivered.mjs';
-import { s6RecipeFor } from './s6_next.mjs';
+import { s6RecipeFor } from './s6_next.mjs'; import { freezeBoard } from './estate_freeze.mjs';
 import { assetsDir, parseArgs, resolveBuses, resolvePortal, loadPortalEnv, assertLocalPortalDb } from './engine.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1449,7 +1449,7 @@ if (RUN_GATES && SK) {
 // so the confident sentence now requires the board to be AUTHORITATIVE for the row:
 // a portal source reached, and it the live one. Every `draft-*` row comes from that
 // source, so REMOTE is the whole test; a hold naming another source would carry it.
-const heldRows = applyHolds(items, loopHolds.holds); foldUnderHolds(items); // undelivered.mjs: a hold naming the map carries its undelivered row
+const frz = freezeBoard({ busesDir: BUSES, items, warnings }); const heldRows = applyHolds(items, loopHolds.holds); foldUnderHolds(items); frz.sortHolds(heldRows); // estate_freeze.mjs drops the frozen estate's rows BEFORE the holds (plan Decision 2); undelivered.mjs: a hold naming the map carries its undelivered row
 const foldedRows = foldHeldRows(items); foldedRows.push(...und.folded); // OA-574: a held row the shadow found regressed is the hold's question, not a row; und.folded went to the OA that owns a blocked S6
 const boardAuthoritative = !!portal && REMOTE;
 // OA-376 — ONE finding per FILE, and a value that is not a key list is a fault in the
@@ -1506,7 +1506,7 @@ const meta = {
   // OA-205: which refresh rows were suppressed, and why. In the JSON as well as on
   // the console, because a caller reading --json must not see a shorter list than a
   // person does with no way to find out why.
-  adjudicated,
+  adjudicated, frozen: frz.meta, // estate_freeze.mjs: what the frozen estate did not raise, for the same reason
   // Which threads declared themselves finished, and what they said. Same
   // argument as `adjudicated` directly above.
   correspondenceSettled,

@@ -1002,6 +1002,104 @@ def merge_variant_families(draft, externals, families):
     return kept, merged_away
 
 
+SAME_DEST_DEG = 60       # one destination's spokes this close in bearing share one box
+
+
+def _mean_bearing(bearings):
+    x = sum(math.cos(math.radians(b)) for b in bearings)
+    y = sum(math.sin(math.radians(b)) for b in bearings)
+    return round(math.degrees(math.atan2(y, x))) % 360
+
+
+def one_box_per_destination(externals):
+    """Every spoke that names the same destination becomes ONE -> (externals, kept_apart).
+
+    THE FAULT. A drafted external sheet drew one spoke per route per road out, so a
+    destination three buses reach was printed in three boxes: Truro in five at
+    Perranarworthal, Saffron Walden in five at Wendens Ambo, Derby in four at Borrowash.
+    It was the commonest fault left on the Phase 1 trial, on 13 of T3's 17 pairs with
+    faults (buses-data BusMapsUK plan, T3), and a reader sees five ways to Truro where
+    there is one place. The place radial (aggregate_destinations.js) already draws one
+    spoke per place you can REACH with a badge for every bus that takes you there, and
+    the hand-built High Wycombe sheet shares spokes the same way, through
+    `external[].routes`, which gen_external_radial.js has drawn since then. So this
+    changes the CONFIG the drafter writes and nothing in any generator, and no
+    hand-built map can move.
+
+    WHAT A SHARED SPOKE CLAIMS, and why each part is what it is:
+      * `routes`: every service that gets there, lead first. The lead is the first in
+        route order (externals arrive in that order), so the spoke keeps the colour
+        the lead has on the internal sheet.
+      * `stops`: only the places EVERY service on the spoke calls at, in the lead's
+        order, then the destination. A tick on a spoke with four badges says all four
+        buses stop there; the union would put Chaddesden on the 9's road. The place
+        radial goes further and draws no ticks on a multi-route spoke.
+      * `bearing`: the circular mean of the members'. `_legs` keeps each member's
+        two stops so main() times every leg and prints the FASTEST, which is what
+        gtfs_duration.py --fill-place does for the place radial ("the journey a
+        rider would actually choose").
+    decollide_bearings() spreads Ramsey's 303 and 305 rather than merging them, on
+    the grounds that merging would be an unfounded claim. That was about drawing two
+    roads as one ROAD; a box is a destination, and a spoke with two badges and only
+    the shared ticks says no more than that both buses go there.
+
+    NOT WHEN THE NAME LIES ON TWO SIDES OF TOWN. A destination is one place, so its
+    spokes leave in roughly one direction; members join only within SAME_DEST_DEG
+    of the box's first spoke (twice SAME_ROAD_DEG, the test for one route's two ends
+    being one road). Beyond that the spokes stay apart and the pair is returned in
+    `kept_apart` for DRAFT-REVIEW.md, because one name on opposite sides is more
+    likely a naming fault than one place. A label still carrying `<check>` is never
+    merged: it is not yet a name.
+    """
+    out, boxes, apart = [], {}, []
+    for e in externals:
+        label = e.get("label", "")
+        if "<check>" in label:
+            out.append(e)
+            continue
+        box = next((b for b in boxes.get(label, [])
+                    if _bearing_gap(b["_bearings"][0], e["bearing"]) <= SAME_DEST_DEG), None)
+        if box is None:
+            if boxes.get(label):
+                first = boxes[label][0]
+                apart.append(f"{label}: {e['route']} leaves at {e['bearing']} degrees and "
+                             f"{first['route']} at {first['_bearings'][0]}, "
+                             f"{_bearing_gap(first['_bearings'][0], e['bearing']):.0f} apart "
+                             f"(more than {SAME_DEST_DEG}), so they stay two boxes -- check "
+                             f"that both really are the same {label}")
+            box = {"entry": e, "route": e["route"], "_bearings": [e["bearing"]], "members": [e]}
+            boxes.setdefault(label, []).append(box)
+            out.append(box)
+            continue
+        box["members"].append(e)
+        box["_bearings"].append(e["bearing"])
+    result = []
+    for item in out:
+        if not isinstance(item, dict) or "members" not in item:
+            result.append(item)
+            continue
+        lead, members = item["entry"], item["members"]
+        if len(members) == 1:
+            result.append(lead)
+            continue
+        routes = []
+        for m in members:
+            for r in (m.get("routes") or [m["route"]]):
+                if r not in routes:
+                    routes.append(r)
+        on_every = [p for p in lead["stops"][:-1]
+                    if all(p in m["stops"][:-1] for m in members)]
+        merged = {**lead, "bearing": _mean_bearing(item["_bearings"]),
+                  "stops": on_every + [lead["label"]],
+                  "_legs": [(m["route"], m.get("_from"), m.get("_to")) for m in members]}
+        if len(routes) > 1:
+            merged["routes"] = routes
+        else:
+            merged.pop("routes", None)
+        result.append(merged)
+    return result, apart
+
+
 def decollide_bearings(spokes, min_gap=20):
     """Nudge spokes apart so two destinations don't overprint.
 
@@ -1011,14 +1109,18 @@ def decollide_bearings(spokes, min_gap=20):
     would be an unfounded real-world claim -- spreading them is not.
     """
     for _ in range(40):
-        order = sorted(spokes, key=lambda s: s["bearing"])
+        order = sorted(spokes, key=lambda s: s["bearing"] % 360)
         moved = False
-        for i in range(len(order) - 1):
-            gap = order[i + 1]["bearing"] - order[i]["bearing"]
+        # The last pair is the one ACROSS NORTH, last round to first. Without it Nailsworth's
+        # Stroud at 0 and Gloucester at 355 were never measured and printed 5 degrees apart
+        # (buses-data plan T4); six of T3's sheets had a pair under 20 there too.
+        for i in range(len(order) if len(order) > 1 else 0):
+            j = (i + 1) % len(order)
+            gap = (order[j]["bearing"] - order[i]["bearing"]) % 360
             if gap < min_gap:
                 shift = (min_gap - gap) / 2 + 0.5
                 order[i]["bearing"] = (order[i]["bearing"] - shift) % 360
-                order[i + 1]["bearing"] = (order[i + 1]["bearing"] + shift) % 360
+                order[j]["bearing"] = (order[j]["bearing"] + shift) % 360
                 moved = True
         if not moved:
             break
@@ -1151,12 +1253,17 @@ def describe_route(route, town, externals, termini, lead_of=None):
     template placeholder ("Wendens Ambo - <dest>"). All three were printed on the
     Phase 1 trial's sheets (buses-data, 2026-11-28).
     """
+    # A route is on a spoke as its lead OR as one of the badges one_box_per_destination()
+    # stacked there; reading `route` alone titled Borrowash's 20 "Town Service".
+    def _on(e, r):
+        return e["route"] == r or r in (e.get("routes") or [])
+
     key = route
-    if lead_of and not any(e["route"] == route for e in externals):
+    if lead_of and not any(_on(e, route) for e in externals):
         key = lead_of.get(route, route)
     ends = []
     for e in externals:
-        if e["route"] == key and e["label"] not in ends and "<check>" not in e["label"]:
+        if _on(e, key) and e["label"] not in ends and "<check>" not in e["label"]:
             ends.append(e["label"])
     if not ends:
         for v in (termini.get(key) or {}).values():
@@ -1595,6 +1702,14 @@ def main():
     for lead, member, why in fam_rejected:
         print(f"  NOT merged onto {lead}: {member} -- {why}")
     externals, merged_away = merge_variant_families(draft, externals, families)
+    # One box per destination, AFTER the variant merge (a bundled member is no badge)
+    # and BEFORE the spread, which must see the true bearings. See the docstring.
+    n_spokes = len(externals)
+    externals, kept_apart = one_box_per_destination(externals)
+    if len(externals) < n_spokes:
+        print(f"  one box per destination: {n_spokes} spokes became {len(externals)}")
+    for k in kept_apart:
+        print(f"  NOT one box: {k}")
     externals = decollide_bearings(externals)
     draft["external"] = externals
     if merged_away:
@@ -1623,14 +1738,23 @@ def main():
     times_left = []
     con = sqlite3.connect(a.db); cur = con.cursor()
     for e in externals:
-        mins, why = arm_minutes(cur, e["route"], e["_from"], e["_to"], ll, namer)
-        if mins is not None:
-            e["minutesToDestination"] = mins
+        # A shared box is timed on every bus it badges and shows the fastest, as the
+        # place radial's --fill-place does; a single spoke has the one leg it always had.
+        legs = e.get("_legs") or [(e["route"], e["_from"], e["_to"])]
+        best, whys = None, []
+        for r, frm, to in legs:
+            mins, why = arm_minutes(cur, r, frm, to, ll, namer)
+            if mins is not None and (best is None or mins < best):
+                best = mins
+            elif mins is None:
+                whys.append((r, why))
+        if best is not None:
+            e["minutesToDestination"] = best
         else:
-            times_left.append(f"{e['route']} to {e['label']}: {why}")
+            times_left.extend(f"{r} to {e['label']}: {why}" for r, why in whys)
     con.close()
     for e in externals:
-        e.pop("_from", None); e.pop("_to", None)
+        e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None)
     pin_north(draft)
     frame_the_town(draft)
     draft["validFrom"] = date.today().strftime("%B %Y")
@@ -1736,6 +1860,8 @@ def main():
     feature_block = "\n".join(f"   - {t}" for t in feature_notes)
     times_block = ("\n".join(f"    - {t}" for t in times_left)
                    or "    - (every spoke has one)")
+    apart_block = ("\n".join(f"    - {k}" for k in kept_apart)
+                   or "    - (none -- every destination is one box)")
     if band == "GREEN":
         amber_block = ""
     else:
@@ -1824,6 +1950,13 @@ Before this ships as a real leaflet:
     decision about the whole sheet, and a circular has no far end at all, so this
     lists the alternatives rather than guessing between them. Check each one:
 {end_choice_block}
+17. **Each destination is one box, with a badge for every bus that goes there.** Spokes
+    naming the same place were merged (`external[].routes`), as the place radial does:
+    the spoke is drawn in the first route's colour, ticks only the places every one of
+    its buses calls at, and shows the fastest bus's time. A name whose spokes leave
+    more than {SAME_DEST_DEG} degrees apart was left as two boxes, since one place lies
+    one way; check that each of these really is the same place:
+{apart_block}
 
 Recommended next step: work through `references/s1-services.md` for a real S1 pass
 (replacing the auto-drafted `verified-services.json`), then re-run S2 onward normally.

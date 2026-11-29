@@ -1990,6 +1990,44 @@ MUTATIONS = [
      "find": '"--based-on", "S2=%s;S3=%s" % (s2_latest, os.path.basename(s3))',
      "to": '"--note", note'},
 
+    # ------------------------------------------- draft_town.py, one box per destination
+    # buses-data plan T3: Truro in five boxes at Perranarworthal, the commonest fault
+    # left on the trial. Every one of these passes every gate; only a reader sees it.
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "every spoke starts its own box, so Derby is printed four times at Borrowash again",
+     "find": "                    if _bearing_gap(b[\"_bearings\"][0], e[\"bearing\"]) <= SAME_DEST_DEG), None)",
+     "to": "                    if False), None)"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "one name on opposite sides of town is merged into one box pointing between them, at neither",
+     "find": "                    if _bearing_gap(b[\"_bearings\"][0], e[\"bearing\"]) <= SAME_DEST_DEG), None)",
+     "to": "                    if True), None)"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a shared spoke ticks every member's villages, so Chaddesden is drawn on the 9's road to Derby",
+     "find": "                    if all(p in m[\"stops\"][:-1] for m in members)]",
+     "to": "                    if any(p in m[\"stops\"][:-1] for m in members)]"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the shared spoke's bearing is an arithmetic mean, so spokes at 350 and 20 degrees point south",
+     "find": "    return round(math.degrees(math.atan2(y, x))) % 360",
+     "to": "    return round(sum(bearings) / len(bearings)) % 360"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a <check> name is merged as if it were a place, so two unnamed ends become one confident box",
+     "find": "        if \"<check>\" in label:\n            out.append(e)\n            continue",
+     "to": "        if False:\n            out.append(e)\n            continue"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the spread stops measuring the gap across north, so Nailsworth's Stroud and Gloucester boxes touch at 0 and 355",
+     "find": "        for i in range(len(order) if len(order) > 1 else 0):",
+     "to": "        for i in range(len(order) - 1):"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the Services panel reads only a spoke's lead, so a route folded onto another's box is titled Town Service",
+     "find": "        return e[\"route\"] == r or r in (e.get(\"routes\") or [])",
+     "to": "        return e[\"route\"] == r"},
+
 ]
 
 

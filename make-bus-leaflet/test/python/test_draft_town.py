@@ -846,6 +846,25 @@ class SpokesThatWouldOverprint(unittest.TestCase):
         self.assertGreaterEqual(bearings[1] - bearings[0], 20)
         self.assertGreaterEqual(bearings[2] - bearings[1], 20)
 
+    def test_two_spokes_either_side_of_north_are_pushed_apart(self):
+        # buses-data plan T4: Nailsworth's one Stroud box at 0 and its Gloucester spoke at
+        # 355 were left 5 degrees apart, both boxes touching, because only the gaps
+        # between neighbours in sorted order were measured and 355 -> 0 is not one.
+        out = dt.decollide_bearings([{"bearing": 0, "label": "Stroud"}, {"bearing": 83},
+                                     {"bearing": 235}, {"bearing": 284},
+                                     {"bearing": 355, "label": "Gloucester"}], min_gap=20)
+        at = {s.get("label"): s["bearing"] for s in out}
+        gap = abs(at["Stroud"] - at["Gloucester"]) % 360
+        self.assertGreaterEqual(min(gap, 360 - gap), 20)
+
+    def test_two_spokes_alone_either_side_of_north_are_pushed_apart(self):
+        out = dt.decollide_bearings([{"bearing": 355}, {"bearing": 0}], min_gap=20)
+        gap = abs(out[0]["bearing"] - out[1]["bearing"]) % 360
+        self.assertGreaterEqual(min(gap, 360 - gap), 20)
+
+    def test_one_spoke_is_left_where_it_is(self):
+        self.assertEqual(dt.decollide_bearings([{"bearing": 123}]), [{"bearing": 123}])
+
     def test_every_bearing_comes_back_a_whole_number_on_the_compass(self):
         out = dt.decollide_bearings([{"bearing": 5}, {"bearing": 5}], min_gap=20)
         for s in out:
@@ -1342,6 +1361,86 @@ class ABundledVariantHasNoBadgeOfItsOwn(unittest.TestCase):
         d, ex = self.draft(), self.externals()
         kept, away = dt.merge_variant_families(d, ex, {})
         self.assertEqual((kept, away, d), (ex, set(), self.draft()))
+
+
+class OneBoxPerDestination(unittest.TestCase):
+    """buses-data plan T3: Truro in five boxes at Perranarworthal, Saffron Walden in five at
+    Wendens Ambo, Derby in four at Borrowash -- one spoke per route, where the place radial
+    draws one per place you can reach, with a badge for every bus that goes there."""
+
+    def ext(self, route, label, bearing, stops, frm=None, to=None, **kw):
+        return {"route": route, "label": label, "days": "Mon-Sat", "bearing": bearing,
+                "side": "up", "stops": list(stops) + [label],
+                "_from": frm or f"{route}-from", "_to": to or f"{route}-to", **kw}
+
+    def borrowash(self):
+        return [self.ext("9", "Derby", 270, ["Spondon"]),
+                self.ext("1", "Nottingham", 60, ["Draycott", "Toton", "Beeston"]),
+                self.ext("20", "Derby", 300, ["Spondon", "Chaddesden"]),
+                self.ext("i4", "Derby", 280, ["Spondon"]),
+                self.ext("i4", "Nottingham", 75, ["Risley", "Stapleford", "Beeston"])]
+
+    def test_one_box_for_every_destination_the_routes_share(self):
+        out, apart = dt.one_box_per_destination(self.borrowash())
+        self.assertEqual([e["label"] for e in out], ["Derby", "Nottingham"])
+        self.assertEqual(apart, [])
+
+    def test_every_bus_that_goes_there_is_a_badge_and_the_first_is_the_lead(self):
+        derby, notts = dt.one_box_per_destination(self.borrowash())[0]
+        self.assertEqual((derby["route"], derby["routes"]), ("9", ["9", "20", "i4"]))
+        self.assertEqual((notts["route"], notts["routes"]), ("1", ["1", "i4"]))
+
+    def test_a_tick_is_a_place_every_bus_on_the_spoke_calls_at(self):
+        derby, notts = dt.one_box_per_destination(self.borrowash())[0]
+        self.assertEqual(derby["stops"], ["Spondon", "Derby"])        # not Chaddesden: only the 20
+        self.assertEqual(notts["stops"], ["Beeston", "Nottingham"])   # not Toton, not Risley
+
+    def test_the_spoke_points_between_its_members(self):
+        derby, notts = dt.one_box_per_destination(self.borrowash())[0]
+        self.assertEqual((derby["bearing"], notts["bearing"]), (283, 68))
+        seam = [self.ext("A", "Kirkby", 350, []), self.ext("B", "Kirkby", 20, [])]
+        self.assertEqual(dt.one_box_per_destination(seam)[0][0]["bearing"], 5)
+
+    def test_every_leg_is_kept_so_the_time_can_be_the_fastest(self):
+        derby = dt.one_box_per_destination(self.borrowash())[0][0]
+        self.assertEqual(derby["_legs"], [("9", "9-from", "9-to"), ("20", "20-from", "20-to"),
+                                          ("i4", "i4-from", "i4-to")])
+
+    def test_a_shared_spoke_already_carrying_routes_keeps_them(self):
+        ex = [self.ext("32", "Peterborough", 0, [], routes=["32", "X32"]),
+              self.ext("33", "Peterborough", 10, [])]
+        self.assertEqual(dt.one_box_per_destination(ex)[0][0]["routes"], ["32", "X32", "33"])
+
+    def test_a_route_with_two_arms_to_one_place_is_one_badge(self):
+        ex = [self.ext("5", "Ely", 0, ["Stretham"]), self.ext("5", "Ely", 15, ["Witchford"])]
+        (box,), _ = dt.one_box_per_destination(ex)
+        self.assertEqual((box.get("routes"), box["stops"]), (None, ["Ely"]))
+
+    def test_one_name_on_opposite_sides_of_town_stays_two_boxes_and_says_so(self):
+        ex = [self.ext("7", "Newport", 10, []), self.ext("8", "Newport", 170, [])]
+        out, apart = dt.one_box_per_destination(ex)
+        self.assertEqual([e["route"] for e in out], ["7", "8"])
+        self.assertTrue(all("routes" not in e for e in out))
+        self.assertEqual(len(apart), 1)
+        self.assertIn("Newport", apart[0]); self.assertIn("160", apart[0])
+
+    def test_a_flagged_name_is_never_merged(self):
+        ex = [self.ext("1", "Somewhere <check>", 0, []), self.ext("2", "Somewhere <check>", 5, [])]
+        out, _ = dt.one_box_per_destination(ex)
+        self.assertEqual(len(out), 2)
+
+    def test_control_distinct_destinations_are_left_exactly_as_they_were(self):
+        ex = [self.ext("1", "Ely", 0, ["Stretham"]), self.ext("2", "March", 90, ["Chatteris"])]
+        before = json.loads(json.dumps(ex))
+        out, apart = dt.one_box_per_destination(ex)
+        self.assertEqual((out, apart), (before, []))
+
+    def test_a_route_folded_onto_another_box_keeps_its_panel_title(self):
+        derby, notts = dt.one_box_per_destination(self.borrowash())[0]
+        self.assertEqual(dt.describe_route("20", "Borrowash", [derby, notts], {}),
+                         "Borrowash – Derby")
+        self.assertEqual(dt.describe_route("i4", "Borrowash", [derby, notts], {}),
+                         "Borrowash – Derby / Nottingham")
 
 
 if __name__ == "__main__":

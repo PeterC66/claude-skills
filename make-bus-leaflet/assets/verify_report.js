@@ -596,14 +596,8 @@ for (const r of displayed) {
   const fullN = fe ? fullAllStops(fe).length : 0;
   const inN = seq ? seq.length : 0;
   const where = FRAME ? ` within the ${FRAME.coreRadiusKm} km frame` : '';
-  // A route declared not shown has nothing to draw by declaration: the panel row says
-  // "not shown on this map" and S-1b HARDs the declaration if the sheet draws it after
-  // all. Crays Hill's 94 and B5 (buses-data plan, fourth sample, 30 Nov 2026) were
-  // refused here though both rows said so, the treatment Kingsdon's 376 passed with.
-  if (fileSeq && fileSeq.length === 0 && NOT_SHOWN.has(normRoute(r))) {
-    add('soft', 'declared-not-shown', `Route ${r} has 0 drawn stops, and routes.json declares it not shown on this map — the panel row says so.`, { route: r, declared: true }, r);
-  } else if (fileSeq && fileSeq.length === 0) {
-    add('hard', 'count', `Displayed route ${r} has 0 drawn stops (nothing to draw).`, { route: r }, r);
+  if (fileSeq && fileSeq.length === 0) {   // declared not shown: S-1b HARDs it if drawn (Crays Hill, buses-data fourth sample)
+    if (NOT_SHOWN.has(normRoute(r))) add('soft', 'declared-not-shown', `Route ${r} has 0 drawn stops, and routes.json declares it not shown on this map — the panel row says so.`, { route: r, declared: true }, r); else add('hard', 'count', `Displayed route ${r} has 0 drawn stops (nothing to draw).`, { route: r }, r);
   } else if (inN > 80) {
     add('hard', 'count', `Displayed route ${r} has an implausible drawn-stop count (${inN}${where}).`, { route: r, inTown: inN, frameKm: FRAME ? FRAME.coreRadiusKm : null }, r);
   } else if (inN >= 45) {

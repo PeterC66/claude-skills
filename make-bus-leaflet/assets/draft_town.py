@@ -57,6 +57,7 @@ from datetime import date
 import gtfs_regions
 import index_guard
 import overpass_fetch
+import services_census
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
@@ -495,7 +496,7 @@ def build_verified_services(gtfs_services_path, out_path, dropped=()):
 
 
 # ------------------------------------------- S2: chains + coords direct from GTFS
-def gtfs_full_chains(db, routes, prefix):
+def gtfs_full_chains(db, routes, prefix, town_stops=()):
     """Per route: the modal (most-frequent) stop pattern per direction_id -- the
     route's canonical journey, not every timing variation.
 
@@ -520,7 +521,16 @@ def gtfs_full_chains(db, routes, prefix):
     # Yatton's X1 and X1a (Bristol - Weston) and Upper Saxondale's 657 were in the
     # Services panel as "Yatton - <dest>" and drawn nowhere. Phase 1 trial, 2026-11-28.
     prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix)
+    # AND EVERY STOP WITHIN THE TOWN'S REACH, whatever its block (`town_stops`, the stop
+    # ids of bootstrap's circle). S1 now lists every route calling in that circle, so a
+    # chain scoped to the blocks alone would find no in-town trip for a route that
+    # calls only at another block's stops -- Saffron Walden's 301, T4 (buses-data plan,
+    # 30 Nov 2026) -- and draw nothing for a route the panel lists.
+    town_set = set(town_stops or ())
     con = sqlite3.connect(db); cur = con.cursor()
+    if town_set:
+        cur.execute("CREATE TEMP TABLE _town_stops(stop_id TEXT PRIMARY KEY)")
+        cur.executemany("INSERT OR IGNORE INTO _town_stops VALUES (?)", [(s,) for s in town_set])
     out = {}
     dropped_total = 0
     for route in routes:
@@ -531,6 +541,8 @@ def gtfs_full_chains(db, routes, prefix):
             continue
         ph = ",".join("?" * len(route_ids))
         like = " OR ".join("s.stop_id LIKE ?" for _ in prefixes)
+        if town_set:
+            like += " OR s.stop_id IN (SELECT stop_id FROM _town_stops)"
         in_town = {r[0] for r in cur.execute(
             "SELECT DISTINCT t.trip_id FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id "
             "JOIN stops s ON s.stop_id=st.stop_id "
@@ -580,7 +592,7 @@ def gtfs_full_chains(db, routes, prefix):
         for tid in in_town:
             for (sid,) in cur.execute(
                     "SELECT stop_id FROM stop_times WHERE trip_id=?", (tid,)):
-                if sid.startswith(prefixes) and sid not in kept:
+                if (sid.startswith(prefixes) or sid in town_set) and sid not in kept:
                     missed[sid] = missed.get(sid, 0) + 1
         for sid, n in sorted(missed.items(), key=lambda kv: -kv[1]):
             nm = cur.execute("SELECT stop_name FROM stops WHERE stop_id=?", (sid,)).fetchone()
@@ -589,9 +601,39 @@ def gtfs_full_chains(db, routes, prefix):
                   f"Decide whether it should -- see OA-175.")
     con.close()
     if dropped_total:
-        print(f"  chains scoped to {'*, '.join(prefixes)}*: dropped {dropped_total} trip(s) on same-numbered "
+        print(f"  chains scoped to {'*, '.join(prefixes)}*"
+              f"{f' and {len(town_set)} stop(s) within reach' if town_set else ''}: "
+              f"dropped {dropped_total} trip(s) on same-numbered "
               f"routes that never call at this town (see OA-097)")
     return out
+
+
+def stops_within(db, lat, lon, km):
+    """The stop ids within `km` of (lat, lon): bootstrap's circle, read again."""
+    con = sqlite3.connect(db)
+    try:
+        out = []
+        for sid, la, lo in con.execute(
+                "SELECT stop_id, stop_lat, stop_lon FROM stops WHERE stop_lat<>'' AND stop_lon<>''"):
+            try:
+                if km_between(lat, lon, float(la), float(lo)) <= km:
+                    out.append(sid)
+            except (TypeError, ValueError):
+                pass
+        return out
+    finally:
+        con.close()
+
+
+def refuse_at_s1(town_dir, town, what, lines):
+    """Stop a draft after S1, with DRAFT-REVIEW.md saying why, and exit 1 -- the code a
+    refused build has always exited with (the S4 gate, the T6 checks)."""
+    review = os.path.join(town_dir, "DRAFT-REVIEW.md")
+    with open(review, "w", encoding="utf-8") as fh:
+        fh.write(f"# DRAFT REVIEW -- {town}\n\n> **REFUSED at S1 ({what}).** Nothing was "
+                 f"drawn.\n\n" + "\n".join(f"- {ln}" for ln in lines) + "\n")
+    print(f"REFUSED ({what}) -- see {review}")
+    sys.exit(1)
 
 
 def gtfs_coords(db, atcos):
@@ -1694,11 +1736,37 @@ def main():
          "--note", "Tier-2 auto-draft (item 8): GTFS-only, not cross-checked vs bustimes/operator",
          cwd=town_dir)
 
+    # ---- S1's two refusals, before anything is drawn (buses-data plan, T4, 30 Nov 2026).
+    # NO SERVICES LEFT is a refusal, not a crash: Castleside lost every route to the
+    # expiry rule, and pull_roads.js then died on an empty route list.
+    if not routes:
+        refuse_at_s1(town_dir, a.town, "no services left to draw",
+                     ["S1 kept no service for this town; every route it found is in "
+                      "`notOnLeaflet[]` of the S1 record, each with its reason."])
+    # THE SERVICES CENSUS: every live route calling within 1 km of the centre must be in
+    # S1's services, or written off by a person. It reads the feed, not the sheet, which
+    # is why it catches what T6 cannot: all four of T4's false pairs were sheets drawn
+    # right from the wrong list. See services_census.py.
+    near = draft.get("_near")
+    if near:
+        code, _rep, lines = services_census.run(a.db, s1, centre=(near[0], near[1]),
+                                                expiring_days=a.expiring_days)
+        for ln in lines:
+            print(ln)
+        if code == 1:
+            refuse_at_s1(town_dir, a.town, "services census",
+                         ["S1's services leave out a live route that calls within "
+                          f"{services_census.CENSUS_KM:g} km of the centre:"]
+                         + [ln.strip() for ln in lines if ln.strip().startswith("LOST")])
+        if code == 2:
+            raise SystemExit("services census could not be taken:\n" + "\n".join(lines))
+
     # ---- S2: geometry
     s2 = node("stage.js", "new", "S2", cwd=town_dir)
     print("S2 dir:", s2)
 
-    chains = gtfs_full_chains(a.db, routes, prefixes)
+    chains = gtfs_full_chains(a.db, routes, prefixes,
+                              stops_within(a.db, *near) if near else ())
     json.dump(chains, open(os.path.join(s2, "routes_full_atco.json"), "w", encoding="utf-8"), ensure_ascii=False)
     all_atco = sorted(set(x for r in chains.values() for x in r["all"]))
     # The anchor too, whether or not a kept chain calls at it: Greatham's anchor sat

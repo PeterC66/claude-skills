@@ -100,7 +100,15 @@ def main():
     # spanning two blocks had routes in its draft that this S1 record never listed
     # (Yatton's X1, buses-data Phase 1 trial, 2026-11-28).
     prefixes=draft.get("_atcoPrefixes") or ([prefix] if prefix else [])
-    if prefix:
+    # The circle bootstrap read its services from, when it says so: S1 must list every
+    # route calling within it, not only those at the dominant ATCO blocks' stops (T4,
+    # buses-data plan, 30 Nov 2026: Saffron Walden lost the 301 and the 7 that way). A
+    # draft from before `_near` existed falls back to the prefixes, as it always did.
+    near=draft.get("_near")
+    if near:
+        run([py, os.path.join(HERE,"gtfs_query.py"), "--near", ",".join(str(x) for x in near),
+             "--town", a.town, "--db", a.db, "--out", os.path.join(s1,"gtfs-services.json")])
+    elif prefix:
         run([py, os.path.join(HERE,"gtfs_query.py"), *prefixes, "--town", a.town,
              "--db", a.db, "--out", os.path.join(s1,"gtfs-services.json")])
     else:

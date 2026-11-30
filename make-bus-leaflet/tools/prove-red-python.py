@@ -2100,6 +2100,80 @@ MUTATIONS = [
      "find": "        return e[\"route\"] == r or r in (e.get(\"routes\") or [])",
      "to": "        return e[\"route\"] == r"},
 
+    # ------------------------------------------- S1's T4 faults and the services census
+    # T4 (buses-data plan, 30 Nov 2026): four false pairs, every one a sheet drawn right
+    # from the wrong services, green on every check. Each case below undoes one part of
+    # the fix or the census and requires test_services_census.py to object.
+    {"suite": "test_services_census.py", "file": "publication_horizon.py",
+     "what": "exactly half an operator's routes ending together counts as a horizon, so an operator splitting its network across two dates keeps a route it is withdrawing",
+     "find": "    return (len(ds) >= MIN_ROUTES and share > SHARE), share, len(ds)",
+     "to": "    return (len(ds) >= MIN_ROUTES and share >= SHARE), share, len(ds)"},
+
+    {"suite": "test_services_census.py", "file": "publication_horizon.py",
+     "what": "a one- or two-route operator is read as publishing to its only end date, so a small operator's withdrawal is always kept",
+     "find": "MIN_ROUTES = 3",
+     "to": "MIN_ROUTES = 1"},
+
+    {"suite": "test_services_census.py", "file": "publication_horizon.py",
+     "what": "a horizon already past is still a horizon, so a whole operator's routes that ran out last week are drafted as live",
+     "find": "        if not valid_to or str(valid_to) < str(today):",
+     "to": "        if not valid_to:"},
+
+    {"suite": "test_services_census.py", "file": "publication_horizon.py",
+     "what": "an operator is grouped by agency_id, not name, so BODS's second id for the same operator splits its share",
+     "find": "            WHERE a.agency_name IN ({ph}) GROUP BY a.agency_name, t.route_id\"\"\",",
+     "to": "            WHERE a.agency_name IN ({ph}) AND a.agency_id NOT LIKE '%b' GROUP BY a.agency_name, t.route_id\"\"\","},
+
+    {"suite": "test_services_census.py", "file": "bootstrap_town.py",
+     "what": "the expiry rule ignores the operator's horizon again, so Sonning Common loses the 25 to Reading (T4)",
+     "find": "            if h:\n                print(f\"  KEPT {s['route']}",
+     "to": "            if False:\n                print(f\"  KEPT {s['route']}"},
+
+    {"suite": "test_services_census.py", "file": "bootstrap_town.py",
+     "what": "services are read off the dominant ATCO blocks again, so Saffron Walden loses the 301 and the 7 (T4)",
+     "find": "    facts=gtfs_query.query(a.db, near=near, town=a.town)",
+     "to": "    facts=gtfs_query.query(a.db, prefixes=prefixes, town=a.town)"},
+
+    {"suite": "test_services_census.py", "file": "scaffold_town.py",
+     "what": "S1's own pull goes back to the blocks while bootstrap reads the circle, so a route drafted from the circle is never in the S1 record",
+     "find": "        run([py, os.path.join(HERE,\"gtfs_query.py\"), \"--near\", \",\".join(str(x) for x in near),",
+     "to": "        run([py, os.path.join(HERE,\"gtfs_query.py\"), *prefixes,"},
+
+    {"suite": "test_services_census.py", "file": "draft_town.py",
+     "what": "the chains look only at the blocks, so a route S1 now lists from another block's stop is drawn nowhere",
+     "find": "            like += \" OR s.stop_id IN (SELECT stop_id FROM _town_stops)\"",
+     "to": "            like += \"\""},
+
+    {"suite": "test_services_census.py", "file": "draft_town.py",
+     "what": "a town with no services goes on to S2, and pull_roads.js crashes on Castleside's empty list (T4)",
+     "find": "    if not routes:\n        refuse_at_s1(",
+     "to": "    if False:\n        refuse_at_s1("},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "the census reaches only a quarter of a kilometre, so Darfield's X19 at 0.48 km is never counted (T4)",
+     "find": "        if d <= km:",
+     "to": "        if d <= km / 4:"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "a route that has run out is counted live, so every town with a withdrawn route is refused for not drawing it",
+     "find": "            live, why = False, f\"ran out on {vt}\"",
+     "to": "            live, why = True, f\"ran out on {vt}\""},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "an automatic S1 drop counts as a decision, so Wooler's 464, dropped by the expiry rule, passes the census (T4)",
+     "find": "        elif c[\"route\"] in nol and nol[c[\"route\"]].get(\"source\", \"gtfs\") != \"gtfs\":",
+     "to": "        elif c[\"route\"] in nol:"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "a lost route no longer refuses: the census prints the loss and exits 0",
+     "find": "    return (1 if lost else 0), report, lines",
+     "to": "    return 0, report, lines"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "no stop in reach is an empty census, which loses nothing and passes",
+     "find": "    if not near:\n        return None",
+     "to": "    if not near:\n        return []"},
+
 ]
 
 

@@ -194,6 +194,7 @@ const { Labeller } = require(_LABELLER);
 const _from = siblingOf(_LABELLER);   // see engine_paths.js: the metrics table follows the labeller
 const FONT = require(_from('font_metrics.js'));
 const LN = require(_dep('lane_normals.js'));
+const { landmarkRule, landmarkBudget, landmarkReport, REACH_MM: LM_REACH } = require(_dep('landmark_rule.js'));   // design.landmarkRule (buses-data plan T5)
 const { selectPois, placerIds, mergePoiOverlay, printsName, labelPriority, poiLabelOverride, culledAfterTiers, culledAfterTiersNote, poiOverride, givesWay, placeOptInSymbols, seatStrandedSymbols, optInNudge, optInNote, pushOffBoxes } = require(_dep('poi_select.js'));
 const { fitSet } = require(_dep('fit_set.js'));
 const { projection } = require(_dep('projection.js'));
@@ -828,9 +829,10 @@ const POI = mergePoiOverlay(RJ.poi, OV);
 // stays here: the module is given elements, in file order, because that order
 // decides which of two duplicates survives.
 const poiReport = {};
-const pois = selectPois(
-  ['osm.json','osm2.json'].map(f => JSON.parse(fs.readFileSync(DIR+'/'+f,'utf8')).elements),
-  POI, poiReport), poiUid = placerIds(pois);   // one placer identity per POI (OA-250)
+// design.landmarkRule: a place's OpenStreetMap `short_name`, where it has one, is the name it is drawn under.
+const POI_ELS = ['osm.json','osm2.json'].map(f => JSON.parse(fs.readFileSync(DIR+'/'+f,'utf8')).elements
+  .map(e => DESIGN.landmarkRule && e.tags && e.tags.short_name ? { ...e, tags: { ...e.tags, name: e.tags.short_name } } : e));
+const pois = selectPois(POI_ELS, POI, poiReport), poiUid = placerIds(pois);   // one placer identity per POI (OA-250)
 /* A `poi.tiers` key that named nothing is the one way the customer's answer can
  * fail in silence — they classified a place, and no sheet ever changed. Say so at
  * build time, where whoever wrote the key is standing. */
@@ -888,6 +890,12 @@ if (_fit.excluded) {
 const _proj = projection({ stopPts, atco2ll, ANCHOR, IR, ZOOM, OV, FIXED_ORIENTATION,
                            FOOTER_SAFE, FOOTER_PLATE_TOP, DESIGN });
 const { XY, MX0, MX1, MY0, MY1, sc, theta, APPLIED_ROTATION_DEG, CPF, R1, LENSES } = _proj;
+/* design.landmarkRule (buses-data plan T5): candidates, scores and a per-sheet budget in landmark_rule.js; every symbol then gives way. */
+const LMR = DESIGN.landmarkRule ? landmarkRule({ pois, elements: POI_ELS.flat(),
+  stopLL: [...new Set(Object.values(routes).flat())].map(a => atco2ll[a]).filter(Boolean), today: new Date().toISOString().slice(0, 10) }) : null;
+if(LMR) pois.splice(0, pois.length, ...LMR.kept);
+const LMB = LMR && landmarkBudget({ frame: { x0: MX0, y0: MY0, x1: MX1, y1: MY1 } }), lmAdmit = LMB ? (e => LMB.admit(e.p, ...XY(e.p.ll))) : undefined;
+const GIVES_WAY = LMR ? ((p, o) => !(o && (o.pos || o.move))) : givesWay;
 if(EDK) console.error('VIEWPORT '+JSON.stringify(_proj.viewport));
 // ---- stop-position overrides (page mm), two layers so editing one route never
 //      moves another route that shares the stop -----------------------------------
@@ -968,7 +976,7 @@ function poiSite(p){
 }
 const poiBox=new Map();                         // poi key -> its reserved icon box (design.reserveIcons)
 const poiNudge=new Map();                       // poi key -> [dx,dy] from spreadIcons
-const OPTIN_OFF=new Set(), BADGE_MARKS=[], STRANDED=[];      // OA-522: opt-in symbols left off; every badge noteBadge() drew
+const OPTIN_OFF=new Set(), BADGE_MARKS=[], STRANDED=[], EXIT_CAPS=[];      // OA-522: opt-in symbols left off; every badge noteBadge() drew
 /* WHY poiSite() REFUSED A POI, recorded above rather than re-derived (OA-250
  * item 2): a second function asking the same three questions would be free to
  * drift from them, which is why poiSite exists at all. Written on every call and
@@ -992,7 +1000,7 @@ const poiCulled=new Map();                      // poi key -> 'hide' | 'frame' |
 function spreadIcons(obs){
   const S=[]; const cap=(DESIGN.spreadMax!=null?DESIGN.spreadMax:2.6);
   const sep=(DESIGN.iconMinSep!=null?DESIGN.iconMinSep:3.2);
-  for(const p of pois){ const s=poiSite(p); if(!s || givesWay(p,s.o)) continue;
+  for(const p of pois){ const s=poiSite(p); if(!s || GIVES_WAY(p,s.o)) continue;
     S.push({k:s.u, x0:s.x, y0:s.y, x:s.x, y:s.y, pinned:!!(s.o.pos||s.o.move)}); }
   for(let it=0; it<24; it++){
     let worst=0;
@@ -1018,7 +1026,7 @@ function spreadIcons(obs){
   }
 }
 function reserveIcons(){
-  for(const p of pois){ const s=poiSite(p); if(s && !givesWay(p,s.o)) reserveIcon(s); }
+  for(const p of pois){ const s=poiSite(p); if(s && !GIVES_WAY(p,s.o)) reserveIcon(s); }
 }
 function reserveIcon(s){
   const b=[s.x-POI_HALF, s.y-POI_HALF, s.x+POI_HALF, s.y+POI_HALF];
@@ -1034,14 +1042,18 @@ function reserveIcon(s){
 // OA-522: an opt-in symbol gives way, placed LAST and clear of route ink, badges and all reserved (poi_select.js).
 const optInFree=(x,y)=>{ const b=[x-POI_HALF, y-POI_HALF, x+POI_HALF, y+POI_HALF]; return inFrame([x,y]) && !inCore([x,y]) && !overlapsRound(b) && !BADGE_MARKS.some(m=>hit(b,[m.x-m.w, m.y-m.h, m.x+m.w, m.y+m.h])); };
 const optInInkFree=(()=>{ let INK=null; return (x,y)=>{ if(!INK){ const pal=new Set(Object.values(C||{}).map(v=>String(v).toLowerCase())); INK=new Labeller({ page:[W,H] }).stampSvg(s, st=>pal.has(st)).ink; } return optInFree(x,y) && !INK.any([x-POI_HALF+0.3, y-POI_HALF+0.3, x+POI_HALF-0.3, y+POI_HALF-0.3]); }; })();   // route ink read once, shared by both looks
+/* design.landmarkRule: an exit caption is queued mustPlace and solved after the symbols, so it would print over one
+ * (Huntingdon's "to Chatteris", St Neots' "to Biggleswade", T5). Under the rule the symbol gives way: none within a caption's reach of its row. */
+const lmFree=(x,y)=>optInInkFree(x,y) && !EXIT_CAPS.some(t=>{ const w=t.text.length*t.size*0.52+POI_HALF+1; return Math.abs(x-t.at[0])<w && Math.abs(y-t.at[1])<t.size+POI_HALF+3; });
 function placeOptIns(){
-  const mine=pois.map(p=>({p,t:poiSite(p)})).filter(e=>e.t && givesWay(e.p,e.t.o)); if(!mine.length) return;
-  const off=placeOptInSymbols(mine, { free:optInInkFree, place:(e,at)=>{ optInNudge(poiNudge,e,at); reserveIcon(poiSite(e.p)); } });
+  const mine=pois.map(p=>({p,t:poiSite(p)})).filter(e=>e.t && GIVES_WAY(e.p,e.t.o)); if(!mine.length) return;
+  const off=placeOptInSymbols(mine, { free:LMR?lmFree:optInInkFree, admit:lmAdmit, ...(LMR?{reach:LM_REACH}:{}), place:(e,at)=>{ optInNudge(poiNudge,e,at); reserveIcon(poiSite(e.p)); if(LMB) LMB.take(e.p, ...XY(e.p.ll)); } });
   for(const e of off){ OPTIN_OFF.add(e.t.u); STRANDED.push(e); }
+  if(LMB) for(const e of mine) if(LMB.refused.has(e.p)) OPTIN_OFF.add(e.t.u);   // over the budget: left off, not stranded
 }
 // OA-559: once every label is queued, a NAMED symbol left off is seated where it unseats no label and its own name seats (poi_select.js). Route ink is allowed unless a map sets design.strandedOnInk:false (Godmanchester Co-op Cambridge Road v1.30 seated two pubs on the X3 ribbon; Beaconsfield's The Chiltern and Ely's The High Flyer are seated on ink on purpose).
-const seatStranded=()=>optInNote(seatStrandedSymbols(STRANDED, { free:DESIGN.strandedOnInk===false ? optInInkFree : optInFree, ctx:{ LAB, labelRequest, poiBox, notToScale:RJ.notToScale, half:POI_HALF },
-  seat:(e,at)=>{ optInNudge(poiNudge,e,at); OPTIN_OFF.delete(e.t.u); reserveIcon(poiSite(e.p)); poiMark(e.p); } }).map(e=>e.p.name||e.p.cat));
+const seatStranded=()=>optInNote(seatStrandedSymbols(STRANDED, { free:LMR ? lmFree : DESIGN.strandedOnInk===false ? optInInkFree : optInFree, ctx:{ LAB, labelRequest, poiBox, notToScale:RJ.notToScale, half:POI_HALF },
+  admit:lmAdmit, ...(LMR?{reach:LM_REACH}:{}), seat:(e,at)=>{ optInNudge(poiNudge,e,at); OPTIN_OFF.delete(e.t.u); reserveIcon(poiSite(e.p)); poiMark(e.p); if(LMB) LMB.take(e.p, ...XY(e.p.ll)); } }).map(e=>e.p.name||e.p.cat));
 /* The `must` tier (poi.tiers — OA-202, and the key OA-066 had been waiting for).
  * Three things follow from a customer saying a place matters, and they are one
  * decision rather than three switches: the name is PRINTED whatever the category
@@ -2579,6 +2591,7 @@ if(IR && TRIM){
     // "to St Ives" and "to Huntingdon" both came inside and printed over the
     // ribbon (3 -> 5 defects); left alone, one of them keeps a clean spot (3 -> 4)
     // and neither is dropped, because both are mustPlace.
+    EXIT_CAPS.push(...pendingTermini);                  // design.landmarkRule keeps symbols clear of them (lmFree)
     if(LAB) for(const t of pendingTermini)
       LAB.add(Object.assign({own:[bxMin-3.6,byMin-3.6,bxMax+3.6,byMax+3.6], ownMarks:clusterMarks}, t));
   }
@@ -2889,7 +2902,8 @@ for(const [road,as] of roads){
 }
 
 // POIs (on top of lines)
-{ placeOptIns(); pois.forEach(poiMark); const note=seatStranded(); if(note) process.stderr.write(note+GUARD_NL); }
+{ placeOptIns(); pois.forEach(poiMark); const note=seatStranded(); if(note) process.stderr.write(note+GUARD_NL);
+  if(LMR) fs.writeFileSync(DIR+'/landmarks.json', JSON.stringify(landmarkReport(LMR, LMB, pois.filter(p=>POI_DRAWN.has(p)), pois.filter(p=>!POI_DRAWN.has(p) && poiCulled.get(p.cat+':'+p.name)===undefined)),null,2)); }
 
 // ---- map notes — drawn here, on top of the map; CLAIMED far above ----------
 // The layout, the wrap, the footer warning and the reservation all happened in the

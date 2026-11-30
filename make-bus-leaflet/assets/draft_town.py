@@ -1405,7 +1405,9 @@ def town_reach_km(radius_km, serve_km=None):
 
 
 def frame_the_town(draft):
-    """design.keyDrawnOnly: the Key lists only symbols the sheet draws (plan T3).
+    """design.keyDrawnOnly and design.landmarkRule, the drafter's two sheet defaults.
+
+    keyDrawnOnly: the Key lists only symbols the sheet draws (plan T3).
 
     The OpenStreetMap pull covers about 2 km round the centre and the frame less,
     so a drafted Key listed what the pull found: Matlock's hospital, library and
@@ -1413,6 +1415,9 @@ def frame_the_town(draft):
     already present is somebody's decision and is left alone.
     """
     draft.setdefault("design", {}).setdefault("keyDrawnOnly", True)
+    # design.landmarkRule (plan T5): candidates, scores and a per-sheet budget replace
+    # every landmark decision; landmark_rule.js says how.
+    draft["design"].setdefault("landmarkRule", True)
     return draft
 
 

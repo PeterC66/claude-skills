@@ -698,7 +698,6 @@ function drawServicesPanel(deps) {
   // A pinned keyAt.y still wins — the two-column towns place the Key beside the
   // map, not under the list, and only the town knows where that is.
   if(PS && !(PCOLS&&PCOLS.keyAt&&PCOLS.keyAt.y!=null)) py = lastSubY + gapDown(PS.sub,AIR_ABOVE_HEAD,PS.head*CAP) - 10;
-  py+=10; out(`<text x="${KX}" y="${py}" font-family="Arial" font-weight="bold" font-size="${PS?PS.head:4.4}" fill="#222">Key</text>`);
   // Only list a category actually drawn on this sheet, the same rule the
   // 'allotments' row already followed on its own — an unused row is dead
   // weight that can crowd out real content below it (High Wycombe's Key listed
@@ -723,6 +722,11 @@ function drawServicesPanel(deps) {
   if(pois.some(p=>p.cat==='pub')) key.push(['pub','Pub']);
   // `station` is the third (OA-453), appended last in the same shape.
   if(pois.some(p=>p.cat==='station')) key.push(['station','Railway station']);
+  /* A Key with nothing to explain prints no heading. design.keyDrawnOnly can leave a
+   * sheet no symbol, and a draft with no frequency tiers then printed "Key" over nothing
+   * (Nettleton under design.landmarkRule, plan T5). The rows are worked out above it now,
+   * which moves no mark: a sheet with any row prints exactly what it did. */
+  py+=10; if(key.length || FTIER) out(`<text x="${KX}" y="${py}" font-family="Arial" font-weight="bold" font-size="${PS?PS.head:4.4}" fill="#222">Key</text>`);
   /* design.keyCols — lay the pictogram rows out in N columns instead of one.
    *
    * The Services panel is ~92mm wide and a Key row is a 4mm symbol plus a name; the longest

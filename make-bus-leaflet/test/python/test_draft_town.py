@@ -1153,6 +1153,8 @@ class TheFrameIsTheTownByDistance(unittest.TestCase):
 
     def test_the_key_lists_only_what_the_sheet_draws(self):
         self.assertIs(dt.frame_the_town({})["design"]["keyDrawnOnly"], True)
+        self.assertIs(dt.frame_the_town({})["design"]["landmarkRule"], True)
+        self.assertIs(dt.frame_the_town({"design": {"landmarkRule": False}})["design"]["landmarkRule"], False)
 
     # ---- the third sample's round (buses-data plan, 30 November 2026) --------------
     def test_exits_get_room_between_the_town_and_the_frame(self):

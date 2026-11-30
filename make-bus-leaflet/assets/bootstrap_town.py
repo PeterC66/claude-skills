@@ -194,6 +194,8 @@ def pick_anchor(cur, stops, centre=None, radius_km=None):
             "namedStation":bool(named),"stands":stands[sid]}
 
 STAND_KM=0.15
+# "Stand A", "Bay 12", "Setdown Stand Z", "Stance 3" at the END of a stop name (naptan_build.py STAND_RE)
+STAND_SUFFIX=re.compile(r"\s+(?:set\s*-?\s*down\s+)?(?:stop|stand|bay|gate|platform|stance|berth)\s*(?:[0-9]{1,3}[a-z]?|[a-z]{1,2})$")
 
 def stand_groups(stops, link_km=STAND_KM):
     """Stops that share a name and lie within `link_km` of another member, chained:
@@ -206,8 +208,14 @@ def stand_groups(stops, link_km=STAND_KM):
     Folkestone Central station's single Stop B with fourteen, and the T2 sheet of
     2026-11-29 (buses-data, Phase 1) was drawn round the railway station with the
     town centre in a corner. 150 m chains the stands and stays short of the next
-    stop of the same name along a street, which is usually 300 m or more away."""
-    def key(nm): return " ".join((nm or "").lower().split())
+    stop of the same name along a street, which is usually 300 m or more away.
+
+    The name is compared WITHOUT its stand designator: Durham bus station's stands
+    are named "Bus Station Stand A" to "L", so compared whole each was a group of
+    one, and the bus station lost to Aykley Heads, a single stop with 22 routes
+    (buses-data plan, after the fourth sample, 30 Nov 2026). STAND_SUFFIX is
+    naptan_build.py's stand-code pattern held at the end of the name."""
+    def key(nm): return STAND_SUFFIX.sub("", " ".join((nm or "").lower().split()))
     by={}
     for s in stops: by.setdefault(key(s[1]),[]).append(s)
     out=[]

@@ -560,11 +560,34 @@ function checkPanelUndrawn(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings, unmeasured };
 }
 
+/* A SHEET'S TITLE, read on both sheets (buses-data plan, fourth sample, 30 November
+ * 2026). The plain-text test above leaves out anything larger than 6 mm, so a title
+ * was never read: Tarleton and Hesketh Bank's "Buses within…" ran under the Services
+ * heading, and its "Buses from… to nearby places" off the external sheet's right edge,
+ * as did Thundridge and Wadesmill's and Winscombe and Sandford's, and all three passed.
+ * A title is the sheet's large upright text; it must stay on the page and clear of
+ * every other upright word. The rotated draft watermark is neither. */
+const isTitle = (t) => !t.central && t.size > 6 && Math.abs(t.rot || 0) < 1 && t.text.trim();
+function titleFindings(P, sheet) {
+  if (!P) return [];
+  const W = P.vb[2], H = P.vb[3], out = [];
+  const words = P.texts.filter(t => !isTitle(t) && Math.abs(t.rot || 0) < 1 && t.text.trim()).map(t => ({ t, b: boxOf(t) }));
+  for (const t of P.texts.filter(isTitle)) {
+    const B = boxOf(t);
+    const offPage = Math.max(-B.x0, B.x1 - W, -B.y0, B.y1 - H);
+    if (offPage > T.clipSlackMm) { out.push({ sheet, text: t.text.trim(), why: `(the ${sheet} sheet's title) runs ${offPage.toFixed(1)} mm off the page` }); continue; }
+    const hit = words.find(({ b: o }) => Math.min(B.x1, o.x1) - Math.max(B.x0, o.x0) > T.clipSlackMm && Math.min(B.y1, o.y1) - Math.max(B.y0, o.y0) > T.clipSlackMm);
+    if (hit) out.push({ sheet, text: t.text.trim(), why: `(the ${sheet} sheet's title) runs into "${hit.t.text.trim()}"` });
+  }
+  return out;
+}
+
 function checkTextClipped(b) {
   const id = 'text-clipped';
   const P = b.internal;
   if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
-  const F = P.mapFrame, W = P.vb[2], H = P.vb[3], findings = [];
+  const F = P.mapFrame, W = P.vb[2], H = P.vb[3];
+  const findings = [...titleFindings(P, 'internal'), ...titleFindings(b.external, 'external')];
   for (const t of P.texts) {
     if (!isPlainText(t)) continue;
     const B = boxOf(t);

@@ -596,8 +596,8 @@ for (const r of displayed) {
   const fullN = fe ? fullAllStops(fe).length : 0;
   const inN = seq ? seq.length : 0;
   const where = FRAME ? ` within the ${FRAME.coreRadiusKm} km frame` : '';
-  if (fileSeq && fileSeq.length === 0) {
-    add('hard', 'count', `Displayed route ${r} has 0 drawn stops (nothing to draw).`, { route: r }, r);
+  if (fileSeq && fileSeq.length === 0) {   // declared not shown: S-1b HARDs it if drawn (Crays Hill, buses-data fourth sample)
+    if (NOT_SHOWN.has(normRoute(r))) add('soft', 'declared-not-shown', `Route ${r} has 0 drawn stops, and routes.json declares it not shown on this map — the panel row says so.`, { route: r, declared: true }, r); else add('hard', 'count', `Displayed route ${r} has 0 drawn stops (nothing to draw).`, { route: r }, r);
   } else if (inN > 80) {
     add('hard', 'count', `Displayed route ${r} has an implausible drawn-stop count (${inN}${where}).`, { route: r, inTown: inN, frameKm: FRAME ? FRAME.coreRadiusKm : null }, r);
   } else if (inN >= 45) {

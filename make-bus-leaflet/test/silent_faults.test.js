@@ -34,12 +34,16 @@ const badge = (x, y, r, label, fill = '#4477AA') =>
   `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="0.7"/>\n` +
   `<text x="${x}" y="${y}" font-family="Arial" font-weight="bold" font-size="3" fill="#fff" text-anchor="middle" dominant-baseline="central">${label}</text>`;
 
+// Tarleton and Hesketh Bank's length (buses-data plan, fourth sample, 30 Nov 2026)
+const LONG_NAME = 'Middleton and Westville Bank';
+
 function internalSvg(o) {
   const [ax, ay] = o.anchorAt || [100, 110];
   const [lx, ly] = o.labelAt || [180, 110];
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210">',
     '<defs><clipPath id="map"><rect x="6" y="30" width="190" height="160.57"/></clipPath></defs>',
+    `<text x="6" y="16" font-family="Arial" font-weight="bold" font-size="11" fill="#4477AA">Buses within ${o.longName ? LONG_NAME : 'Middleton'}</text>`,
     '<g clip-path="url(#map)">',
     `<path d="M6 ${ay} L196 ${ay}" stroke="#4477AA" stroke-width="1.6" fill="none"/>`,
     ...(o.panelR2 && !o.undrawnR2 ? [`<path d="M${ax} ${ay + 6} L196 ${ay + 6}" stroke="#ee6677" stroke-width="1.6" fill="none"/>`] : []),
@@ -54,6 +58,7 @@ function internalSvg(o) {
     `<rect x="${ax - 1}" y="${ay - 1}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`,
     `<text x="${ax + 2.6}" y="${ay + 1}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111">Middleton</text>`,
     `<text x="${lx}" y="${ly}" font-family="Arial" font-size="2.7" fill="#111" text-anchor="end">to Eastham</text>`,
+    '<text x="200" y="14" font-family="Arial" font-weight="bold" font-size="5" fill="#222">Services</text>',
     badge(204, 22, 4, 'R1'),
     `<text x="210" y="21.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">${o.longTitle ? 'Middleton – Westville / Eastham / Newcastle upon Tyne' : 'Middleton – Westville / Eastham'}</text>`,
     ...(o.panelR2 ? [badge(204, 30, 4, 'R2', '#ee6677'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Farville</text>`] : []),
@@ -78,6 +83,7 @@ function externalSvg(o) {
   if (o.strayBadge) spokes.push(badge(230, 150, 4, 'R9'));
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210">',
+    `<text x="10" y="17" font-family="Arial" font-weight="bold" font-size="11" fill="#4477AA">Buses from ${o.longName ? LONG_NAME : 'Middleton'} to nearby places</text>`,
     ...spokes,
     '<rect x="6" y="30" width="80" height="40" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/>',
     '<text x="10" y="36" font-family="Arial" font-weight="bold" font-size="4.4" fill="#222">Operators &amp; services</text>',
@@ -210,6 +216,15 @@ test('panel-undrawn: a panel route whose line is all off the frame fails, and pa
 test('text-clipped: a panel title off the page fails (Spennymoor), and so does a label across the frame', () => {
   onlyFails(checkBuild(build({ longTitle: true })), 'text-clipped');
   onlyFails(checkBuild(build({ edgeLabel: true })), 'text-clipped');
+});
+
+test('text-clipped: a long place name runs the internal title under the panel and the external title off the page (Tarleton and Hesketh Bank)', () => {
+  const c = checkBuild(build({ longName: true })).checks.find(x => x.id === 'text-clipped');
+  assert.strictEqual(c.verdict, 'fail');
+  assert.deepStrictEqual(c.findings.map(f => f.sheet), ['internal', 'external']);
+  assert.match(c.findings[0].why, /runs into "Services"/);
+  assert.match(c.findings[1].why, /off the page/);
+  onlyFails(checkBuild(build({ longName: true })), 'text-clipped');
 });
 
 test('index-duplicate: two numbered places shortened to one text fail (Market Harborough)', () => {

@@ -1178,8 +1178,9 @@ test('OA-559: a named symbol left off is seated at its nearest spot that is safe
  * closures a test cannot call, so this pins the choice at the call and the default beside it. */
 test('OA-522/559: design.strandedOnInk:false gives the second look the ink test of the first, and absent keeps OA-559', () => {
   const src = require('fs').readFileSync(require('path').join(require('./_engine.js').ENGINE_DIR, 'gen_internal.js'), 'utf8');
-  assert.ok(/placeOptInSymbols\(mine, \{ free:optInInkFree,/.test(src), 'the first look asks optInInkFree');
-  assert.ok(/seatStrandedSymbols\(STRANDED, \{ free:DESIGN\.strandedOnInk===false \? optInInkFree : optInFree,/.test(src),
+  // design.landmarkRule (plan T5) swaps in lmFree; with the rule off both looks are exactly as before.
+  assert.ok(/placeOptInSymbols\(mine, \{ free:LMR\?lmFree:optInInkFree,/.test(src), 'the first look asks optInInkFree');
+  assert.ok(/seatStrandedSymbols\(STRANDED, \{ free:LMR \? lmFree : DESIGN\.strandedOnInk===false \? optInInkFree : optInFree,/.test(src),
     'the second look asks optInInkFree only when the map says false, and optInFree (OA-559) otherwise');
   assert.ok(/const optInInkFree=[\s\S]*?INK\.any\(/.test(src), 'and that predicate reads route ink');
 });

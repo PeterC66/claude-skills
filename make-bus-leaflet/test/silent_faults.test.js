@@ -30,8 +30,8 @@ function register(file) {
   db.close();
 }
 
-const badge = (x, y, r, label) =>
-  `<circle cx="${x}" cy="${y}" r="${r}" fill="#4477AA" stroke="#fff" stroke-width="0.7"/>\n` +
+const badge = (x, y, r, label, fill = '#4477AA') =>
+  `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="0.7"/>\n` +
   `<text x="${x}" y="${y}" font-family="Arial" font-weight="bold" font-size="3" fill="#fff" text-anchor="middle" dominant-baseline="central">${label}</text>`;
 
 function internalSvg(o) {
@@ -42,15 +42,24 @@ function internalSvg(o) {
     '<defs><clipPath id="map"><rect x="6" y="30" width="190" height="160.57"/></clipPath></defs>',
     '<g clip-path="url(#map)">',
     `<path d="M6 ${ay} L196 ${ay}" stroke="#4477AA" stroke-width="1.6" fill="none"/>`,
+    ...(o.panelR2 && !o.undrawnR2 ? [`<path d="M${ax} ${ay + 6} L196 ${ay + 6}" stroke="#ee6677" stroke-width="1.6" fill="none"/>`] : []),
+    ...(o.undrawnR2 ? [`<path d="M100 230 L150 240" stroke="#ee6677" stroke-width="1.6" fill="none"/>`] : []),
     '</g>',
+    ...(o.doubledName ? ['<text x="60" y="80" font-family="Arial" font-style="italic" font-size="4" text-anchor="middle" fill="#7fb0d8">Railway</text>',
+                         '<text x="60" y="80" font-family="Arial" font-style="italic" font-size="4" text-anchor="middle" fill="#7fb0d8">Halton Curve</text>'] : []),
+    ...(o.edgeLabel ? ['<text x="190" y="60" font-family="Arial" font-size="2.7" fill="#111">to Worksop</text>'] : []),
+    ...(o.crowd ? Array.from({ length: o.crowd }, (_, i) => `<circle cx="${12 + 4.5 * i}" cy="185" r="2.6" fill="#228833"/>`) : []),
     badge(150, ay, 2.4, 'R1'),
     `<rect x="${ax - 1.7}" y="${ay - 1.7}" width="3.4" height="3.4" rx="0.5" fill="#111"/>`,
     `<rect x="${ax - 1}" y="${ay - 1}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`,
     `<text x="${ax + 2.6}" y="${ay + 1}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111">Middleton</text>`,
     `<text x="${lx}" y="${ly}" font-family="Arial" font-size="2.7" fill="#111" text-anchor="end">to Eastham</text>`,
     badge(204, 22, 4, 'R1'),
-    `<text x="210" y="21.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Westville / Eastham</text>`,
-    ...(o.panelR2 ? [badge(204, 30, 4, 'R2'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Farville</text>`] : []),
+    `<text x="210" y="21.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">${o.longTitle ? 'Middleton – Westville / Eastham / Newcastle upon Tyne' : 'Middleton – Westville / Eastham'}</text>`,
+    ...(o.panelR2 ? [badge(204, 30, 4, 'R2', '#ee6677'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Farville</text>`] : []),
+    ...(o.undrawnR2 && o.saysNotShown ? ['<text x="210" y="33" font-family="Arial" font-size="2.8" fill="#555">Mon-Fri · not shown on this map</text>'] : []),
+    ...(o.index ? ['<text x="204" y="100" font-family="Arial" font-weight="bold" font-size="3.4" fill="#111">Numbered on the map</text>',
+                   ...o.index.map((t, i) => `<text x="210" y="${105 + 3.4 * i}" font-family="Arial" font-size="2.5" fill="#222">${t}</text>`)] : []),
     '<rect x="0" y="193.57" width="297" height="16.43" fill="#fff" fill-opacity="0.97"/>',
     '</svg>',
   ].join('\n');
@@ -90,20 +99,22 @@ function build(o = {}) {
   const w = (f, v) => fs.writeFileSync(path.join(s4, f), JSON.stringify(v));
   w('routes.json', { anchor: 'A', anchorLabel: 'Middleton' });
   w('intown_cfg.json', { anchor: 'A', coreRadiusKm: 1.2 });
-  w('atco2ll.json', LL);
+  w('atco2ll.json', o.loop ? { ...LL, N1: [52.015, 0], N2: [52.015, 0.01], A2: [52.001, 0.003] } : LL);
   w('routes_full_atco.json', {
     R1: { directions: [{ name: 'Eastham', stops: ['W2', 'W1', 'A', 'E1', 'E2'] }] },
     R2: { directions: [{ name: 'Farville', stops: ['A', 'E1', 'E2', 'F1'] }] },
+    ...(o.loop ? { R1: { directions: [{ name: 'Eastham', stops: ['W2', 'W1', 'A', 'N1', 'N2', 'A2', 'E1', 'E2'] }] } } : {}),
   });
   w('routes_intown_atco.json', { R1: ['W1', 'A', 'E1'], R2: ['A', 'E1'] });
   w('build-meta.json', { sheet: 'internal', rotationDeg: 0 });
   return s4;
 }
 const verdicts = (r) => Object.fromEntries(r.checks.map(c => [c.id, c.verdict]));
-const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass' };
+const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass',
+  'text-over-text': 'pass', 'panel-undrawn': 'pass', 'text-clipped': 'pass', 'index-duplicate': 'pass', 'edge-crowd': 'pass' };
 const onlyFails = (r, id) => assert.deepStrictEqual(verdicts(r), { ...ALL_PASS, [id]: 'fail' });
 
-test('a clean build passes all six, and the wrong-arm check judged its label', () => {
+test('a clean build passes all eleven, and the wrong-arm check judged its label', () => {
   const r = checkBuild(build());
   assert.deepStrictEqual(verdicts(r), ALL_PASS);
   assert.strictEqual(r.verdict, 'pass');
@@ -174,4 +185,39 @@ test('panel lines name destinations after the dash, and names compare loosely', 
   assert.deepStrictEqual(destinationsOf('Cirencester Town Service'), []);
   assert.strictEqual(normPlace('Merriott (Somerset)'), normPlace('merriott'));
   assert.strictEqual(normPlace('St Ives'), normPlace('Saint Ives'));
+});
+
+// ---- the third sample's round (buses-data plan, 30 November 2026) ---------------
+test('wrong-arm: a loop that leaves the reach and comes back before leaving for X passes', () => {
+  // R1 loops 1.7 km north of the anchor and back, then leaves east for Eastham.
+  // Taking the loop's first stop as THE arm put Eastham's stops on a north arm and
+  // failed a true east "to Eastham" (Malmesbury's 99 and C62).
+  assert.deepStrictEqual(verdicts(checkBuild(build({ loop: true }))), ALL_PASS);
+  onlyFails(checkBuild(build({ loop: true, labelAt: [20, 110] })), 'wrong-arm');
+});
+
+test('text-over-text: two names printed at one spot fail (Frodsham)', () => {
+  const r = checkBuild(build({ doubledName: true }));
+  onlyFails(r, 'text-over-text');
+  assert.deepStrictEqual([r.checks[6].findings[0].a, r.checks[6].findings[0].b], ['Railway', 'Halton Curve']);
+});
+
+test('panel-undrawn: a panel route whose line is all off the frame fails, and passes once its row says so (Siddick)', () => {
+  onlyFails(checkBuild(build({ panelR2: true, r2Spoke: true, undrawnR2: true })), 'panel-undrawn');
+  assert.deepStrictEqual(verdicts(checkBuild(build({ panelR2: true, r2Spoke: true, undrawnR2: true, saysNotShown: true }))), ALL_PASS);
+});
+
+test('text-clipped: a panel title off the page fails (Spennymoor), and so does a label across the frame', () => {
+  onlyFails(checkBuild(build({ longTitle: true })), 'text-clipped');
+  onlyFails(checkBuild(build({ edgeLabel: true })), 'text-clipped');
+});
+
+test('index-duplicate: two numbered places shortened to one text fail (Market Harborough)', () => {
+  onlyFails(checkBuild(build({ index: ['Market Harborough Leisure Cen…', 'Market Harborough Leisure Cen…'] })), 'index-duplicate');
+  assert.deepStrictEqual(verdicts(checkBuild(build({ index: ['Leisure Centre', 'Leisure Centre Playing Fields'] }))), ALL_PASS);
+});
+
+test('edge-crowd: eight marks in one 40 x 12 mm edge strip fail, seven pass (Yeadon, Wrecclesham)', () => {
+  onlyFails(checkBuild(build({ crowd: 8 })), 'edge-crowd');
+  assert.deepStrictEqual(verdicts(checkBuild(build({ crowd: 7 }))), ALL_PASS);
 });

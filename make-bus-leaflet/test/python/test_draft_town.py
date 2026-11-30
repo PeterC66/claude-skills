@@ -1153,6 +1153,46 @@ class TheFrameIsTheTownByDistance(unittest.TestCase):
 
     def test_the_key_lists_only_what_the_sheet_draws(self):
         self.assertIs(dt.frame_the_town({})["design"]["keyDrawnOnly"], True)
+        self.assertIs(dt.frame_the_town({})["design"]["landmarkRule"], True)
+        self.assertIs(dt.frame_the_town({"design": {"landmarkRule": False}})["design"]["landmarkRule"], False)
+
+    # ---- the third sample's round (buses-data plan, 30 November 2026) --------------
+    def test_exits_get_room_between_the_town_and_the_frame(self):
+        # 4 mm left every exit's badge and caption on the town's own lines
+        self.assertEqual(dt.internal_roads_block({}, (), 1.2)["fitMargin"], dt.EXIT_ROOM_MM)
+        self.assertGreaterEqual(dt.EXIT_ROOM_MM, 12)
+
+    @staticmethod
+    def _feat(key, typ, label):
+        return {"key": key, "type": typ, "label": label, "labelPos": "auto"}
+
+    def test_two_railways_draw_every_line_once_and_each_name_on_its_own(self):
+        # Frodsham: "Railway" and "Halton Curve" both keyed railway printed at one spot
+        out = dt.distinct_feature_keys([self._feat("a56", "road", "A56"),
+                                        self._feat("railway", "railway", "Railway"),
+                                        self._feat("railway", "railway", "Halton Curve")])
+        self.assertEqual([(f["key"], f["label"], bool(f.get("nameOnly"))) for f in out],
+                         [("a56", "A56", False), ("railway", "", False), ("railway_2", "Halton Curve", True)])
+
+    def test_two_named_railways_each_keep_their_name(self):
+        out = dt.distinct_feature_keys([self._feat("railway", "railway", "Brighton Main Line (Quarry Line)"),
+                                        self._feat("railway", "railway", "Brighton Main Line (Redhill Line)")])
+        self.assertEqual([f["key"] for f in out], ["railway", "railway_2", "railway_3"])
+        self.assertEqual(len({f["key"] for f in out}), len(out))
+
+    def test_a_named_railway_query_reads_that_name_only(self):
+        box = {"s": 1, "w": 2, "n": 3, "e": 4}
+        q = dt.feature_query(box, {"type": "railway", "label": "Halton Curve", "nameOnly": True})
+        self.assertIn('["name"="Halton Curve"]', q)
+        self.assertNotIn('["name"', dt.feature_query(box, {"type": "railway", "label": ""}))
+
+    def test_two_rivers_are_rekeyed_not_overwritten(self):
+        out = dt.distinct_feature_keys([self._feat("river", "river", "River Ouse"), self._feat("river", "river", "River Foss")])
+        self.assertEqual([f["key"] for f in out], ["river", "river_2"])
+
+    def test_CONTROL_one_feature_of_each_key_is_untouched(self):
+        feats = [self._feat("a56", "road", "A56"), self._feat("railway", "railway", "Railway")]
+        self.assertEqual(dt.distinct_feature_keys(feats), feats)
 
     def test_a_key_choice_somebody_made_is_left_alone(self):
         self.assertIs(dt.frame_the_town({"design": {"keyDrawnOnly": False}})["design"]["keyDrawnOnly"], False)

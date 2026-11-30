@@ -388,6 +388,24 @@ const MUTATIONS = [
   // buses-data OA-165: exactly ONE committed map carries a label offset on a sheet
   // that is schematised (High Wycombe Aldi), so the byte gate holds this rule by
   // one place's data; the mutation holds it by the rule.
+  // landmark_rule.js -- the drafter's landmark rule (buses-data plan T5).
+  { suite: 'landmark_rule.test.js', file: 'landmark_rule.js',
+    what: 'the walking limit is never applied, so a place a kilometre from any stop is drawn as if a bus served it',
+    find: "    if (d > walk) { leftOff.push({ p, reason: 'far', m: Math.round(d) }); continue; }",
+    to: "" },
+  { suite: 'landmark_rule.test.js', file: 'landmark_rule.js',
+    what: 'a place OpenStreetMap marks closed is drawn anyway',
+    find: "  if (Object.keys(tags).some(k => /^(disused|was|abandoned):/.test(k))) return true;",
+    to: "" },
+  { suite: 'landmark_rule.test.js', file: 'landmark_rule.js',
+    what: 'the budget is spent on ADMISSION, so a symbol that finds no clear spot still takes its slot (High Wycombe drew 12 under a cap of 30)',
+    find: "      if (why) refused.set(p, why); else refused.delete(p);",
+    to: "      if (why) refused.set(p, why); else { refused.delete(p); inCell.set(key(x, y), (inCell.get(key(x, y)) || 0) + 1); placed++; }" },
+  { suite: 'landmark_rule.test.js', file: 'landmark_rule.js',
+    what: 'ties are broken by input order, not OpenStreetMap id, so two runs over one pull can draw different places',
+    find: "  kept.sort((a, b) => b.lmScore - a.lmScore || idKey(a) - idKey(b));",
+    to: "  kept.sort((a, b) => b.lmScore - a.lmScore);" },
+
   { suite: 'poi_select.test.js', file: 'poi_select.js',
     what: "the schematic honours a geographic label offset again, and puts Aldi's name on the route 27 line",
     find: "  if(!label || notToScale !== 'schematic') return label || null;",
@@ -418,8 +436,8 @@ const MUTATIONS = [
   // 2026-10-04: the second look seated two pubs on the X3 ribbon at Godmanchester Co-op Cambridge Road v1.30.
   { suite: 'poi_select.test.js', file: 'gen_internal.js',
     what: 'design.strandedOnInk:false is ignored, so a pub is seated across the ribbon on a map that refused it (Godmanchester v1.30)',
-    find: "free:DESIGN.strandedOnInk===false ? optInInkFree : optInFree,",
-    to: "free:optInFree," },
+    find: "free:LMR ? lmFree : DESIGN.strandedOnInk===false ? optInInkFree : optInFree,",
+    to: "free:LMR ? lmFree : optInFree," },
 
   { suite: 'poi_select.test.js', file: 'poi_select.js',
     what: 'a stranded symbol is seated wherever it fits, whatever label it costs (March lost Aldi and Heron Foods)',
@@ -1706,7 +1724,7 @@ const MUTATIONS = [
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'a one-point trim counts as drawn, so a service with no line on the map is badged in silence',
-    find: "  const NOT_DRAWN = new Set(panelOrder.filter(r=>!(TRIM && TRIM[r] && TRIM[r].pts && TRIM[r].pts.length>=2)));",
+    find: "  const NOT_DRAWN = new Set(panelOrder.filter(r=>!(TRIM && TRIM[r] && TRIM[r].pts && TRIM[r].pts.length>=2 && drawsInFrame(TRIM[r].pts))));",
     to: "  const NOT_DRAWN = new Set(panelOrder.filter(r=>!(TRIM && TRIM[r] && TRIM[r].pts)));" },
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',

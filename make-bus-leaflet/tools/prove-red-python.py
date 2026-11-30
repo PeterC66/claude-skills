@@ -1504,16 +1504,6 @@ MUTATIONS = [
      "find": '        loc, par = self.locality(stop_id)\n        return bool(loc) and par == town and loc != town',
      "to": '        loc, par = self.locality(stop_id)\n        return bool(loc) and loc.startswith(town) and loc != town'},
 
-    {"suite": "test_draft_town.py", "file": "draft_town.py",
-     "what": "a district in Nominatim's city slot is accepted, so a rural stop between Ramsey and Warboys is labelled Huntingdonshire",
-     "find": '            if v and not self.ADMIN.search(v):',
-     "to": '            if v:'},
-
-    {"suite": "test_draft_town.py", "file": "draft_town.py",
-     "what": "suburb outranks town, which turned Peterborough's Queensgate into Millfield and Huntingdon bus station into Hartford",
-     "find": '    SETTLEMENT = ("town", "village", "city", "suburb", "hamlet")',
-     "to": '    SETTLEMENT = ("suburb", "town", "village", "city", "hamlet")'},
-
     # The spoke's own three rules. Each decides what a rider reads at the end of
     # a printed line, and none of them is reachable from any gate in the estate.
     {"suite": "test_draft_town.py", "file": "draft_town.py",
@@ -1549,10 +1539,6 @@ MUTATIONS = [
 
     # The Phase 1 trial's silent faults (buses-data, 2026-11-28): each of these put
     # something false on an unattended sheet that every gate passed.
-    {"suite": "test_draft_town.py", "file": "draft_town.py",
-     "what": "a compass-point district in Nominatim's city slot is accepted again, so Haverhill prints as West Suffolk",
-     "find": '                if self.DISTRICT_CITY.match(v):\n                    continue',
-     "to": '                if False:\n                    continue'},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "an unconfident terminus is kept as the label, so a district answer goes out as a confident destination",
@@ -1887,6 +1873,40 @@ MUTATIONS = [
      "what": "a map's keepWays is ignored, so a siding someone steers by can never be drawn",
      "find": '        keep = [int(i) for i in feat.get("keepWays") or []]',
      "to": '        keep = []'},
+
+    # ---------------------------------------------------------------- osm_local.py (buses-data plan T3a)
+    # The offline path answers Overpass from a local index. Each mutation below is an
+    # answer that would LOOK like a town -- a through road missing, the wrong sixty
+    # candidates, an empty answer to a question the index never kept -- or a build
+    # that says it is offline and is not.
+    {"suite": "test_osm_local.py", "file": "osm_local.py",
+     "what": "a way is selected by its nodes alone, so a through road with no node inside the box -- the road a bus arrives on -- is not in the graph",
+     "find": "    return any(_seg_touches(a[0], a[1], b[0], b[1], s, w, n, e) for a, b in zip(pts, pts[1:]))",
+     "to": "    return False"},
+    {"suite": "test_osm_local.py", "file": "osm_local.py",
+     "what": "the answer is not sorted as Overpass sorts it, so `out tags 60` keeps a different sixty and bootstrap ranks different candidate features",
+     "find": '    order = sorted(seen, key=lambda k: (0 if k[0] == "node" else 1, k[1]))',
+     "to": "    order = list(seen)"},
+    {"suite": "test_osm_local.py", "file": "osm_local.py",
+     "what": "a question on a key the index never kept is answered empty, which on disk is a town without that feature",
+     "find": '    if sel["ids"] is None and not any(k in idx.keys for k in positive):',
+     "to": "    if False:"},
+    {"suite": "test_osm_local.py", "file": "osm_local.py",
+     "what": "a way's centre is the integers halved, which misses Overpass's printed centre in the seventh decimal on about three ways in ten, so no local answer is byte-comparable with an Overpass one",
+     "find": '    lat = ((minlat + 910000000) / 1e7 - 91.0 + (maxlat + 910000000) / 1e7 - 91.0) / 2',
+     "to": '    lat = (minlat + maxlat) / 2 / 1e7'},
+    {"suite": "test_osm_local.py", "file": "osm_local.py",
+     "what": "the box is compared as written rather than on Overpass's 1e-7 grid, so a node a hair inside Overpass's box is outside ours -- Wroughton lost a road that way",
+     "find": "                    sel[\"bbox\"] = tuple(round(v, 7) for v in nums)",
+     "to": "                    sel[\"bbox\"] = tuple(nums)"},
+    {"suite": "test_osm_local.py", "file": "overpass_fetch.py",
+     "what": "the offline opener sorts after urllib's own handlers, so an offline build's stray request reaches the network -- the fault the case caught on its first run",
+     "find": "    handler_order = 100",
+     "to": "    handler_order = 500"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a parish is read as a settlement by the ONS fallback, so five villages in one parish answer to one name again (Ramsey, 2026-08-28)",
+     "find": '    IPN_KINDS = ("LOC", "BUA")',
+     "to": '    IPN_KINDS = ("LOC", "BUA", "PAR")'},
 
     # ---------------------------------------------------------------- refresh_town.py
     # OA-457. The one module a scheduled tick runs with nobody watching, and every

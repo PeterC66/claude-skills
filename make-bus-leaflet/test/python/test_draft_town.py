@@ -22,11 +22,12 @@ WHAT IS ASSERTED, AND WHAT IS DELIBERATELY NOT. Every case here drives a real
 the NaPTAN-first rule IS the collaboration between the class and that table and a
 double would assert it against itself -- `_stubs.naptan_db` builds its schema from
 `naptan_build.py`'s own `COLUMNS` and `create_table`, so a fixture cannot declare
-a column the real builder does not make. **No test here reaches the network**:
-`_lookup` is the only function that would, and the two cases that exercise it
-replace the module's own `urllib` handle for the duration. `NoStopGetsGeocodedTwice`
-asserts the reverse-geocode is never called at all when NaPTAN knows the stop,
-which is the property that keeps a draft build offline and deterministic.
+a column the real builder does not make. **No test here reaches the network, and
+since buses-data plan T3a nothing in PlaceNamer could**: the fallback for a stop
+NaPTAN does not know is the nearest point in a throwaway ONS Index of Place Names
+CSV, and `TheFallbackIsTheNearestOnsPlace` asserts the module imports no urllib at
+all. `NaptanIsAskedFirst` asserts the fallback is never consulted when NaPTAN
+knows the stop, which is the property that keeps a name authoritative.
 
 `main()` is not driven. It chains eleven subprocesses -- gtfs_query.py,
 derive_intown.js, pull_roads.js, match_routes.js, complexity_score.js,
@@ -80,15 +81,23 @@ def _stop(atco, locality, parent=None, name=None):
     return row
 
 
-def _namer(testcase, stops):
-    """A real PlaceNamer over a throwaway NaPTAN sqlite holding exactly `stops`.
+def _ipn_csv(rows):
+    """A throwaway ONS Index of Place Names CSV, in the file's own cp1252, holding
+    `rows` of (descnm, name, lat, lon) under the real file's column names."""
+    path = os.path.join(_stubs.scratch("draft-town-ipn-"), "ipn.csv")
+    with open(path, "w", encoding="cp1252", newline="") as fh:
+        fh.write("placeid,place23nm,descnm,ctry23nm,lat,long\n")
+        for i, (kind, name, la, lo) in enumerate(rows):
+            fh.write(f'{i},"{name}","{kind}","England",{la},{lo}\n')
+    return path
 
-    `delay=0` so the Nominatim rate limiter never sleeps; nothing here calls it
-    in any case, and `NoStopGetsGeocodedTwice` is the assertion that says so.
-    """
+
+def _namer(testcase, stops, ipn=None):
+    """A real PlaceNamer over a throwaway NaPTAN sqlite holding exactly `stops`,
+    and, if `ipn` rows are given, a throwaway ONS index for its fallback."""
     path = os.path.join(_stubs.scratch("draft-town-"), "naptan.sqlite")
     _stubs.naptan_db(path, stops)
-    return dt.PlaceNamer(naptan_db=path, delay=0)
+    return dt.PlaceNamer(naptan_db=path, ipn_csv=_ipn_csv(ipn) if ipn is not None else None)
 
 
 def _chain(*directions):
@@ -128,12 +137,13 @@ class NaptanIsAskedFirst(unittest.TestCase):
         self.assertEqual((nm, ok), ("Whittlesey", True))
         self.assertEqual(len(self.calls), 1)
 
-    def test_the_fallback_is_cached_per_atco_locality_block(self):
-        # One reverse-geocode per 9-character prefix names every stop in that
-        # locality; the class docstring's whole cost argument rests on it.
+    def test_the_fallback_is_asked_once_per_stop(self):
+        # Per STOP since T3a: the per-block cache existed to keep Nominatim under its
+        # rate limit, and named every stop in a block from whichever was asked first.
         self.namer.name("9100UNKNOWNa", *_at(2))
-        self.namer.name("9100UNKNOWNb", *_at(2))
-        self.assertEqual(len(self.calls), 1)
+        self.namer.name("9100UNKNOWNa", *_at(2))
+        self.namer.name("9100UNKNOWNb", *_at(3))
+        self.assertEqual(len(self.calls), 2)
 
     def test_an_unresolved_stop_keeps_its_own_identity_rather_than_none(self):
         self.namer._lookup = lambda lat, lon: (None, False)
@@ -200,89 +210,68 @@ class TheTownAndItsOutskirts(unittest.TestCase):
         self.assertIsNone(self.namer.in_town("9100UNKNOWN1", "Ramsey"))
 
 
-class WhatNominatimIsAllowedToAnswer(unittest.TestCase):
-    """The two ordering mistakes the class docstring records, both directions.
+class TheFallbackIsTheNearestOnsPlace(unittest.TestCase):
+    """For a stop NaPTAN does not know (buses-data plan T3a, 30 Nov 2026).
 
-    `_lookup` is the one function here that talks to a remote service, so the
-    module's own `urllib` handle is replaced for the duration rather than the
-    real one being patched -- a test that reached the network would be an
-    assertion about what OpenStreetMap answered this morning.
+    It was a Nominatim reverse-geocode, which failed silently under parallel builds
+    and then refused outright, printing an ATCO code where a place name belongs. It
+    is now the nearest ONS locality or built-up area, read from a file.
     """
+    STOP = (52.4500, -0.1100)
 
-    def setUp(self):
-        self.namer = _namer(self, [])
-        self.payload = {}
-        self.saved = dt.urllib
-        fake = types.SimpleNamespace(
-            parse=urllib.parse,
-            request=types.SimpleNamespace(
-                Request=urllib.request.Request,
-                urlopen=lambda req, timeout=None: io.BytesIO(
-                    json.dumps(self.payload).encode("utf-8"))))
-        dt.urllib = fake
+    def namer(self, rows):
+        return _namer(self, [], ipn=rows)
 
-    def tearDown(self):
-        dt.urllib = self.saved
+    def test_the_nearest_locality_or_built_up_area_is_the_answer(self):
+        n = self.namer([("LOC", "Far End", 52.4700, -0.1100),      # ~2.2 km
+                        ("BUA", "Near Town", 52.4560, -0.1100),    # ~0.7 km
+                        ("LOC", "Middle", 52.4400, -0.1300)])      # ~1.8 km
+        self.assertEqual(n._lookup(*self.STOP), ("Near Town", True))
 
-    def _answer(self, address):
-        self.payload = {"address": address}
-        return self.namer._lookup(52.45, -0.11)
+    def test_a_parish_ward_or_district_is_never_the_answer_however_near(self):
+        # The guard ADMIN and DISTRICT_CITY kept against Nominatim: Babraham's and
+        # Wendens Ambo's sheets printed "West Suffolk" as a destination.
+        n = self.namer([("PAR", "Whittlesey", 52.4501, -0.1100),
+                        ("WD", "Ramsey Ward", 52.4502, -0.1100),
+                        ("LAD", "West Suffolk", 52.4503, -0.1100),
+                        ("LOC", "Pondersbridge", 52.4600, -0.1100)])
+        self.assertEqual(n._lookup(*self.STOP), ("Pondersbridge", True))
 
-    def test_a_district_is_no_answer_rather_than_a_confident_one(self):
-        # A rural stop between Ramsey and Warboys returns city="Huntingdonshire"
-        # and nothing else usable. Refusing it costs the stop its name -- it
-        # comes back as its own ATCO key, flagged "<check>" -- and that is the
-        # trade: a reviewer chases a key, where a district printed as a
-        # destination is a confident wrong answer nobody chases.
-        self.assertEqual(self._answer({"city": "Huntingdonshire"}), (None, False))
+    def test_beyond_the_confident_distance_the_name_carries_its_doubt(self):
+        n = self.namer([("LOC", "Distant", 52.4800, -0.1100)])        # ~3.3 km
+        self.assertEqual(n._lookup(*self.STOP), ("Distant", False))
+        self.assertEqual(n.label("9100UNKNOWN1", *self.STOP), "Distant <check>")
 
-    def test_every_admin_word_is_rejected(self):
-        for admin in ("Huntingdonshire", "Peterborough District",
-                      "Wycombe Borough", "Cambridgeshire County",
-                      "Fenland District Council"):
-            self.assertEqual(self._answer({"city": admin}), (None, False), admin)
+    def test_with_nothing_near_there_is_no_answer(self):
+        n = self.namer([("LOC", "Elsewhere", 53.5, -1.5)])
+        self.assertEqual(n._lookup(*self.STOP), (None, False))
+        self.assertEqual(n.label("9100UNKNOWN1", *self.STOP), "9100UNKNO <check>")
 
-    def test_a_district_in_an_earlier_slot_does_not_shut_out_a_real_place(self):
-        # THE HARNESS CAUGHT THIS SUITE, and the survival is written in rather
-        # than tidied out. The first version of the two cases above read
-        # {"city": "Huntingdonshire", "village": "Bury"} and
-        # {"city": <admin>, "town": "Ramsey"}, and the mutation that deletes the
-        # ADMIN guard SURVIVED both: SETTLEMENT is ("town", "village", "city",
-        # ...), so `village` and `town` are consulted BEFORE `city` and the
-        # guard never fired. What it alone decides is the case where the admin
-        # word sits in the EARLIER slot -- and the case where it is all there is.
-        self.assertEqual(self._answer({"town": "Fenland District", "village": "Coates"}),
-                         ("Coates", True))
+    def test_with_no_index_file_there_is_no_answer_and_no_network(self):
+        n = dt.PlaceNamer(naptan_db=None, ipn_csv=os.path.join(_stubs.scratch("no-ipn-"), "absent.csv"))
+        self.assertEqual(n._lookup(*self.STOP), (None, False))
 
-    def test_a_suburb_never_outranks_its_own_town(self):
-        # village/suburb first turned Peterborough's Queensgate into "Millfield"
-        # and Huntingdon bus station into "Hartford".
-        self.assertEqual(self._answer({"town": "Peterborough", "suburb": "Millfield"}),
-                         ("Peterborough", True))
-        self.assertEqual(self._answer({"city": "Huntingdon", "suburb": "Hartford"}),
-                         ("Huntingdon", True))
-
-    def test_a_suburb_is_still_better_than_nothing(self):
-        self.assertEqual(self._answer({"suburb": "Millfield"}), ("Millfield", True))
-
-    def test_a_wider_answer_comes_back_not_confident(self):
-        # Too coarse to print as a destination, so it is labelled "<check>".
-        self.assertEqual(self._answer({"county": "Cambridgeshire"}),
-                         ("Cambridgeshire", False))
-
-    def test_an_answer_naming_nothing_we_can_use_is_no_answer(self):
-        self.assertEqual(self._answer({"road": "Grandford Drove"}), (None, False))
+    def test_the_files_own_encoding_is_read(self):
+        n = self.namer([("LOC", "A' Chr\u00econ L\u00e0raic", 52.4510, -0.1100)])
+        self.assertEqual(n._lookup(*self.STOP), ("A' Chr\u00econ L\u00e0raic", True))
 
     def test_the_point_is_unpointed_on_the_way_through(self):
-        self.assertEqual(self._answer({"town": "St. Ives"}), ("St Ives", True))
+        n = self.namer([("LOC", "St. Ives", 52.4510, -0.1100)])
+        self.assertEqual(n._lookup(*self.STOP)[0], "St Ives")
 
-    def test_a_failed_call_is_no_answer_rather_than_an_exception(self):
-        dt.urllib = types.SimpleNamespace(
-            parse=urllib.parse,
-            request=types.SimpleNamespace(
-                Request=urllib.request.Request,
-                urlopen=lambda req, timeout=None: (_ for _ in ()).throw(OSError("down"))))
-        self.assertEqual(self.namer._lookup(52.45, -0.11), (None, False))
+    def test_a_point_across_a_grid_line_is_still_found(self):
+        # The grid is 0.1 degree; the stop sits just south of 52.5, the place just north.
+        n = self.namer([("LOC", "Over The Line", 52.5005, -0.1100)])
+        self.assertEqual(n._lookup(52.4995, -0.1100), ("Over The Line", True))
+
+    def test_the_module_has_no_way_left_to_reach_the_network(self):
+        import ast
+        tree = ast.parse(open(dt.__file__, encoding="utf-8").read())
+        mods = {a.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
+                for a in node.names}
+        mods |= {node.module.split(".")[0] for node in ast.walk(tree)
+                 if isinstance(node, ast.ImportFrom) and node.module}
+        self.assertFalse(mods & {"urllib", "requests", "http"}, mods & {"urllib", "requests", "http"})
 
 
 # --------------------------------------------------------------------------
@@ -1077,8 +1066,9 @@ class RailwayIsRunningLinesOnly(unittest.TestCase):
 # row of that note's "Why so few got through" table, written as a property.
 # --------------------------------------------------------------------------
 class ADistrictIsNotADestination(unittest.TestCase):
-    """Haverhill answers {suburb: Haverhill, city: West Suffolk}; the sheets printed
-    the district. And NaPTAN's "Leek Town Centre" is Leek."""
+    """NaPTAN's "Leek Town Centre" is Leek. (The district half of this class, Haverhill
+    answering {suburb: Haverhill, city: West Suffolk}, was a Nominatim answer; the ONS
+    fallback reads no district at all, which TheFallbackIsTheNearestOnsPlace pins.)"""
 
     def setUp(self):
         self.namer = _namer(self, [
@@ -1087,36 +1077,6 @@ class ADistrictIsNotADestination(unittest.TestCase):
             _stop("3800C003", "Shopping Centre", parent="Leek"),
             _stop("3800C004", "Bus Centre"),
         ])
-        self.payload = {}
-        self.saved = dt.urllib
-        dt.urllib = types.SimpleNamespace(
-            parse=urllib.parse,
-            request=types.SimpleNamespace(
-                Request=urllib.request.Request,
-                urlopen=lambda req, timeout=None: io.BytesIO(
-                    json.dumps(self.payload).encode("utf-8"))))
-
-    def tearDown(self):
-        dt.urllib = self.saved
-
-    def _answer(self, address):
-        self.payload = {"address": address}
-        return self.namer._lookup(52.08, 0.44)
-
-    def test_a_compass_district_in_the_city_slot_gives_way_to_the_suburb(self):
-        self.assertEqual(self._answer({"suburb": "Haverhill", "city": "West Suffolk"}),
-                         ("Haverhill", True))
-        for d in ("South Cambridgeshire", "East Hertfordshire", "Mid Suffolk",
-                  "North Norfolk", "Central Bedfordshire", "Greater Manchester"):
-            self.assertNotEqual(self._answer({"city": d})[0], d, d)
-
-    def test_city_of_is_the_place_not_the_authority(self):
-        self.assertEqual(self._answer({"city": "City of Nottingham"}), ("Nottingham", True))
-
-    def test_a_real_city_is_untouched(self):
-        self.assertEqual(self._answer({"city": "Westminster", "suburb": "Soho"}),
-                         ("Westminster", True))
-        self.assertEqual(self._answer({"city": "Northampton"}), ("Northampton", True))
 
     def test_a_town_centre_locality_is_its_town(self):
         self.assertEqual(self.namer.name("3800C001", 0, 0), ("Leek", True))

@@ -12,6 +12,17 @@
 //
 // Overpass etiquette: GET with an explicit User-Agent (Node fetch sends none
 // and gets 406 — see gotchas), retry across mirrors.
+//
+// OFFLINE (buses-data plan T3a, 30 Nov 2026): two flags let a build answer the
+// question from the local OSM index (osm_local.py) instead of Overpass, in the
+// SAME Overpass QL, so the two ways of answering can differ only in the data.
+//   --print-query       print the exact query this run would send, and stop
+//   --from-json <file>  read the answer from <file> instead of fetching it; the
+//                       file must carry the `query` it answers (osm_local.py
+//                       writes it) and that query must be this run's, or the
+//                       answer is refused -- an answer to another box is not
+//                       an answer to this one.
+// Neither touches the network. Run from the town's S2 folder, as above.
 const fs = require('fs');
 const { loadJourneyDrops } = require('./journey_drop');
 function main() {   // OA-344: the body is guarded, not re-indented — see test/asset_load.test.js
@@ -20,7 +31,11 @@ const ARGV = process.argv.slice(2);
 // --reuse: do not fetch if a roads_geo.json is already here whose stored bbox
 // CONTAINS the box this run needs. See the REUSE block below for why (OA-159).
 const REUSE = ARGV.includes('--reuse');
-const marginKm = parseFloat(ARGV.filter(a => !a.startsWith('--'))[0] || '0.6');
+const PRINT_QUERY = ARGV.includes('--print-query');
+const fromAt = ARGV.indexOf('--from-json');
+const FROM_JSON = fromAt >= 0 ? ARGV[fromAt + 1] : null;
+if (fromAt >= 0 && !FROM_JSON) throw new Error('--from-json needs a file');
+const marginKm = parseFloat(ARGV.filter((a, i) => !a.startsWith('--') && i !== fromAt + 1)[0] || '0.6');
 
 const atco2ll = JSON.parse(fs.readFileSync(DIR + '/atco2ll.json', 'utf8'));
 const routes = (function () {
@@ -153,6 +168,40 @@ if (REUSE) {
 // prefer real roads.
 const HW = '^(motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|busway|bus_guideway|service)$';
 const q = `[out:json][timeout:90];way["highway"~"${HW}"](${bbox.join(',')});out geom;`;
+if (PRINT_QUERY) { process.stdout.write(q + '\n'); return; }
+
+function writeRoads(j) {
+  const ways = [];
+  for (const e of j.elements) {
+    if (e.type !== 'way' || !e.geometry || e.geometry.length < 2) continue;
+    const t = e.tags || {};
+    ways.push({
+      id: e.id,
+      nodes: e.nodes,
+      geometry: e.geometry.map(p => [p.lat, p.lon]),
+      tags: { name: t.name, highway: t.highway, oneway: t.oneway, ref: t.ref }
+    });
+  }
+  const named = new Set(ways.filter(w => w.tags.name).map(w => w.tags.name));
+  fs.writeFileSync(DIR + '/roads_geo.json', JSON.stringify({ bbox, ways }));
+  console.log('roads_geo.json: ' + ways.length + ' ways, ' +
+    ways.reduce((s, w) => s + w.geometry.length, 0) + ' points, ' +
+    named.size + ' named roads; bbox ' + bbox.map(x => x.toFixed(4)).join(','));
+}
+
+if (FROM_JSON) {
+  const j = JSON.parse(fs.readFileSync(FROM_JSON, 'utf8'));
+  if (j.query !== q) {
+    throw new Error('pull_roads --from-json: REFUSED — ' + FROM_JSON + (typeof j.query === 'string'
+      ? ' answers a different query from the one this run needs:\n  it answers: ' + j.query + '\n  this needs: ' + q
+      : ' carries no `query`, so nothing says which box it answers'));
+  }
+  if (!Array.isArray(j.elements)) throw new Error('pull_roads --from-json: ' + FROM_JSON + ' has no elements list');
+  const base = (j.osm3s || {}).timestamp_osm_base || 'no stated date';
+  console.log('pull_roads --from-json: ' + j.elements.length + ' elements from ' + FROM_JSON + ' (data of ' + base + ')');
+  writeRoads(j);
+  return;
+}
 
 const MIRRORS = [
   'https://overpass-api.de/api/interpreter',
@@ -173,23 +222,7 @@ const MIRRORS = [
     if (j) break;
   }
   if (!j) throw lastErr || new Error('Overpass failed');
-
-  const ways = [];
-  for (const e of j.elements) {
-    if (e.type !== 'way' || !e.geometry || e.geometry.length < 2) continue;
-    const t = e.tags || {};
-    ways.push({
-      id: e.id,
-      nodes: e.nodes,
-      geometry: e.geometry.map(p => [p.lat, p.lon]),
-      tags: { name: t.name, highway: t.highway, oneway: t.oneway, ref: t.ref }
-    });
-  }
-  const named = new Set(ways.filter(w => w.tags.name).map(w => w.tags.name));
-  fs.writeFileSync(DIR + '/roads_geo.json', JSON.stringify({ bbox, ways }));
-  console.log('roads_geo.json: ' + ways.length + ' ways, ' +
-    ways.reduce((s, w) => s + w.geometry.length, 0) + ' points, ' +
-    named.size + ' named roads; bbox ' + bbox.map(x => x.toFixed(4)).join(','));
+  writeRoads(j);
 })();
 }
 

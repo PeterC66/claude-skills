@@ -4,7 +4,8 @@ setup that today is hand-found, and emit a DRAFT routes.json + a town_prefixes
 entry + a human-readable report for approval.
 
 What it derives (deterministically, no guessing where avoidable):
-  * centre lat/lon + bbox        -- Nominatim geocode (override with --centre lat,lon)
+  * centre lat/lon + bbox        -- Nominatim geocode (override with --centre lat,lon;
+                                     --offline requires it)
   * ATCO locality prefix(es)     -- dominant stop_id[:9] among in-town GTFS stops
   * anchor + anchorLabel         -- the in-town stop served by the most routes
                                     (the interchange / bus station)
@@ -496,7 +497,21 @@ def main():
     ap.add_argument("--no-osm",action="store_true",help="skip the Overpass feature suggestion")
     ap.add_argument("--naptan",default=None,
                     help="NaPTAN stop register for the boundary check; defaults to naptan.sqlite beside --db")
+    ap.add_argument("--osm-db",default=None,
+                    help="a local OSM index (osm_index.py): the feature suggestion is asked of it, "
+                         "in the same query, instead of Overpass")
+    ap.add_argument("--offline",action="store_true",
+                    help="reach no host at all (buses-data plan T3a): needs --osm-db (unless --no-osm) "
+                         "and --centre, since the only geocoder is Nominatim")
     a=ap.parse_args()
+    if a.offline:
+        if not a.centre:
+            raise SystemExit("--offline needs --centre: the only geocoder this script has is Nominatim")
+        if not a.no_osm and not a.osm_db:
+            raise SystemExit("--offline needs --osm-db (or --no-osm): the feature suggestion asks OpenStreetMap")
+        overpass_fetch.forbid_network()
+    if a.osm_db:
+        overpass_fetch.use_local(a.osm_db)
     # No default region: resolve --db / $GTFS_DB, or fail listing the built regions.
     a.db = gtfs_regions.resolve_db(a.db)
     try: sys.stdout.reconfigure(encoding="utf-8")   # Windows console is cp1252 by default

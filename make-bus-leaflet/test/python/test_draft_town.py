@@ -72,12 +72,14 @@ def _at(east_steps):
     return (ANCHOR[0], ANCHOR[1] + 0.03 * east_steps)
 
 
-def _stop(atco, locality, parent=None, name=None):
+def _stop(atco, locality, parent=None, name=None, AdministrativeAreaCode=None):
     """One NaPTAN row, keyed by the real column names `_stubs` checks against."""
     row = {"ATCOCode": atco, "LocalityName": locality,
            "CommonName": name or locality}
     if parent:
         row["ParentLocalityName"] = parent
+    if AdministrativeAreaCode:
+        row["AdministrativeAreaCode"] = AdministrativeAreaCode
     return row
 
 
@@ -86,9 +88,9 @@ def _ipn_csv(rows):
     `rows` of (descnm, name, lat, lon) under the real file's column names."""
     path = os.path.join(_stubs.scratch("draft-town-ipn-"), "ipn.csv")
     with open(path, "w", encoding="cp1252", newline="") as fh:
-        fh.write("placeid,place23nm,descnm,ctry23nm,lat,long\n")
-        for i, (kind, name, la, lo) in enumerate(rows):
-            fh.write(f'{i},"{name}","{kind}","England",{la},{lo}\n')
+        fh.write("placeid,place23nm,descnm,ctry23nm,cty23nm,lat,long\n")
+        for i, (kind, name, la, lo, *county) in enumerate(rows):
+            fh.write(f'{i},"{name}","{kind}","England","{county[0] if county else ""}",{la},{lo}\n')
     return path
 
 
@@ -745,6 +747,135 @@ class TheEngineMeasureComputedEarly(unittest.TestCase):
         self.assertIsNone(dt._co_run(cells, "B", "A"))
 
 
+class TheEndIsNamedByItsTopParent(unittest.TestCase):
+    """A bus to Southmead is a bus to Bristol (buses-data plan T3a, 30 Nov 2026).
+
+    The national NaPTAN register names a city stop by its suburb, so the trial's
+    sheets printed Bristol as "Southmead" and "Tyndalls Park", Torquay as "Shiphay",
+    Nottingham as "Forest Fields". The END of a route is named by its settlement's
+    top parent, by boarding_index.py's climb; a tick on the road out stays a suburb.
+    """
+
+    def setUp(self):
+        self.namer = _namer(self, [
+            _stop("TOWN001", "Yatton", AdministrativeAreaCode="009"),
+            _stop("NAIL001", "Nailsea", AdministrativeAreaCode="009"),
+            _stop("SMEA001", "Southmead", parent="Bristol", AdministrativeAreaCode="009"),
+            _stop("TYND001", "Tyndalls Park", parent="Bristol", AdministrativeAreaCode="009"),
+            _stop("BRIS001", "Bristol", AdministrativeAreaCode="009"),
+            _stop("BATH001", "Bath", AdministrativeAreaCode="018"),
+            # Two levels: Orchard Park -> Kings Hedges -> Cambridge, all in 071.
+            _stop("ORCH001", "Orchard Park", parent="Kings Hedges", AdministrativeAreaCode="071"),
+            _stop("KING001", "Kings Hedges", parent="Cambridge", AdministrativeAreaCode="071"),
+            # Hull's Orchard Park has another parent, in another area: not this one.
+            _stop("ORCH900", "Orchard Park", parent="Hull", AdministrativeAreaCode="026"),
+            # Kings Hedges in 999 has no parent there, so a stop in 999 stops at it.
+            _stop("ORCH999", "Orchard Park", parent="Kings Hedges", AdministrativeAreaCode="999"),
+            # One name, two parents in one area: the climb trusts neither.
+            _stop("CHUR001", "Church End", parent="Barton", AdministrativeAreaCode="071"),
+            _stop("CHUR002", "Church End", parent="Comberton", AdministrativeAreaCode="071"),
+            _stop("LANE001", "Lane End", parent="Church End", AdministrativeAreaCode="071"),
+            _stop("NEED001", "Needingworth", parent="Holywell-cum-Needingworth",
+                  AdministrativeAreaCode="071"),
+            # The town's own deep suburb: Hillside -> Claverham -> Yatton.
+            _stop("HILL001", "Hillside", parent="Claverham", AdministrativeAreaCode="009"),
+            _stop("CLAV001", "Claverham", parent="Yatton", AdministrativeAreaCode="009"),
+        ])
+        self.ll = {"TOWN001": _at(0), "NAIL001": _at(1), "BRIS001": _at(3),
+                   "SMEA001": _at(4), "TYND001": _at(3.5), "BATH001": _at(6),
+                   "HILL001": _at(2)}
+
+    def _spoke(self, *stops):
+        return dt.spoke_for_route(_chain(stops), self.ll, ("TOWN",), ANCHOR,
+                                  self.namer, town="Yatton")
+
+    def test_a_suburb_at_the_end_is_named_by_its_town(self):
+        sp = self._spoke("TOWN001", "NAIL001", "SMEA001")
+        self.assertEqual(sp["label"], "Bristol")
+        self.assertEqual(sp["stops"], ["Nailsea", "Bristol"])
+
+    def test_two_suburbs_of_one_city_are_one_destination(self):
+        self.assertEqual(self._spoke("TOWN001", "SMEA001")["label"],
+                         self._spoke("TOWN001", "NAIL001", "TYND001")["label"])
+
+    def test_a_city_already_on_the_road_moves_to_the_end_once(self):
+        sp = self._spoke("TOWN001", "NAIL001", "BRIS001", "SMEA001")
+        self.assertEqual(sp["stops"], ["Nailsea", "Bristol"])
+
+    def test_a_suburb_on_the_road_stays_a_suburb(self):
+        sp = self._spoke("TOWN001", "TYND001", "BATH001")
+        self.assertEqual(sp["stops"], ["Tyndalls Park", "Bath"])
+
+    def test_the_climb_goes_to_the_top(self):
+        self.assertEqual(self.namer.terminus("ORCH001", 0, 0), ("Cambridge", True))
+
+    def test_the_climb_stays_in_the_stops_own_area(self):
+        self.assertEqual(self.namer.terminus("ORCH900", 0, 0), ("Hull", True))
+        self.assertEqual(self.namer.terminus("ORCH999", 0, 0), ("Kings Hedges", True))
+
+    def test_a_name_with_two_parents_is_not_climbed_through(self):
+        self.assertEqual(self.namer.terminus("LANE001", 0, 0), ("Church End", True))
+
+    def test_a_half_of_a_joint_parish_keeps_its_name(self):
+        self.assertEqual(self.namer.terminus("NEED001", 0, 0), ("Needingworth", True))
+
+    def test_never_the_town_the_sheet_is_drawn_for(self):
+        self.assertEqual(self.namer.terminus("HILL001", 0, 0, town="Yatton"),
+                         ("Hillside", True))
+        self.assertEqual(self.namer.terminus("HILL001", 0, 0), ("Yatton", True))
+
+    def test_the_internal_sheets_tail_says_the_town_too(self):
+        ends = dt.termini_for_route(_chain(["SMEA001", "TOWN001", "BATH001"]),
+                                    self.ll, "TOWN", self.namer, town="Yatton")
+        self.assertEqual(ends, {"start": "Bristol", "end": "Bath"})
+
+
+class TheClimbStopsAtATown(unittest.TestCase):
+    """The two limits the re-run of the thirty found (30 Nov 2026): the climb stops at
+    the first ONS built-up area (Shiphay -> Torquay, not on to the borough of Torbay),
+    and in a metropolitan county a town filed under the borough's main town keeps its
+    own name (Sutton Coldfield is not Birmingham)."""
+
+    def setUp(self):
+        self.namer = _namer(self, [
+            _stop("SHIP001", "Shiphay", parent="Torquay", AdministrativeAreaCode="060"),
+            _stop("TORQ001", "Torquay", parent="Torbay", AdministrativeAreaCode="060"),
+            _stop("SUTT001", "Sutton Coldfield", parent="Birmingham", AdministrativeAreaCode="105"),
+            _stop("WILL001", "Willenhall", parent="Walsall", AdministrativeAreaCode="110"),
+            _stop("SMEA001", "Southmead", parent="Bristol", AdministrativeAreaCode="009"),
+            _stop("SOWE001", "Sowerby", parent="Halifax", AdministrativeAreaCode="107"),
+        ], ipn=[("LOC", "Shiphay", 50.477, -3.560), ("BUA", "Torquay", 50.465, -3.530),
+                ("LOC", "Sowerby Bridge", 53.708, -1.909, "West Yorkshire"),
+                ("BUA", "Halifax", 53.721, -1.862, "West Yorkshire"),
+                ("LOC", "Sutton Coldfield", 52.568, -1.834, "West Midlands"),
+                ("BUA", "Birmingham", 52.480, -1.900, "West Midlands"),
+                ("BUA", "Willenhall", 52.595, -2.041, "West Midlands"),
+                ("LOC", "Southmead", 51.504, -2.602), ("BUA", "Bristol", 51.455, -2.590)])
+
+    def test_the_climb_stops_at_the_first_built_up_area(self):
+        self.assertEqual(self.namer.terminus("SHIP001", 50.477, -3.560), ("Torquay", True))
+
+    def test_a_built_up_area_is_not_lifted(self):
+        self.assertEqual(self.namer.terminus("TORQ001", 50.465, -3.530), ("Torquay", True))
+        self.assertEqual(self.namer.terminus("WILL001", 52.595, -2.041), ("Willenhall", True))
+
+    def test_a_town_in_a_metropolitan_county_keeps_its_name(self):
+        self.assertEqual(self.namer.terminus("SUTT001", 52.568, -1.834),
+                         ("Sutton Coldfield", True))
+
+    def test_the_county_is_where_the_stop_is_not_what_it_is_called(self):
+        # No ONS record of this Sowerby, so only its position says West Yorkshire.
+        self.assertEqual(self.namer.terminus("SOWE001", 53.705, -1.915), ("Sowerby", True))
+
+    def test_a_suburb_elsewhere_is_still_its_city(self):
+        self.assertEqual(self.namer.terminus("SMEA001", 51.504, -2.602), ("Bristol", True))
+
+    def test_a_namesake_far_away_says_nothing(self):
+        far = _namer(self, [_stop("SMEA001", "Southmead", parent="Bristol")],
+                     ipn=[("BUA", "Southmead", 54.0, -1.0)])
+        self.assertEqual(far.terminus("SMEA001", 51.504, -2.602), ("Bristol", True))
+
+
 class TheEndOfASpokeIsAChoice(unittest.TestCase):
     """`_end_candidates` names what the label was chosen BETWEEN (OA-436, for A13).
 
@@ -761,6 +892,9 @@ class TheEndOfASpokeIsAChoice(unittest.TestCase):
         def name(self, atco, lat, lon):
             return {"a": "Town", "b": "Hinchingbrooke", "c": "Cambridge",
                     "d": "Hamlet"}.get(atco, atco), True
+
+        def terminus(self, atco, lat, lon, town=None):
+            return self.name(atco, lat, lon)
 
     LL = {"a": (52.30, 0.00), "b": (52.38, 0.00), "c": (52.52, 0.00), "d": (52.42, 0.00)}
     ANCHOR = (52.30, 0.00)

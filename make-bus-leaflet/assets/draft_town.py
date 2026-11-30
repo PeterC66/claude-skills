@@ -171,17 +171,38 @@ class PlaceNamer:
     CONFIDENT_KM = 2.0
     _CELL = 0.1                                   # grid cell, degrees
 
+    # A JOINT PARISH is an administrative union of villages that keep their own names
+    # ("Holywell-cum-Needingworth"), so a half of one is not climbed into it. The same
+    # test boarding_index.py makes, and for the same reason: the compound advertises a
+    # village the bus may not reach.
+    JOINT = re.compile(r"\s*(?:-cum-|\scum\s|-with-|\swith\s|-and-|\sand\s|\s&\s)\s*",
+                       re.IGNORECASE)
+
     def __init__(self, naptan_db=None, ipn_csv=None):
         self.cache = {}
         self.naptan = {}
+        self.area = {}                            # ATCO -> AdministrativeAreaCode
+        self.parent_of = {}                       # (area, locality) -> parent locality
         self.ipn_csv = ipn_csv
         self._ipn = None                          # loaded on the first stop NaPTAN does not know
+        self._ipn_names = {}                      # name -> [(lat, lon, LOC|BUA, county)]
         if naptan_db and os.path.exists(naptan_db):
             con = sqlite3.connect(naptan_db)
-            for atco, loc, par in con.execute(
-                    "SELECT ATCOCode, LocalityName, ParentLocalityName FROM naptan "
+            ambiguous = set()
+            for atco, loc, par, area in con.execute(
+                    "SELECT ATCOCode, LocalityName, ParentLocalityName, "
+                    "COALESCE(AdministrativeAreaCode, '') FROM naptan "
                     "WHERE LocalityName IS NOT NULL AND LocalityName <> ''"):
-                self.naptan[atco] = (self.tidy(loc), self.tidy(par) if par else None)
+                loc, par = self.tidy(loc), (self.tidy(par) if par and par.strip() else None)
+                self.naptan[atco] = (loc, par)
+                self.area[atco] = area.strip()
+                if par:
+                    key = (area.strip(), loc)
+                    if key in self.parent_of and self.parent_of[key] != par:
+                        ambiguous.add(key)
+                    self.parent_of[key] = par
+            for key in ambiguous:                 # two different parents: trust neither
+                self.parent_of.pop(key, None)
             con.close()
         if self.naptan:
             print(f"  PlaceNamer: {len(self.naptan):,} NaPTAN stop localities loaded")
@@ -251,25 +272,33 @@ class PlaceNamer:
                     except (KeyError, ValueError):
                         continue
                     cell = (math.floor(la / self._CELL), math.floor(lo / self._CELL))
-                    grid.setdefault(cell, []).append((la, lo, self.tidy(r["place23nm"])))
+                    nm = self.tidy(r["place23nm"])
+                    cty = (r.get("cty23nm") or "").strip()
+                    grid.setdefault(cell, []).append((la, lo, nm, cty))
+                    self._ipn_names.setdefault(nm, []).append((la, lo, r["descnm"], cty))
         self._ipn = grid
         n = sum(len(v) for v in grid.values())
         print(f"  PlaceNamer: {n:,} ONS place points loaded for stops NaPTAN does not know"
               if n else f"  PlaceNamer: NO ONS Index of Place Names at {self.ipn_csv!r} -- a stop "
               f"NaPTAN does not know is labelled by its ATCO block, marked <check>")
 
-    def _lookup(self, lat, lon):
-        """The nearest ONS locality or built-up area: (name, confident) or (None, False)."""
+    def _nearest(self, lat, lon):
+        """The nearest ONS locality or built-up area: (km, name, county) or None."""
         if self._ipn is None:
             self._load_ipn()
         c0, c1 = math.floor(lat / self._CELL), math.floor(lon / self._CELL)
         best = None
         for i in (-1, 0, 1):
             for j in (-1, 0, 1):
-                for la, lo, nm in self._ipn.get((c0 + i, c1 + j), ()):
+                for la, lo, nm, cty in self._ipn.get((c0 + i, c1 + j), ()):
                     d = km_between(lat, lon, la, lo)
                     if best is None or d < best[0] or (d == best[0] and nm < best[1]):
-                        best = (d, nm)
+                        best = (d, nm, cty)
+        return best
+
+    def _lookup(self, lat, lon):
+        """The nearest ONS locality or built-up area: (name, confident) or (None, False)."""
+        best = self._nearest(lat, lon)
         if best is None:
             return None, False
         return best[1], best[0] <= self.CONFIDENT_KM
@@ -289,6 +318,86 @@ class PlaceNamer:
             self.cache[stop_id] = self._lookup(lat, lon)
         nm, ok = self.cache[stop_id]
         return (nm or stop_id[:9]), ok
+
+    def _joint_parish(self, child, parent):
+        parts = self.JOINT.split(parent or "")
+        if len(parts) < 2:
+            return False
+        norm = lambda v: re.sub(r"[^a-z0-9]", "", (v or "").lower())
+        return bool(norm(child)) and any(norm(x) == norm(child) for x in parts)
+
+    # The metropolitan counties and London, as the ONS index spells them (cty23nm).
+    METRO = frozenset({"Greater Manchester", "Merseyside", "South Yorkshire", "Tyne and Wear",
+                       "West Midlands", "West Yorkshire", "Inner London", "Outer London"})
+    ONS_NEAR_KM = 25.0
+
+    def _ons(self, name, lat, lon):
+        """The ONS index's records of `name` within ONS_NEAR_KM of a point."""
+        if self._ipn is None:
+            self._load_ipn()
+        return [r for r in self._ipn_names.get(name, ())
+                if km_between(lat, lon, r[0], r[1]) <= self.ONS_NEAR_KM]
+
+    def terminus(self, stop_id, lat, lon, town=None):
+        """-> (name, confident) for a stop where a route ENDS: the town its suburb
+        belongs to, so a bus to Southmead is a bus to Bristol.
+
+        THE NATIONAL REGISTER NAMES A CITY STOP BY ITS SUBURB (buses-data plan T3a,
+        30 Nov 2026). The Phase 1 trial's 26-area register did not hold most city
+        stops, so Nominatim named them by the town; the national one does, and its
+        LocalityName is the suburb. Yatton's one Bristol box became "Southmead" and
+        "Tyndalls Park", Chudleigh Knighton's Torquay box "Shiphay", Upper Saxondale's
+        and Borrowash's Nottingham "Forest Fields". A passenger goes TO Bristol; where
+        in Bristol the bus stops is a detail of Bristol, which is the rule CENTRE
+        already applies to "Leek Town Centre". Only the end is lifted -- a tick on the
+        road out may be a suburb, because there it says where the bus passes.
+
+        The climb is boarding_index.py's, so the two sheets cannot disagree about what
+        a place is called: to the TOP of the chain (Orchard Park -> Kings Hedges ->
+        Cambridge), within the stop's own administrative area (a namesake's parent in
+        another county is not this place's), never through a name the register gives
+        two different parents, never out of a joint parish, and never to the town the
+        sheet is drawn for -- a route ending in the town's own suburb keeps the suburb.
+
+        TWO LIMITS, MEASURED ON THE THIRTY (re-run of 30 Nov 2026). The register's
+        hierarchy goes above the town: Shiphay -> Torquay -> TORBAY, a borough, which
+        Chudleigh Knighton printed. So the climb stops at the first ONS built-up area
+        (BUA) it reaches, and a terminus that is a built-up area itself is not lifted.
+        And in a METROPOLITAN COUNTY or London NaPTAN files the towns the 1974
+        boroughs merged under the borough's main town: Sutton Coldfield under
+        Birmingham, Bilston under Wolverhampton, Willenhall under Walsall, Rishworth
+        and West Vale under Halifax. Lifting those prints a city the bus does not
+        reach, which is false, where the suburb name it replaces is only unfamiliar;
+        nothing in NaPTAN or the ONS index tells such a town from a suburb (stop
+        counts, child localities, NaPTAN's Town column, distance and the BUA list were
+        all tried), so there the end keeps its own name.
+        """
+        nm, ok = self.name(stop_id, lat, lon)
+        loc, par = self.locality(stop_id)
+        if not loc or not par or self._joint_parish(loc, par):
+            return nm, ok
+        # The county is read off the ONS place nearest the STOP, not off the
+        # terminus's own name: Barkisland's S6 ends at a Sowerby in Calderdale that the
+        # index holds no record of, and its name alone let it be lifted to Halifax.
+        here = self._nearest(lat, lon)
+        own = self._ons(loc, lat, lon)
+        if (here and here[2] in self.METRO) or any(r[2] == "BUA" for r in own):
+            return nm, ok
+        area, cur, seen = self.area.get(stop_id, ""), par, {loc}
+        while cur not in seen:
+            seen.add(cur)
+            if any(r[2] == "BUA" for r in self._ons(cur, lat, lon)):
+                break                         # a town: the climb is done
+            nxt = self.parent_of.get((area, cur))
+            if not nxt or nxt == cur or self._joint_parish(cur, nxt):
+                break
+            cur = nxt
+        m = self.CENTRE.match(cur)
+        if m and m.group(2) != "Centre":
+            cur = m.group(1)
+        if town and cur == town:
+            return nm, ok
+        return cur, True
 
     def label(self, stop_id, lat, lon, fallback=""):
         """A human-facing label; appends ' <check>' when the name isn't a
@@ -502,7 +611,7 @@ def spoke_for_route(chain, ll, prefix, anchor_ll, namer, town=None):
         for x in (ds[0], ds[-1]):
             if _in_town(x):
                 continue
-            nm, _ok = namer.name(x, ll[x][0], ll[x][1])
+            nm, _ok = namer.terminus(x, ll[x][0], ll[x][1], town=town)
             if nm and nm not in places and km_between(
                     anchor_ll[0], anchor_ll[1], ll[x][0], ll[x][1]) >= 1.0:
                 other = nm
@@ -549,7 +658,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     end = outward[-1]
     if km_between(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1]) < 1.0:
         return None
-    places, parents, sure, seen = [], {}, {}, set()
+    places, parents, sure, seen, stop_of = [], {}, {}, set(), {}
     for a in outward:
         if town and namer.of_town(a, town):
             continue                          # the town's own outskirts, not a destination
@@ -557,6 +666,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
         if nm and nm not in seen and nm != town:
             seen.add(nm); places.append(nm); sure[nm] = ok
             parents[nm] = namer.locality(a)[1]
+            stop_of[nm] = a
     if not places:
         return None
     # The terminus is where the chain ENDS, not the last new name on it. A route
@@ -567,6 +677,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     term, _ok = namer.name(end, ll[end][0], ll[end][1])
     if term in places:
         places = [p for p in places if p != term] + [term]
+        stop_of[term] = end
     # A terminus nobody could name is not the destination to print. Until the Phase 1
     # trial the re-ordering above dropped its doubt flag, so a district answer
     # ("West Suffolk", "City of Nottingham") went out as a confident destination. The
@@ -574,6 +685,17 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     # there is none does the spoke keep the flagged name, for review to replace.
     while len(places) > 1 and not sure[places[-1]]:
         places.pop()
+    # The end is named by its TOP parent (PlaceNamer.terminus, buses-data plan T3a):
+    # Yatton's X10 goes to Bristol, not to Southmead. If the town is already a tick on
+    # the road -- the bus crosses Bristol's centre and ends in a suburb beyond it --
+    # that tick moves to the end rather than printing twice.
+    if sure[places[-1]]:
+        a = stop_of[places[-1]]
+        top, _ok = namer.terminus(a, ll[a][0], ll[a][1], town=town)
+        if top != places[-1]:
+            places = [p for p in places[:-1] if p != top] + [top]
+            sure[top] = True
+            parents.setdefault(top, None)
     # Fold the terminus's own suburbs into it. NaPTAN's ParentLocalityName makes
     # Stanground and Fletton parts of Peterborough, Hartford and Sapley parts of
     # Huntingdon, Westry part of March -- and a spoke naming three suburbs before
@@ -690,7 +812,7 @@ def _end_candidates(chain, ll, anchor_ll, namer, chosen):
             km = km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1])
             if km < 1.0:
                 continue
-            nm, _ok = namer.name(a, ll[a][0], ll[a][1])
+            nm, _ok = namer.terminus(a, ll[a][0], ll[a][1])
             if nm and nm not in seen:
                 seen.add(nm); out.append({"place": nm, "km": round(km, 1),
                                           "onPattern": len(stops)})
@@ -1171,7 +1293,7 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
         _v = namer.in_town(a, town) if town else None
         if (a.startswith(prefix) if _v is None else _v):
             continue                                  # that tail terminates in town
-        nm, ok = namer.name(a, ll[a][0], ll[a][1])
+        nm, ok = namer.terminus(a, ll[a][0], ll[a][1], town=town)
         if nm:
             ends[key] = nm if ok else f"{nm} <check>"
     if len(set(ends.values())) == 1 and len(ends) == 2:

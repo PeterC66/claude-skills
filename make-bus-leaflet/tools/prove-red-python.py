@@ -1494,6 +1494,58 @@ MUTATIONS = [
      "find": '        loc, parent = self.locality(stop_id)\n        if loc:\n',
      "to": '        loc, parent = self.locality(stop_id)\n        if False:\n'},
 
+    # THE END OF A ROUTE IS ITS TOWN (buses-data plan T3a): the national register
+    # names a city stop by its suburb, and these are the lines that lift it.
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a spoke's terminus keeps NaPTAN's suburb, so Yatton's X10 goes to 'Southmead' and its B1 to 'Tyndalls Park' -- two boxes for one Bristol",
+     "find": "    if sure[places[-1]]:\n        a = stop_of[places[-1]]",
+     "to": "    if False:\n        a = stop_of[places[-1]]"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the terminus climbs one parent and stops, so a bus ending in Orchard Park is printed as going to Kings Hedges, a Cambridge housing estate",
+     "find": "            if not nxt or nxt == cur or self._joint_parish(cur, nxt):\n                break\n            cur = nxt",
+     "to": "            if True:\n                break\n            cur = nxt"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the climb ignores the stop's area, so a village inherits a namesake's parent in another county -- the St Neots sheet that offered London and Oxford",
+     "find": "            nxt = self.parent_of.get((area, cur))",
+     "to": "            nxt = next((v for (_a, k), v in self.parent_of.items() if k == cur), None)"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a name the register gives two parents is climbed through anyway, so Church End's terminus is whichever village the register listed last",
+     "find": "            for key in ambiguous:                 # two different parents: trust neither\n                self.parent_of.pop(key, None)",
+     "to": "            for key in ambiguous:                 # two different parents: trust neither\n                pass"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the climb goes on past the first town, so Chudleigh Knighton's bus to Torquay is printed as going to Torbay, a borough",
+     "find": "                break                         # a town: the climb is done",
+     "to": "                pass                          # a town: the climb is done"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a terminus in a metropolitan county is lifted to the borough's main town, so Kingsbury's 76 to Sutton Coldfield is printed as going to Birmingham",
+     "find": "        if (here and here[2] in self.METRO) or any(r[2] == \"BUA\" for r in own):",
+     "to": "        if any(r[2] == \"BUA\" for r in own):"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the county is read off the terminus's own name, so Barkisland's S6 to a Sowerby the index does not hold is printed as going to Halifax",
+     "find": "        if (here and here[2] in self.METRO) or any(r[2] == \"BUA\" for r in own):",
+     "to": "        if any(r[3] in self.METRO for r in own) or any(r[2] == \"BUA\" for r in own):"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a terminus that is itself a built-up area is lifted, so Darlaston's 37 to Willenhall is printed as going to Walsall",
+     "find": "        if (here and here[2] in self.METRO) or any(r[2] == \"BUA\" for r in own):",
+     "to": "        if (here and here[2] in self.METRO):"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the climb may end at the town the sheet is drawn for, so a route ending in its own deep suburb is drawn as a spoke to itself",
+     "find": "        if town and cur == town:\n            return nm, ok",
+     "to": "        if False:\n            return nm, ok"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the internal sheet's tail keeps the suburb while the external spoke says the city, so one bus is labelled 'to Southmead' on one sheet and 'Bristol' on the other",
+     "find": "        nm, ok = namer.terminus(a, ll[a][0], ll[a][1], town=town)\n        if nm:\n            ends[key]",
+     "to": "        nm, ok = namer.name(a, ll[a][0], ll[a][1])\n        if nm:\n            ends[key]"},
+
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "in_town folds the town's own outlying parts in, which re-creates the fault it replaced: Ramsey Heights then sits after Bury and Wistow and both villages are thrown off the spoke",
      "find": '        loc, _par = self.locality(stop_id)\n        if not loc:\n            return None                       # unknown -- caller keeps the old test\n        return loc == town',

@@ -230,6 +230,48 @@ console.log('\n1. Precondition gate — an uncurated S1 is refused, a curated on
     b.code !== 3 && b.v !== null, `exit ${b.code}, verification.json ${b.v ? 'written' : 'absent'}`);
 }
 
+/* ------------------------------------------------------------------ 1b. sanity-only mode */
+console.log('\n1b. Sanity-only mode (buses-data plan T6) — runs on a draft with no red team, and still goes HARD');
+{
+  /* draft_town.py runs this on every unattended build, from the S4 run, with the S1
+   * services elsewhere. So the case is built that shape: a draft (both tells), two
+   * levels below the town, a red team present that it must NOT read, and
+   * verified-services.json only where VERIFY_SERVICES points. The pair: quiet about
+   * what a draft cannot answer, loud about a route with nothing to draw. */
+  const town = path.join(TMP, 'sanity-town');
+  const s4 = path.join(town, 'S4-generate', 'r'), s1 = path.join(town, 'S1-services', 'r');
+  fs.mkdirSync(s4, { recursive: true }); fs.mkdirSync(s1, { recursive: true });
+  const src = stage('ramsey', 'sanity-src');
+  for (const f of fs.readdirSync(src)) fs.copyFileSync(path.join(src, f), path.join(s4, f));
+  fs.renameSync(path.join(s4, 'verified-services.json'), path.join(s1, 'verified-services.json'));
+  fs.writeFileSync(path.join(town, 'DRAFT-REVIEW.md'), 'unactioned\n');
+  const prj = readJ(s4, 'routes.json');
+  prj._bootstrap = 'injected by prove-s6-checks.js -- an unreviewed draft';
+  writeJ(s4, 'routes.json', prj);
+  const env = { VERIFY_SANITY_ONLY: '1', VERIFY_SERVICES: path.join(s1, 'verified-services.json') };
+  const sanity = (dir) => {
+    const r = spawnSync(process.execPath, [VERIFY], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+    const sj = path.join(dir, 'sanity.json');
+    return { code: r.status, out: (r.stdout || '') + (r.stderr || ''), s: fs.existsSync(sj) ? JSON.parse(fs.readFileSync(sj, 'utf8')) : null };
+  };
+  const a = sanity(s4);
+  check('does not refuse a draft', 'exit 0 or 1, never 3', a.code === 0 || a.code === 1, `exit ${a.code}: ${a.out.slice(0, 200)}`);
+  check('writes sanity.json and never verification.json', 'sanity.json with sanityOnly true; no verification.json',
+    !!a.s && a.s.sanityOnly === true && !fs.existsSync(path.join(s4, 'verification.json')),
+    `sanity.json ${a.s ? 'written' : 'absent'}, verification.json ${fs.existsSync(path.join(s4, 'verification.json')) ? 'written' : 'absent'}`);
+  check('reads no red team although one is present', 'redteamPresent false and no red-team finding',
+    !!a.s && a.s.redteamPresent === false && !a.s.findings.some(f => f.source !== 'sanity'),
+    a.s ? `redteamPresent ${a.s.redteamPresent}, sources ${[...new Set(a.s.findings.map(f => f.source))]}` : 'no report');
+  check('no terminus finding is HARD on a draft', '0 hard terminus findings', !!a.s && !has(a.s, 'hard', 'terminus'), 'a hard terminus finding');
+  // ...and a displayed route with nothing to draw must still block, exit 1.
+  const it = readJ(s4, 'routes_intown_atco.json');
+  const r = (a.s && a.s.inputs.displayedRoutes || []).find(k => it[k]);
+  if (r) { it[r] = []; writeJ(s4, 'routes_intown_atco.json', it); }
+  const b = sanity(s4);
+  check('a displayed route with nothing to draw still goes HARD', `exit 1 and a hard count finding on ${r}`,
+    !!r && b.code === 1 && has(b.s, 'hard', 'count', r), `route ${r}, exit ${b.code}`);
+}
+
 /* ------------------------------------------------------------------ 2. uncurated downgrade */
 console.log('\n2. Uncurated override — terminus findings are downgraded, and the verdict says so');
 {

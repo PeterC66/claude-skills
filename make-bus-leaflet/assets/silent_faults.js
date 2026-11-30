@@ -1,0 +1,529 @@
+#!/usr/bin/env node
+/*
+ * silent_faults.js — the faults a person found by eye on unattended drafts, as checks
+ * a machine runs on every build (buses-data plan, "Every English town, unattended",
+ * test T6).
+ *
+ * WHY THIS EXISTS. The zero-touch trial of 27–30 November 2026 built thirty random
+ * places with draft_town.py and judged every sheet as A4. Every sheet it called FALSE
+ * passed every gate the engine had, and so did an external sheet with nothing on it.
+ * Each fault below was found only by a person looking. An unattended catalogue has no
+ * person, so each one is turned into a check here, and each was seen to go red on a
+ * sheet from the trial that showed it before it was trusted
+ * (tools/prove-red-silent-faults.js).
+ *
+ * WHAT IT READS. One built S4 (or S5) folder: internal.svg, external.svg, and the
+ * inputs build_s4.js pulled into it — routes.json, routes_full_atco.json,
+ * routes_intown_atco.json, atco2ll.json, build-meta.json — plus the NaPTAN register
+ * (`_gtfs/naptan.sqlite`, found by walking up, or --naptan) for where a named place is.
+ * It reads the DRAWN SHEET, not the config that asked for it, because every fault here
+ * is a difference between the two: the drafter asked for something and the sheet says
+ * something else, or the drafter never asked and nothing noticed.
+ *
+ * THE CHECKS, each with the trial sheet it was proved red on:
+ *
+ *   wrong-arm        An internal "to X" label on an arm leaving the other way from X.
+ *                    All five FALSE verdicts in the re-run (Chard's "to Merriott" printed
+ *                    north-west; Merriott is east). The test is the route's own chain,
+ *                    not the straight bearing to X: for every route whose stops beyond
+ *                    the drawn set reach X, the arm bearing is that of the first chain
+ *                    stop past the drawn stops at the frame's reach. A label passes when
+ *                    one such arm is within 90° of the label's bearing from the anchor,
+ *                    the tolerance S6's direction check already uses. The chain rather
+ *                    than the bearing to X because Bedlington's 2 runs south for 0.7 km
+ *                    and then west for Morpeth, and its south label is true.
+ *   panel-no-spoke   A route in the internal Services panel that names a destination
+ *                    and leaves town (a stop 3 km or more from the anchor) but has no
+ *                    badge on any external spoke. Cirencester in T1: the 54 and X54,
+ *                    "Cirencester – Stroud", with no Stroud spoke. A town service or a
+ *                    route whose destination is a suburb on the sheet is not one.
+ *   spoke-under-panel A destination box or spoke badge on the external sheet under or
+ *                    over a panel or the footer plate. Upper Saxondale in T1: the G4's
+ *                    Bulwell box under the Operators panel.
+ *   badge-no-panel   A badge drawn on a line or spoke whose number no panel on that sheet
+ *                    lists. The grey variant badges of the re-run (Greatham,
+ *                    Perranarworthal, Rudloe, Babraham), before claude-skills #413.
+ *   anchor-off-frame The anchor's interchange square outside the internal map frame,
+ *                    in a panel, or under the footer — or not drawn at all where nothing
+ *                    else stands in for it. Matlock and Nailsworth in T1.
+ *   empty-external   An external sheet with no spoke on it. East Rainton in T1.
+ *
+ * WHAT IT DOES NOT CHECK, from the same list in the plan: one destination in several
+ * boxes (gone by construction since #418) and a centre box named after a stop (a
+ * naming fault a reader notices, not a silent one).
+ *
+ * VERDICTS. Each check is `pass`, `fail` or `blind`. Blind means the check could not
+ * find its subject — no anchor square to measure from, no register to place X with,
+ * a sheet missing — and it is NEVER reported as a pass (references/conventions.md: a
+ * check that cannot find its subject must exit non-zero). A single label whose place
+ * cannot be found is listed as `unplaced` and does not blind the check, but a check
+ * whose every label is unplaced is blind.
+ *
+ * Usage, from any folder:
+ *   node silent_faults.js <build folder> [--naptan <naptan.sqlite>] [--json] [--out <file>]
+ * Exit 0 every check passes; 1 at least one fails; 2 a check is blind or the folder is
+ * not a build (and no check failed).
+ *
+ * Not in the engine hash and required by no generator, so changing it moves no map.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { parseSvg, textQuad } = require('./quality_metrics');
+
+const T = {
+  armTolDeg: 90,          // == verify_report.js's direction check
+  outOfTownKm: 3,         // a chain reaching this far from the anchor leaves town
+  placeNearKm: 2,         // a register place this close to a chain stop is on that chain
+  farKm: 80,              // a register place of X's name further than this is another X
+  minCutMm: 20,           // a label's cut nearer the anchor than this gives no bearing
+  overlapMm: 0.5,         // a box must overlap a panel by this on both axes to be under it
+  frameSlackMm: 0.5,      // the anchor square may touch the frame line
+};
+
+// ------------------------------------------------------------------ geometry
+const RAD = Math.PI / 180;
+function km(p, q) {
+  const x = (q[1] - p[1]) * RAD * Math.cos((p[0] + q[0]) / 2 * RAD), y = (q[0] - p[0]) * RAD;
+  return 6371 * Math.hypot(x, y);
+}
+function geoBearing(p, q) {               // degrees clockwise from north
+  const x = (q[1] - p[1]) * Math.cos((p[0] + q[0]) / 2 * RAD), y = q[0] - p[0];
+  return (Math.atan2(x, y) / RAD + 360) % 360;
+}
+function sheetBearing(a, b) {             // sheet y runs DOWN, north is up
+  return (Math.atan2(b[0] - a[0], -(b[1] - a[1])) / RAD + 360) % 360;
+}
+const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
+
+/* Two names for one place compare equal when they differ only in case, punctuation,
+ * a bracketed qualifier ("Merriott (Somerset)") or "&"/"and". */
+function normPlace(s) {
+  return String(s || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/&/g, ' and ')
+    .replace(/\bst\b\.?/g, 'saint').replace(/[^a-z0-9]+/g, '');
+}
+
+// ------------------------------------------------------------- sheet reading
+const inRect = (x, y, r, pad = 0) => x >= r.x0 - pad && x <= r.x1 + pad && y >= r.y0 - pad && y <= r.y1 + pad;
+function overlap(a, b) {
+  return Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > T.overlapMm
+      && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > T.overlapMm;
+}
+/* Where a "to X" label's line is cut: the nearest point on the map frame. The label
+ * is placed inboard of its cut (gen_internal.js inboardKeys), so its own centre can
+ * sit nearly beside the anchor when the anchor is near an edge — West Hanningfield's
+ * re-run sheet had its "to Chelmsford" 12 mm from the anchor, where a bearing between
+ * the two says nothing about the arm. */
+function cutOf(p, F) {
+  if (!F) return p;
+  const d = [[p[0] - F.x0, [F.x0, p[1]]], [F.x1 - p[0], [F.x1, p[1]]], [p[1] - F.y0, [p[0], F.y0]], [F.y1 - p[1], [p[0], F.y1]]];
+  return d.reduce((m, x) => (x[0] < m[0] ? x : m))[1];
+}
+function quadCentre(t) {
+  const q = textQuad(t);
+  return [q.reduce((s, p) => s + p[0], 0) / 4, q.reduce((s, p) => s + p[1], 0) / 4];
+}
+/* A badge is a disc with its route number printed centred on it — the form
+ * svg_primitives.js badge() and both external generators draw. */
+function badgesOf(P) {
+  const out = [];
+  for (const c of P.circles) {
+    if (c.r < 2) continue;
+    const t = P.texts.find(t => t.central && t.bold && Math.abs(t.x - c.cx) < 0.05 && Math.abs(t.y - c.cy) < 0.05);
+    if (t && t.text.trim()) out.push({ label: t.text.trim(), cx: c.cx, cy: c.cy, r: c.r, seq: c.seq });
+  }
+  return out;
+}
+/* The panels on a sheet: gen_external_radial.js draws its operators panel and help
+ * panel as white, 0.94-opaque boxes ruled in #ccc; footer.js draws the full-width
+ * plate. A rect counts as a panel when it has that ruling and is big enough to hold
+ * text, and the plate is added from parseSvg's footerTop. */
+function panelsOf(P) {
+  const out = P.rects.filter(r => r.stroked === '#ccc' && /^#?f{3,6}$|white/.test(r.fill) && (r.x1 - r.x0) > 15 && (r.y1 - r.y0) > 8)
+    .map(r => ({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, seq: r.seq, kind: 'panel' }));
+  if (P.footerTop !== null) out.push({ x0: 0, y0: P.footerTop, x1: P.vb[2], y1: P.vb[3], seq: Infinity, kind: 'footer' });
+  return out;
+}
+function readSheet(dir, name) {
+  const f = path.join(dir, name + '.svg');
+  return fs.existsSync(f) ? parseSvg(fs.readFileSync(f, 'utf8')) : null;
+}
+function readJson(dir, name) {
+  const f = path.join(dir, name);
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
+}
+
+/* The anchor as gen_internal.js draws it: a 3.4 mm #111 square with a 2 mm white
+ * square inside it, then the interchange's name. The only mark of that shape. */
+function anchorOf(P) {
+  const sq = P.rects.filter(r => Math.abs(r.x1 - r.x0 - 3.4) < 0.02 && Math.abs(r.y1 - r.y0 - 3.4) < 0.02 && r.fill === '#111');
+  const real = sq.filter(r => P.rects.some(w => w.seq === r.seq + 1 && Math.abs(w.x1 - w.x0 - 2) < 0.02 && /^#?f{3,6}$/.test(w.fill)));
+  return real.map(r => [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]);
+}
+
+/* The external sheet as gen_external_radial.js draws it: each spoke a 3.4 mm path,
+ * each destination a #2e8b57 box, each badge on a spoke a disc not inside a panel
+ * drawn before it. A badge inside a panel and drawn AFTER it is the panel's own; one
+ * inside a panel and drawn BEFORE it is a spoke's badge the panel buries. */
+function externalParts(P) {
+  const panels = panelsOf(P);
+  const boxes = P.rects.filter(r => r.fill === '#2e8b57').map(r => ({
+    x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, seq: r.seq,
+    name: P.texts.filter(t => t.bold && inRect(t.x, t.y, r)).map(t => t.text.trim()).join(' '),
+  }));
+  const panelBadges = [], spokeBadges = [];
+  for (const b of badgesOf(P)) {
+    const own = panels.find(p => p.kind === 'panel' && inRect(b.cx, b.cy, p) && b.seq > p.seq);
+    (own ? panelBadges : spokeBadges).push(b);
+  }
+  const ticks = P.texts.filter(t => t.halo && !t.bold).map(t => t.text.trim());
+  return { panels, boxes, panelBadges, spokeBadges, ticks };
+}
+
+/* The internal sheet's Services panel: the column right of the map frame, a badge per
+ * route with its description on the same row. */
+function internalPanel(P) {
+  const F = P.mapFrame;
+  if (!F) return null;
+  const rows = [];
+  for (const b of badgesOf(P)) {
+    if (b.cx <= F.x1 || (P.footerTop !== null && b.cy >= P.footerTop)) continue;
+    const desc = P.texts.filter(t => t.x > b.cx + b.r && Math.abs(t.y - b.cy) < 1.5 && !t.central)
+      .sort((a, c) => a.x - c.x)[0];
+    rows.push({ route: b.label, desc: desc ? desc.text : '', cy: b.cy });
+  }
+  return rows;
+}
+/* "Chard – Merriott / Taunton" -> ["Merriott", "Taunton"]. A line with no dash
+ * ("Cirencester Town Service") names no destination. */
+function destinationsOf(desc) {
+  const m = String(desc).split(/\s[–—-]\s/);
+  if (m.length < 2) return [];
+  return m.slice(1).join(' – ').split(/\s*\/\s*|,\s*/).map(s => s.replace(/^via\s+/i, '').trim()).filter(Boolean);
+}
+
+// ------------------------------------------------------------ the register
+function findRegister(dir, explicit) {
+  if (explicit) return fs.existsSync(explicit) ? explicit : null;
+  let d = path.resolve(dir);
+  for (let i = 0; i < 12; i++) {
+    const f = path.join(d, '_gtfs', 'naptan.sqlite');
+    if (fs.existsSync(f)) return f;
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return null;
+}
+function openRegister(file) {
+  if (!file) return null;
+  const emit = process.emitWarning;
+  process.emitWarning = (w, ...rest) => (/SQLite is an experimental/.test(String(w && w.message || w)) ? undefined : emit.call(process, w, ...rest));
+  let DatabaseSync;
+  try { ({ DatabaseSync } = require('node:sqlite')); } finally { process.emitWarning = emit; }
+  const db = new DatabaseSync(file, { readOnly: true });
+  const one = db.prepare('select LocalityName, ParentLocalityName, lat, lon from naptan where ATCOCode = ?');
+  let byName = null;
+  return {
+    localitiesOf(atco) {
+      const r = one.get(String(atco));
+      return r ? [r.LocalityName, r.ParentLocalityName].filter(Boolean).map(normPlace) : [];
+    },
+    // Every stop the register files under a place or under a child of it: the
+    // fallback for a place no chain stop is in. Built once, on first ask.
+    pointsOf(name) {
+      if (!byName) {
+        byName = new Map();
+        for (const r of db.prepare('select LocalityName, ParentLocalityName, lat, lon from naptan where lat is not null').all()) {
+          for (const l of [r.LocalityName, r.ParentLocalityName]) {
+            if (!l) continue;
+            const k = normPlace(l);
+            if (!byName.has(k)) byName.set(k, []);
+            byName.get(k).push([r.lat, r.lon]);
+          }
+        }
+      }
+      return byName.get(normPlace(name)) || [];
+    },
+  };
+}
+
+// ---------------------------------------------------------------- the checks
+function stopsOf(chain) {
+  if (!chain) return [];
+  const ds = (chain.directions && chain.directions.length) ? chain.directions : (chain.canonical ? [chain.canonical] : []);
+  return ds.map(d => (Array.isArray(d) ? d : d.stops) || []);
+}
+
+/* The geographic reach of the internal frame from the anchor, which is where a route's
+ * line is cut and its "to X" printed. A drafted town since claude-skills #417 (T3)
+ * fits the frame to the stops within `coreRadiusKm` of the anchor and a square round
+ * it, so that is the reach. A build without the key gets the drafter's default for it
+ * (three quarters of the 1.6 km drafting radius). NOT the farthest stop of
+ * routes_intown_atco.json, which holds the anchor's whole ATCO block: 13 km out at
+ * Chudleigh Knighton, where measuring arms read the 508's turn south, well off the
+ * sheet, as the arm it leaves by, and failed three true labels. Measuring near the
+ * town is also the safe side: a label on the wrong arm is about 180° off at any
+ * reach, while a line that bends after leaving (Bedlington's 2, south for 0.7 km and
+ * then west for Morpeth) is only judged by the way it leaves. */
+const DEFAULT_REACH_KM = 1.2;
+function frameReach(intownCfg) {
+  const r = intownCfg && +intownCfg.coreRadiusKm;
+  return r > 0 ? r : DEFAULT_REACH_KM;
+}
+
+/* Each arm of each route: from the chain's stop nearest the anchor, walking outward
+ * each way, the first stop at the frame's reach gives the bearing the line leaves the
+ * sheet by; `beyond` is that stop and every one after it, which is where X must be.
+ * Not every stop after the nearest one: Bedlington's 434 and 448 printed "to
+ * Bedlington Station" off the north-west edge though both end at Clayton Arms on the
+ * same sheet (re-run, 28 November), and counting the stops inside the frame let that
+ * label find an arm it does not lead along. */
+function armsOf(full, ll, anc, reach) {
+  const arms = [];
+  for (const r of Object.keys(full || {})) {
+    const ds = (full[r].directions && full[r].directions.length) ? full[r].directions : [];
+    for (const [di, stops0] of stopsOf(full[r]).entries()) {
+      // The direction's own name is where its forward arm goes (GTFS headsign:
+      // "Merriott (Somerset)", "Nottingham"), and it is the only way to place X when
+      // X's stops are outside the register the build holds — Borrowash's i4 and IGO
+      // in T1, whose Nottingham stops are in an area the trial's register left out.
+      const toName = ds[di] && ds[di].name ? normPlace(ds[di].name) : null;
+      const stops = stops0.filter(a => ll[a]);
+      if (stops.length < 2) continue;
+      const d = stops.map(a => km(anc, ll[a]));
+      let m = 0;
+      for (let i = 1; i < d.length; i++) if (d[i] < d[m]) m = i;
+      if (d[m] > 2 * reach) continue;           // the route never comes onto the sheet
+      for (const [fwd, beyond] of [[true, stops.slice(m + 1)], [false, stops.slice(0, m).reverse()]]) {
+        const k = beyond.findIndex(a => km(anc, ll[a]) >= reach);
+        if (k < 0) continue;                     // it ends on the sheet: a terminus, not a cut
+        arms.push({ route: r, bearing: geoBearing(anc, ll[beyond[k]]), beyond: beyond.slice(k), toName: fwd ? toName : null });
+      }
+    }
+  }
+  return arms;
+}
+
+function checkWrongArm(b) {
+  const id = 'wrong-arm';
+  const P = b.internal;
+  if (!P) return { id, verdict: 'blind', why: 'no internal.svg' };
+  const labels = P.texts.filter(t => /^(to|from)\s+\S/i.test(t.text) && (!P.mapFrame || t.x <= P.mapFrame.x1) && !t.afterPlate);
+  if (!labels.length) return { id, verdict: 'pass', why: 'no "to X" label on the internal sheet', labels: 0 };
+  if (b.rotationDeg) return { id, verdict: 'blind', why: `the internal sheet is rotated ${b.rotationDeg}°, and this check reads north as up` };
+  const ancSheet = anchorOf(P);
+  if (ancSheet.length !== 1) return { id, verdict: 'blind', why: `${ancSheet.length} anchor squares on the internal sheet, so there is no point to measure a bearing from` };
+  const ancAtco = (b.intownCfg && b.intownCfg.anchor) || (b.routes && b.routes.anchor);
+  const anc = ancAtco && b.ll[ancAtco];
+  if (!anc) return { id, verdict: 'blind', why: `the anchor ${ancAtco || '(none)'} has no coordinate in atco2ll.json` };
+  // Bearings are read from the anchor, so an anchor printed off the map — Folkestone's
+  // in the Services panel in the re-run — gives none worth reading. anchor-off-frame
+  // fails that sheet; this check says it could not look rather than passing it.
+  if (P.mapFrame && !inRect(ancSheet[0][0], ancSheet[0][1], P.mapFrame, T.frameSlackMm)) return { id, verdict: 'blind', why: 'the anchor is printed outside the map frame, so no bearing can be read from it' };
+  if (!b.register) return { id, verdict: 'blind', why: 'no NaPTAN register (_gtfs/naptan.sqlite), so no "X" can be placed' };
+  const reach = frameReach(b.intownCfg);
+  const arms = armsOf(b.full, b.ll, anc, reach);
+  const unmeasured = [];
+  const locCache = new Map();
+  const locs = (a) => { if (!locCache.has(a)) locCache.set(a, b.register.localitiesOf(a)); return locCache.get(a); };
+  const findings = [], unplaced = [];
+  let checked = 0;
+  for (const t of labels) {
+    const name = t.text.replace(/^(to|from)\s+/i, '').trim();
+    const key = normPlace(name);
+    const at = cutOf(quadCentre(t), P.mapFrame);
+    const lb = sheetBearing(ancSheet[0], at);
+    // A cut this close to the anchor is a bearing over a few millimetres, and the
+    // line can turn within them: Kingsbury's re-run anchor sat 5 mm above the bottom
+    // edge with four labels round it, and its 76A leaves south before turning east for
+    // Hurley. Since #417 the anchor has 0.5 km of ground on every side, so no drafted
+    // sheet now has a cut this close; an older one is listed, not judged.
+    if (Math.hypot(at[0] - ancSheet[0][0], at[1] - ancSheet[0][1]) < T.minCutMm) { unmeasured.push(t.text); continue; }
+    // The arms whose stops past the cut are IN X, by the register's locality or
+    // parent, or whose direction is named X; failing that, the arms that pass within
+    // placeNearKm of X's stops.
+    let cand = arms.filter(a => a.toName === key || a.beyond.some(s => locs(s).includes(key)));
+    let how = 'chain';
+    if (!cand.length) {
+      // Only X's within farKm: the register is national, and Sandbach's "to Winsford"
+      // (Cheshire) was placed at Winsford in Somerset.
+      const pts = b.register.pointsOf(name).filter(p => km(anc, p) <= T.farKm);
+      if (pts.length) {
+        const cx = [median(pts.map(p => p[0])), median(pts.map(p => p[1]))];
+        if (km(anc, cx) < reach) {
+          // X is ON the sheet, no stop of it lies past any cut, and a "to X" sends the
+          // reader off the sheet to find it. Asked before the near-match below, which
+          // within 2 km would find an arm for any place this close to the anchor.
+          findings.push({ label: t.text, at: at.map(v => +v.toFixed(1)), labelBearing: Math.round(lb), arms: [], off: null,
+            how: `on-sheet: ${name} is ${km(anc, cx).toFixed(2)} km from the anchor, inside the frame's ${reach.toFixed(2)} km` });
+          checked++;
+          continue;
+        }
+        cand = arms.filter(a => a.beyond.some(s => km(cx, b.ll[s]) <= T.placeNearKm));
+        how = 'near';
+        if (!cand.length) { cand = [{ route: '(direct)', bearing: geoBearing(anc, cx) }]; how = 'direct'; }
+      }
+    }
+    if (!cand.length) { unplaced.push(t.text); continue; }
+    checked++;
+    const best = cand.reduce((m, a) => (angDiff(a.bearing, lb) < angDiff(m.bearing, lb) ? a : m));
+    const off = angDiff(best.bearing, lb);
+    if (off > T.armTolDeg) {
+      findings.push({ label: t.text, at: at.map(v => +v.toFixed(1)), labelBearing: Math.round(lb),
+        arms: cand.map(a => ({ route: a.route, bearing: Math.round(a.bearing) })), off: Math.round(off), how });
+    }
+  }
+  if (!checked) return { id, verdict: 'blind', why: `none of the ${labels.length} labels could be judged: ${unplaced.length} name no place the register can find, ${unmeasured.length} are cut too near the anchor`, unplaced, unmeasured };
+  return { id, verdict: findings.length ? 'fail' : 'pass', labels: labels.length, checked, reachKm: +reach.toFixed(2), findings, unplaced, unmeasured };
+}
+
+function checkPanelNoSpoke(b) {
+  const id = 'panel-no-spoke';
+  if (!b.internal || !b.external) return { id, verdict: 'blind', why: 'needs both sheets' };
+  const rows = internalPanel(b.internal);
+  if (!rows || !rows.length) return { id, verdict: 'blind', why: 'no Services panel found on the internal sheet' };
+  const ancAtco = (b.intownCfg && b.intownCfg.anchor) || (b.routes && b.routes.anchor);
+  const anc = ancAtco && b.ll[ancAtco];
+  if (!anc) return { id, verdict: 'blind', why: 'the anchor has no coordinate, so "leaves town" cannot be measured' };
+  const X = externalParts(b.external);
+  const onSpoke = new Set(X.spokeBadges.map(s => s.label));
+  const findings = [];
+  for (const row of rows) {
+    const dests = destinationsOf(row.desc);
+    if (!dests.length) continue;
+    const chain = b.full && (b.full[row.route] || Object.entries(b.full).find(([k]) => k.toUpperCase() === row.route.toUpperCase())?.[1]);
+    const far = Math.max(0, ...stopsOf(chain).flat().filter(a => b.ll[a]).map(a => km(anc, b.ll[a])));
+    if (far < T.outOfTownKm) continue;
+    if (!onSpoke.has(row.route)) findings.push({ route: row.route, panel: row.desc, farKm: +far.toFixed(1) });
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings };
+}
+
+function checkSpokeUnderPanel(b) {
+  const id = 'spoke-under-panel';
+  if (!b.external) return { id, verdict: 'blind', why: 'no external.svg' };
+  const X = externalParts(b.external);
+  const findings = [];
+  for (const p of X.panels) {
+    for (const bx of X.boxes) if (overlap(bx, p)) findings.push({ what: 'box', name: bx.name, under: p.kind, at: [+bx.x0.toFixed(1), +bx.y0.toFixed(1)] });
+    for (const s of X.spokeBadges) {
+      const box = { x0: s.cx - s.r, y0: s.cy - s.r, x1: s.cx + s.r, y1: s.cy + s.r };
+      if (overlap(box, p)) findings.push({ what: 'badge', name: s.label, under: p.kind, at: [+s.cx.toFixed(1), +s.cy.toFixed(1)] });
+    }
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', boxes: X.boxes.length, findings };
+}
+
+function checkBadgeNoPanel(b) {
+  const id = 'badge-no-panel';
+  const findings = [];
+  let seen = 0;
+  if (b.external) {
+    const X = externalParts(b.external);
+    const listed = new Set(X.panelBadges.map(p => p.label));
+    if (X.spokeBadges.length && !listed.size) return { id, verdict: 'blind', why: 'the external sheet has spoke badges and no panel listing any route' };
+    for (const s of X.spokeBadges) { seen++; if (!listed.has(s.label)) findings.push({ sheet: 'external', badge: s.label, at: [+s.cx.toFixed(1), +s.cy.toFixed(1)] }); }
+  }
+  if (b.internal && b.internal.mapFrame) {
+    const rows = internalPanel(b.internal) || [];
+    const listed = new Set(rows.map(r => r.route));
+    const F = b.internal.mapFrame;
+    const onMap = badgesOf(b.internal).filter(c => inRect(c.cx, c.cy, F));
+    if (onMap.length && !listed.size) return { id, verdict: 'blind', why: 'the internal sheet has badges and no Services panel' };
+    for (const c of onMap) { seen++; if (!listed.has(c.label)) findings.push({ sheet: 'internal', badge: c.label, at: [+c.cx.toFixed(1), +c.cy.toFixed(1)] }); }
+  }
+  if (!b.external && !b.internal) return { id, verdict: 'blind', why: 'no sheets' };
+  // one finding per sheet and number, with how many times it is drawn
+  const agg = new Map();
+  for (const f of findings) { const k = f.sheet + ' ' + f.badge; if (!agg.has(k)) agg.set(k, { ...f, times: 0 }); agg.get(k).times++; }
+  return { id, verdict: agg.size ? 'fail' : 'pass', badges: seen, findings: [...agg.values()] };
+}
+
+function checkAnchorOffFrame(b) {
+  const id = 'anchor-off-frame';
+  const P = b.internal;
+  if (!P) return { id, verdict: 'blind', why: 'no internal.svg' };
+  if (!P.mapFrame) return { id, verdict: 'blind', why: 'the internal sheet has no map frame (clipPath)' };
+  const sq = anchorOf(P);
+  if (!sq.length) {
+    // gen_internal.js leaves the square out when a coreBox or an internalDiagram
+    // lozenge stands for the interchange. Anything else means it was never drawn.
+    const r = b.routes || {};
+    if (r.coreBox || r.internalDiagram || (r.internalRoads && r.internalRoads.coreBox)) return { id, verdict: 'pass', why: 'a coreBox or diagram lozenge stands for the anchor' };
+    return { id, verdict: 'fail', findings: [{ why: 'no anchor square is drawn on the internal sheet' }] };
+  }
+  const F = P.mapFrame, s = T.frameSlackMm, findings = [];
+  for (const [x, y] of sq) {
+    if (!inRect(x, y, F, s)) findings.push({ at: [+x.toFixed(1), +y.toFixed(1)], why: `outside the map frame ${F.x0},${F.y0}–${F.x1},${F.y1}` });
+    else if (P.footerTop !== null && y + 1.7 > P.footerTop) findings.push({ at: [+x.toFixed(1), +y.toFixed(1)], why: `under the footer, which starts at ${P.footerTop}` });
+    else for (const p of panelsOf(P)) if (p.kind === 'panel' && inRect(x, y, p)) findings.push({ at: [+x.toFixed(1), +y.toFixed(1)], why: 'inside a panel' });
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', findings };
+}
+
+function checkEmptyExternal(b) {
+  const id = 'empty-external';
+  if (!b.external) return { id, verdict: 'blind', why: 'no external.svg' };
+  const X = externalParts(b.external);
+  const spokes = Math.max(X.boxes.length, X.spokeBadges.length);
+  return { id, verdict: spokes ? 'pass' : 'fail', spokes, findings: spokes ? [] : [{ why: 'the external sheet draws no spoke, no destination box and no badge' }] };
+}
+
+const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal];
+
+/* Read one build folder and run every check. `opts.naptan` names the register. */
+function checkBuild(dir, opts = {}) {
+  const meta = readJson(dir, 'build-meta.json') || {};
+  const reg = findRegister(dir, opts.naptan);
+  const b = {
+    dir,
+    internal: readSheet(dir, 'internal'),
+    external: readSheet(dir, 'external'),
+    routes: readJson(dir, 'routes.json'),
+    full: readJson(dir, 'routes_full_atco.json'),
+    intown: readJson(dir, 'routes_intown_atco.json'),
+    ll: readJson(dir, 'atco2ll.json') || {},
+    intownCfg: readJson(dir, 'intown_cfg.json'),
+    rotationDeg: meta.sheet === 'internal' ? (+meta.rotationDeg || 0) : 0,
+    register: reg ? openRegister(reg) : null,
+  };
+  const checks = CHECKS.map(c => c(b));
+  const failed = checks.filter(c => c.verdict === 'fail').map(c => c.id);
+  const blind = checks.filter(c => c.verdict === 'blind').map(c => c.id);
+  return { dir: path.resolve(dir), register: reg, verdict: failed.length ? 'fail' : blind.length ? 'blind' : 'pass', failed, blind, checks };
+}
+
+function summaryLine(c) {
+  if (c.verdict === 'blind') return `BLIND ${c.id}: ${c.why}`;
+  if (c.verdict === 'pass') return `pass  ${c.id}`;
+  const f = c.findings.map(x => {
+    if (c.id === 'wrong-arm' && !x.arms.length) return `"${x.label}" points off the sheet, but ${x.how.replace(/^on-sheet: /, '')}`;
+    if (c.id === 'wrong-arm') return `"${x.label}" printed at ${x.labelBearing}°, its arm${x.arms.length > 1 ? 's' : ''} ${x.arms.map(a => a.route + ' ' + a.bearing + '°').join(', ')} (${x.off}° off)`;
+    if (c.id === 'panel-no-spoke') return `${x.route} "${x.panel}" reaches ${x.farKm} km and has no external spoke`;
+    if (c.id === 'spoke-under-panel') return `${x.what} "${x.name}" at ${x.at} under the ${x.under}`;
+    if (c.id === 'badge-no-panel') return `${x.sheet} badge ${x.badge} (x${x.times}) in no panel`;
+    return x.why + (x.at ? ' at ' + x.at : '');
+  });
+  return `FAIL  ${c.id}: ${f.join('; ')}`;
+}
+
+function main() {
+  const { parseArgs, die } = require('./cli');
+  const a = parseArgs(process.argv.slice(2));
+  const dir = a._[0];
+  if (!dir || a.help) die('usage: node silent_faults.js <build folder> [--naptan <naptan.sqlite>] [--json] [--out <file>]');
+  if (!fs.existsSync(path.join(dir, 'internal.svg')) && !fs.existsSync(path.join(dir, 'external.svg'))) die(`silent_faults.js: ${dir} holds neither internal.svg nor external.svg — not a build folder`);
+  const res = checkBuild(dir, { naptan: typeof a.naptan === 'string' ? a.naptan : undefined });
+  if (typeof a.out === 'string') fs.writeFileSync(a.out, JSON.stringify(res, null, 2) + '\n');
+  if (a.json) process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+  else {
+    for (const c of res.checks) console.log(summaryLine(c));
+    console.log(`silent faults: ${res.verdict.toUpperCase()}` + (res.failed.length ? ` (${res.failed.join(', ')})` : '') + (res.blind.length ? ` blind: ${res.blind.join(', ')}` : ''));
+  }
+  process.exit(res.verdict === 'fail' ? 1 : res.verdict === 'blind' ? 2 : 0);
+}
+
+if (require.main === module) main();
+module.exports = { checkBuild, normPlace, destinationsOf, anchorOf, externalParts, internalPanel, T };

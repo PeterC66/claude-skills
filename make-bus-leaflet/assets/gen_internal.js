@@ -589,7 +589,15 @@ if(RJ.features && RJ.features.length){
   // time — a label pointing at nothing is worse than no label.
   const seen={};
   for(const f of FEATURES){
-    if(seen[f.key]) console.error('features: two entries share the key "'+f.key+'" ("'+seen[f.key]
+    // With labelPos:"auto" it is worse than shared geometry: the auto pass files each
+    // solved position under the key, so the second name overwrites the first's spot
+    // and BOTH print there, one over the other — Frodsham's "Halton Curve" over
+    // "Railway", and three more drafts in the third sample (buses-data plan, 30
+    // November 2026). That garbles the sheet, so it is refused, not warned.
+    if(seen[f.key]!==undefined && FEATURES.some(g=>g.key===f.key && g.labelPos==='auto'))
+      refuse('features: two entries share the key "'+f.key+'" ("'+seen[f.key]+'" and "'+f.label
+        +'") and one is labelPos:"auto", so both names would print at ONE spot, one over the other. Give them distinct keys.');
+    else if(seen[f.key]!==undefined) console.error('features: two entries share the key "'+f.key+'" ("'+seen[f.key]
       +'" and "'+f.label+'") — features_geo.json is keyed by `key`, so they will draw the SAME geometry. Give them distinct keys.');
     seen[f.key]=f.label;
     if(f.label && !(f.geo||[]).length) console.error('features: "'+f.label+'" (key "'+f.key
@@ -1691,6 +1699,7 @@ function panelDeps(sink){ return {
   OV, RJ, DESIGN, INTDESC, FONT,
   PANEL_SCALE_ON, PRINT_SAFE, FOOTER_SAFE, FOOTER_PLATE_TOP,
   CORR, CPAL, laneKey, TRIM, panelOrder, order,
+  FRAME: { x0: MX0, y0: MY0, x1: MX1, y1: MY1 },   // a line wholly outside it draws nothing (Siddick's 30)
   // design.keyDrawnOnly (the drafter's, plan T3): the Key earns a row from a symbol
   // DRAWN on this sheet, not from a POI the pull found -- Matlock's listed a hospital,
   // a library and a theatre, every one of them outside the frame. Absent => as before.
@@ -3203,20 +3212,38 @@ if(LAB && PIDX!==false && PANEL && PANEL.endY!=null){
       out(LAB.indexSvg());                             // the markers, on the map
       out(`<text x="${X0}" y="${HEADBASE.toFixed(2)}" font-family="Arial" font-weight="bold" font-size="${HEADSZ}" fill="#111">${esc(cfg.heading||'Numbered on the map')}</text>`);
       const cut=[];
+      /* A NAME TOO LONG FOR ITS COLUMN IS SHORTENED, AND SAID SO. Ellipsis is a
+       * poor answer and it is the least poor one available: the alternatives are
+       * a second line (which makes the capacity depend on the layout that depends
+       * on the capacity) and a name printed across the column boundary. The full
+       * string is in indexed.json either way, and every shortened one is named on
+       * stderr so a town can shorten it deliberately in its own config.
+       *
+       * TWO SHORTENED NAMES MUST NOT READ THE SAME. Market Harborough's items 3 and 4,
+       * "Market Harborough Leisure Centre" and "Market Harborough Leisure Centre
+       * Playing Fields", both printed as "Market Harborough Leisure Cen\u2026" (buses-data
+       * plan, third sample, 30 November 2026), so the numbers named nothing. Two
+       * steps, both only when a name does not fit: a leading town name the title
+       * already gives is dropped first, and if two names still shorten to one text,
+       * each is cut in the MIDDLE so its distinguishing end survives. */
+      const TOWN_LEAD = new RegExp('^'+String(RJ.town||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+', 'i');
+      const shorten = (s, mid) => {
+        if(FONT.textWidth(s,SZ,false) <= NAMEW) return s;
+        if(RJ.town && TOWN_LEAD.test(s) && s.replace(TOWN_LEAD,'').split(/\s+/).length>=2) s=s.replace(TOWN_LEAD,'');
+        if(FONT.textWidth(s,SZ,false) <= NAMEW) return s;
+        if(!mid){ let t=s; while(t.length>4 && FONT.textWidth(t+'\u2026',SZ,false) > NAMEW) t=t.slice(0,-1); return t.replace(/[ ,.]+$/,'')+'\u2026'; }
+        let a=Math.ceil(s.length/2), b=a;
+        while(a>2 && FONT.textWidth(s.slice(0,a).trimEnd()+'\u2026'+s.slice(b).trimStart(),SZ,false) > NAMEW){ if(a>s.length-b) a--; else b++; }
+        return s.slice(0,a).trimEnd()+'\u2026'+s.slice(b).trimStart();
+      };
+      const SHOWN = rows.map(r=>shorten(r.text,false));
+      for(let i=0;i<SHOWN.length;i++) for(let j=i+1;j<SHOWN.length;j++)
+        if(SHOWN[i]===SHOWN[j] && rows[i].text!==rows[j].text){ SHOWN[i]=shorten(rows[i].text,true); SHOWN[j]=shorten(rows[j].text,true); }
       rows.forEach((r,i)=>{
         const c = Math.floor(i/perCol), rx = X0 + c*COLW;
         const y = first + (i - c*perCol)*PITCH;
-        /* A NAME TOO LONG FOR ITS COLUMN IS SHORTENED, AND SAID SO. Ellipsis is a
-         * poor answer and it is the least poor one available: the alternatives are
-         * a second line (which makes the capacity depend on the layout that depends
-         * on the capacity) and a name printed across the column boundary. The full
-         * string is in indexed.json either way, and every shortened one is named on
-         * stderr so a town can shorten it deliberately in its own config. */
-        let t = r.text;
-        if(FONT.textWidth(t,SZ,false) > NAMEW){
-          while(t.length>4 && FONT.textWidth(t+'\u2026',SZ,false) > NAMEW) t=t.slice(0,-1);
-          t=t.replace(/[ ,.]+$/,'')+'\u2026'; cut.push(r.text);
-        }
+        const t = SHOWN[i];
+        if(t!==r.text) cut.push(r.text);
         out(`<text x="${(rx+NUMW-1.2).toFixed(2)}" y="${y.toFixed(2)}" font-family="Arial" font-weight="bold" font-size="${SZ}" fill="#111" text-anchor="end">${r.n}</text>`);
         out(`<text x="${(rx+NUMW).toFixed(2)}" y="${y.toFixed(2)}" font-family="Arial" font-size="${SZ}" fill="#222">${esc(t)}</text>`);
         IDXROWS.push({ n:r.n, text:r.text, id:r.id, at:r.at });

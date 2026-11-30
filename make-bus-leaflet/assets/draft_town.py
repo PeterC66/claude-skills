@@ -1396,6 +1396,7 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
 # uses to decide that a route is the town's at all -- is in town and in the frame, and
 # the frame always holds FRAME_MIN_HALF_KM of ground either side of the anchor.
 FRAME_MIN_HALF_KM = 0.5
+EXIT_ROOM_MM = 14            # internalRoads.fitMargin for a draft: see internal_roads_block()
 
 
 def town_reach_km(radius_km, serve_km=None):
@@ -1438,11 +1439,22 @@ def internal_roads_block(termini, merged_away=(), reach_km=None):
     `fitAround` (plan T3) when `reach_km` is given: the frame is fitted to every
     drawn stop within reach_km of the anchor, the anchor, and a square
     FRAME_MIN_HALF_KM either side of it (fit_set.js says why).
+
+    `fitMargin` EXIT_ROOM_MM: the ground between the outermost in-town stop and the
+    frame edge. The engine's 4 mm, set for hand-built maps whose exits a person
+    places, left an exit's arrowhead, 6.6 mm badge row and "to X" caption nowhere to
+    go but on top of the town's own lines: eight of the third sample's fifteen faulty
+    sheets were labels and badges stacked at an edge (buses-data plan, 30 November
+    2026). With 14 mm each exit sits on a stretch of its own tail. Measured over the
+    third sample's 31 sheets, regenerated: Wrecclesham's densest 40 x 12 mm edge strip
+    went from 23 marks to 6 and Yeadon's from 14 to 4, and judged as sheets, Yeadon,
+    Wrecclesham and Brimington read better; 10 mm did about half as much. The cost is
+    scale: the town is drawn about 90% as large.
     """
     block = {"focus": {"coreKm": 0.9, "comp": 0.3},
              "roadLabelMax": 16, "badgeEvery": 70,
              "termini": {r: t for r, t in termini.items() if r not in merged_away},
-             "terminiLiteral": True, "sheetEndNames": True}
+             "terminiLiteral": True, "sheetEndNames": True, "fitMargin": EXIT_ROOM_MM}
     if reach_km:
         block["fitAround"] = {"radiusKm": reach_km, "minHalfKm": FRAME_MIN_HALF_KM}
     return block
@@ -1619,6 +1631,57 @@ def pois_query(bbox):
 out center tags;"""
 
 
+GENERIC_FEATURE_LABELS = {"Railway", "River", "Canal", "A-road"}
+
+
+def distinct_feature_keys(features):
+    """One key per feature, and a railway's names each on their own line -> list.
+
+    bootstrap_town.py keys every railway `railway` and every river `river`, so a
+    town with two named lines drafted two features under one key. The geometry
+    file then held only the second, and gen_internal.js's auto label pass, which
+    files each position under the key, printed BOTH names at the second one's spot:
+    "Halton Curve" over "Railway" at Frodsham, and the same garble at Nutfield,
+    South Nutfield and Royal Wootton Bassett (buses-data plan, third sample, 30
+    November 2026).
+
+    A railway's query draws every running line in the box whatever its name, so
+    with more than one railway the first keeps that job under the plain key and no
+    label, and each NAMED railway becomes a feature of its own whose geometry is
+    that name's ways only (`nameOnly`), so its label sits on its own line. A
+    generic "Railway" (a way with no name) names nothing the chequer does not
+    already say, and is dropped as a label when a real name exists. Any other
+    repeated key (two rivers) is re-keyed, since those queries already filter by
+    name. With one feature of each key nothing changes.
+    """
+    rails = [f for f in features if f.get("type") == "railway"]
+    out, seen = [], set()
+    if len(rails) > 1:
+        named = [f for f in rails if f.get("label") not in GENERIC_FEATURE_LABELS]
+        lead = dict(rails[0], key="railway", label="")
+        out.append(lead)
+        seen.add("railway")
+        for i, f in enumerate(named, start=2):
+            out.append(dict(f, key=f"railway_{i}", nameOnly=True))
+            seen.add(f"railway_{i}")
+    for f in features:
+        if f.get("type") == "railway" and len(rails) > 1:
+            continue
+        k, n = f["key"], 2
+        while k in seen:
+            k, n = f"{f['key']}_{n}", n + 1
+        seen.add(k)
+        out.append(dict(f, key=k) if k != f["key"] else f)
+    # keep the drafter's order: the railways where the first one stood
+    if len(rails) > 1:
+        at = features.index(rails[0])
+        rail_out = [f for f in out if f.get("type") == "railway"]
+        rest = [f for f in out if f.get("type") != "railway"]
+        before = sum(1 for f in features[:at] if f.get("type") != "railway")
+        out = rest[:before] + rail_out + rest[before:]
+    return out
+
+
 def feature_query(bbox, feat):
     box = f'{bbox["s"]},{bbox["w"]},{bbox["n"]},{bbox["e"]}'
     t, lab = feat["type"], feat["label"]
@@ -1632,7 +1695,10 @@ def feature_query(bbox, feat):
         # (Ely Co-op v1.29, south of the station). Peter ruled 2026-09-29 to skip
         # them everywhere; a map that needs one to steer by names it by OSM way
         # id in the feature's `keepWays` (buses-data OA-520).
-        sel = f'way["railway"="rail"][!"service"]({box})'
+        # A feature carrying `nameOnly` is one line's NAME, drawn over the ink
+        # every running line already has: see distinct_feature_keys().
+        named = f'["name"="{lab}"]' if feat.get("nameOnly") else ""
+        sel = f'way["railway"="rail"][!"service"]{named}({box})'
         keep = [int(i) for i in feat.get("keepWays") or []]
         if keep:
             sel += f';way(id:{",".join(str(i) for i in keep)})'
@@ -1809,6 +1875,7 @@ def main():
     overpass(pois_query(bbox), os.path.join(s2, "osm.json"))
     json.dump({"elements": []}, open(os.path.join(s2, "osm2.json"), "w", encoding="utf-8"))
 
+    draft["features"] = distinct_feature_keys(draft.get("features", []))
     # features_geo.json[key] = list of segments, each a list of [lat,lon] pairs
     # (drawFeature draws each segment as a polyline) -- NOT raw Overpass elements.
     features_geo = {}

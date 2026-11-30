@@ -79,6 +79,14 @@ const T = {
   minCutMm: 20,           // a label's cut nearer the anchor than this gives no bearing
   overlapMm: 0.5,         // a box must overlap a panel by this on both axes to be under it
   frameSlackMm: 0.5,      // the anchor square may touch the frame line
+  armSpanReach: 2,        // an arm's bearings are read out to this many times the reach
+  textOverFracX: 0.4,     // two labels sharing this much of the narrower one's width…
+  textOverFracY: 0.5,     // …and this much of its height print as one garble
+  panelRowMm: 6,          // a panel row's subtitle sits within this below its badge
+  clipSlackMm: 1.0,       // text may cross the frame or trim by this much
+  edgeStripMm: 40,        // an edge strip this long…
+  edgeDepthMm: 12,        // …and this deep…
+  edgeCrowdMarks: 8,      // …holding this many marks is crowded (third sample: usable max 7)
 };
 
 // ------------------------------------------------------------------ geometry
@@ -296,10 +304,36 @@ function armsOf(full, ll, anc, reach) {
       let m = 0;
       for (let i = 1; i < d.length; i++) if (d[i] < d[m]) m = i;
       if (d[m] > 2 * reach) continue;           // the route never comes onto the sheet
-      for (const [fwd, beyond] of [[true, stops.slice(m + 1)], [false, stops.slice(0, m).reverse()]]) {
-        const k = beyond.findIndex(a => km(anc, ll[a]) >= reach);
-        if (k < 0) continue;                     // it ends on the sheet: a terminus, not a cut
-        arms.push({ route: r, bearing: geoBearing(anc, ll[beyond[k]]), beyond: beyond.slice(k), toName: fwd ? toName : null });
+      for (const [fwd, walk] of [[true, stops.slice(m + 1)], [false, stops.slice(0, m).reverse()]]) {
+        // A LOOP LEAVES THE REACH AND COMES BACK. Each stretch outside it is an arm of
+        // its own, holding only its own stops; the last holds the rest of the route.
+        // Taking the first stop past the reach as THE arm filed every later stop under
+        // it, so Malmesbury's 99, which loops 1.6 km north round the town before
+        // leaving south-east for Swindon, had its Swindon stops on a 341° arm, and a
+        // true "to Swindon" at 136° failed; its C62 did the same to "to Cirencester"
+        // (buses-data plan, third sample, 30 November 2026).
+        const runs = [];
+        let cur = null;
+        for (const a of walk) {
+          if (km(anc, ll[a]) >= reach) { if (!cur) runs.push(cur = []); cur.push(a); }
+          else cur = null;
+        }
+        if (!runs.length) continue;              // it ends on the sheet: a terminus, not a cut
+        runs.forEach((run, i) => {
+          const rest = i === runs.length - 1 ? walk.slice(walk.indexOf(run[0])) : run;
+          // THE SHEET CAN SHOW MORE THAN THE REACH. A drafted frame keeps a margin of
+          // ground past the outermost town stop (fitMargin, 14 mm since the third
+          // sample), and its edges are fisheye-compressed, so where a line is cut is
+          // not a fixed distance. South Nutfield's 400 leaves north-west for Redhill,
+          // turns south within the margin and is cut at the bottom-left, where its
+          // true "to East Grinstead" sits — 99° from the bearing at the reach. So an
+          // arm carries the bearing of each of its stops out to armSpanReach times the
+          // reach, and a label within tolerance of any of them is on it.
+          const span = [run[0], ...run.slice(1).filter(a => km(anc, ll[a]) <= T.armSpanReach * reach)];
+          const bearings = span.map(a => geoBearing(anc, ll[a]));
+          arms.push({ route: r, bearing: bearings[0], bearings, beyond: rest,
+            toName: fwd && i === runs.length - 1 ? toName : null });
+        });
       }
     }
   }
@@ -368,8 +402,9 @@ function checkWrongArm(b) {
     }
     if (!cand.length) { unplaced.push(t.text); continue; }
     checked++;
-    const best = cand.reduce((m, a) => (angDiff(a.bearing, lb) < angDiff(m.bearing, lb) ? a : m));
-    const off = angDiff(best.bearing, lb);
+    const offOf = (a) => Math.min(...(a.bearings || [a.bearing]).map(x => angDiff(x, lb)));
+    const best = cand.reduce((m, a) => (offOf(a) < offOf(m) ? a : m));
+    const off = offOf(best);
     if (off > T.armTolDeg) {
       findings.push({ label: t.text, at: at.map(v => +v.toFixed(1)), labelBearing: Math.round(lb),
         arms: cand.map(a => ({ route: a.route, bearing: Math.round(a.bearing) })), off: Math.round(off), how });
@@ -471,7 +506,133 @@ function checkEmptyExternal(b) {
   return { id, verdict: spokes ? 'pass' : 'fail', spokes, findings: spokes ? [] : [{ why: 'the external sheet draws no spoke, no destination box and no badge' }] };
 }
 
-const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal];
+// ---------------------------------------------- the third sample's round (30 Nov)
+const boxOf = (t) => { const q = textQuad(t); return { x0: Math.min(...q.map(p => p[0])), y0: Math.min(...q.map(p => p[1])), x1: Math.max(...q.map(p => p[0])), y1: Math.max(...q.map(p => p[1])) }; };
+/* Ordinary words on the sheet: not a badge's digits, not the draft watermark or the
+ * title (both far larger than any label), not rotated road names. */
+const isPlainText = (t) => !t.central && t.size <= 6 && Math.abs(t.rot || 0) < 1 && t.text.trim();
+
+function checkTextOverText(b) {
+  const id = 'text-over-text';
+  const P = b.internal;
+  if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
+  const F = P.mapFrame;
+  const ts = P.texts.filter(t => isPlainText(t) && !t.afterPlate && inRect(t.x, t.y, F)).map(t => ({ t, b: boxOf(t) }));
+  const findings = [];
+  for (let i = 0; i < ts.length; i++) for (let j = i + 1; j < ts.length; j++) {
+    const A = ts[i].b, B = ts[j].b;
+    const ox = Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0), oy = Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0);
+    const w = Math.min(A.x1 - A.x0, B.x1 - B.x0), h = Math.min(A.y1 - A.y0, B.y1 - B.y0);
+    if (ox >= T.textOverFracX * w && oy >= T.textOverFracY * h)
+      findings.push({ a: ts[i].t.text.trim(), b: ts[j].t.text.trim(), at: [+ts[i].t.x.toFixed(1), +ts[i].t.y.toFixed(1)] });
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', texts: ts.length, findings };
+}
+
+function checkPanelUndrawn(b) {
+  const id = 'panel-undrawn';
+  const P = b.internal;
+  if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
+  const F = P.mapFrame;
+  const rows = [];
+  for (const c of badgesOf(P)) {
+    if (c.cx <= F.x1 || (P.footerTop !== null && c.cy >= P.footerTop)) continue;
+    const disc = P.circles.find(k => k.seq === c.seq);
+    rows.push({ route: c.label, fill: disc && disc.fill, cy: c.cy, cx: c.cx });
+  }
+  if (!rows.length) return { id, verdict: 'blind', why: 'no Services panel found on the internal sheet' };
+  const byFill = new Map();
+  for (const r of rows) byFill.set(r.fill, (byFill.get(r.fill) || 0) + 1);
+  const inF = (x, y) => inRect(x, y, F);
+  const inked = (col) => P.strokes.some(s => s.stroke === col && s.w >= 0.5 && (() => {
+    const [p, q] = s.seg, n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1])));
+    for (let k = 0; k <= n; k++) if (inF(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)) return true;
+    return false;
+  })());
+  const findings = [], unmeasured = [];
+  for (const r of rows) {
+    if (!r.fill || r.fill === 'none' || byFill.get(r.fill) > 1) { unmeasured.push(r.route); continue; }
+    if (inked(r.fill)) continue;
+    const said = P.texts.some(t => t.x > r.cx && t.y > r.cy - 3 && t.y < r.cy + T.panelRowMm && /not shown/i.test(t.text));
+    if (!said) findings.push({ route: r.route, colour: r.fill });
+  }
+  if (!findings.length && unmeasured.length === rows.length) return { id, verdict: 'blind', why: 'every panel route shares its colour with another, so no line can be told apart', unmeasured };
+  return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings, unmeasured };
+}
+
+function checkTextClipped(b) {
+  const id = 'text-clipped';
+  const P = b.internal;
+  if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
+  const F = P.mapFrame, W = P.vb[2], H = P.vb[3], findings = [];
+  for (const t of P.texts) {
+    if (!isPlainText(t)) continue;
+    const B = boxOf(t);
+    const offPage = Math.max(-B.x0, B.x1 - W, -B.y0, B.y1 - H);
+    if (offPage > T.clipSlackMm) { findings.push({ text: t.text.trim(), why: `runs ${offPage.toFixed(1)} mm off the page` }); continue; }
+    // Across the map frame: a label that starts inside it and runs out (or in), so the
+    // clip cuts it ("to Workso") or it runs into the panel column.
+    const inside = (x, y) => inRect(x, y, F);
+    const corners = [[B.x0, B.y0], [B.x1, B.y0], [B.x0, B.y1], [B.x1, B.y1]].map(([x, y]) => inside(x, y));
+    if (corners.some(Boolean) && !corners.every(Boolean)) {
+      const out = Math.max(F.x0 - B.x0, B.x1 - F.x1, F.y0 - B.y0, B.y1 - F.y1);
+      if (out > T.clipSlackMm && inside(t.x, t.y)) findings.push({ text: t.text.trim(), why: `crosses the map frame by ${out.toFixed(1)} mm` });
+    }
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', findings };
+}
+
+/* EDGE CROWDING: the most map marks — badges, words, symbols — in any strip
+ * edgeStripMm long and edgeDepthMm deep along the frame's inside edge. Eight of the
+ * third sample's fifteen faulty sheets had labels and badges stacked at an edge,
+ * where every route leaving that side puts an arrowhead, a badge row and a caption.
+ * Over its 31 sheets as built, no usable sheet had more than 7 marks in such a
+ * strip; Spennymoor had 10, Whiston 10, Yeadon 14, Wrecclesham 23. The line catches
+ * the worst half of that fault, not all of it: Brimington, Essington, Great
+ * Casterton and Lea (4 to 7) read as crowded and sit where usable sheets do too. */
+function checkEdgeCrowd(b) {
+  const id = 'edge-crowd';
+  const P = b.internal;
+  if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
+  const F = P.mapFrame, pts = [];
+  const inF = (x, y) => inRect(x, y, F);
+  for (const c of P.circles) if (c.r >= 2.3 && inF(c.cx, c.cy)) pts.push([c.cx, c.cy]);
+  for (const t of P.texts) if (isPlainText(t) && !t.afterPlate) { const [x, y] = quadCentre(t); if (inF(x, y)) pts.push([x, y]); }
+  for (const i of P.icons) if (inF(i.cx, i.cy)) pts.push([i.cx, i.cy]);
+  const L = T.edgeStripMm, D = T.edgeDepthMm, sides = ['top', 'bottom', 'left', 'right'];
+  let worst = { n: 0 };
+  for (let s = 0; s < 4; s++) {
+    const span = s < 2 ? F.x1 - F.x0 : F.y1 - F.y0;
+    for (let u = 0; u + L <= span + 4; u += 2) {
+      const lo = (s < 2 ? F.x0 : F.y0) + u;
+      let n = 0;
+      for (const [x, y] of pts) {
+        const along = s < 2 ? x : y, depth = [y - F.y0, F.y1 - y, x - F.x0, F.x1 - x][s];
+        if (along >= lo && along < lo + L && depth >= 0 && depth < D) n++;
+      }
+      if (n > worst.n) worst = { n, side: sides[s], from: +lo.toFixed(0) };
+    }
+  }
+  const fail = worst.n >= T.edgeCrowdMarks;
+  return { id, verdict: fail ? 'fail' : 'pass', worst: worst.n,
+    findings: fail ? [{ why: `${worst.n} marks in ${L} x ${D} mm at the ${worst.side} edge from ${worst.from} mm (the line is ${T.edgeCrowdMarks})` }] : [] };
+}
+
+/* Two numbered places shortened to the same words name nothing apart. */
+function checkIndexDuplicate(b) {
+  const id = 'index-duplicate';
+  const P = b.internal;
+  if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
+  const head = P.texts.find(t => /^Numbered on the map$/i.test(t.text.trim()));
+  if (!head) return { id, verdict: 'pass', why: 'no numbered index on this sheet', rows: 0 };
+  const rows = P.texts.filter(t => t.y > head.y && t.x >= head.x - 1 && !t.bold && t.size < 3.2 && !t.afterPlate).map(t => t.text.trim());
+  const seen = new Map(), findings = [];
+  for (const r of rows) { if (seen.has(r)) findings.push({ text: r }); seen.set(r, true); }
+  return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings };
+}
+
+const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal,
+  checkTextOverText, checkPanelUndrawn, checkTextClipped, checkIndexDuplicate, checkEdgeCrowd];
 
 /* Read one build folder and run every check. `opts.naptan` names the register. */
 function checkBuild(dir, opts = {}) {
@@ -504,6 +665,10 @@ function summaryLine(c) {
     if (c.id === 'panel-no-spoke') return `${x.route} "${x.panel}" reaches ${x.farKm} km and has no external spoke`;
     if (c.id === 'spoke-under-panel') return `${x.what} "${x.name}" at ${x.at} under the ${x.under}`;
     if (c.id === 'badge-no-panel') return `${x.sheet} badge ${x.badge} (x${x.times}) in no panel`;
+    if (c.id === 'text-over-text') return `"${x.a}" printed over "${x.b}" at ${x.at}`;
+    if (c.id === 'panel-undrawn') return `${x.route} is on the panel, draws no line inside the frame, and its row does not say "not shown"`;
+    if (c.id === 'text-clipped') return `"${x.text}" ${x.why}`;
+    if (c.id === 'index-duplicate') return `two numbered places both read "${x.text}"`;
     return x.why + (x.at ? ' at ' + x.at : '');
   });
   return `FAIL  ${c.id}: ${f.join('; ')}`;

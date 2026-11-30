@@ -272,6 +272,109 @@ console.log('\n1b. Sanity-only mode (buses-data plan T6) — runs on a draft wit
     !!r && b.code === 1 && has(b.s, 'hard', 'count', r), `route ${r}, exit ${b.code}`);
 }
 
+/* ------------------------------------------------------------------ 1c. a drafted town's frame */
+console.log("\n1c. A drafted town's drawn window is its frame, not its ATCO block (buses-data plan T6)");
+{
+  /* draft_town.py declares coreRadiusKm, and its prefix is the anchor's whole ATCO
+   * block, which routes_intown_atco.json then holds entire: 84-102 "drawn" stops on
+   * Chudleigh Knighton's 39, Ferndown's X6 and Perranarworthal's 36, and a "drawn the
+   * wrong way" on Chudleigh Knighton's 508 picked from a stretch of block the sheet
+   * never shows -- all HARD, on the trial's _phase1i builds of 30 November. Those
+   * builds are not in git, so each fault is BUILT here, on Ramsey, as a synthetic
+   * chain for one displayed route laid out round the real anchor, with the file
+   * window written by the very derivation S2 runs. Every quiet case has a loud twin
+   * of the same kind, and every quiet case is also run with coreRadiusKm removed,
+   * which must go red the way the trial's builds did: that is the fix seen red. */
+  const { deriveIntown } = require('../assets/derive_intown');
+  const src = stage('ramsey', 'frame-src');
+  const icfg0 = readJ(src, 'intown_cfg.json');
+  const P = icfg0.prefix;
+  const env = { VERIFY_SANITY_ONLY: '1', VERIFY_SERVICES: path.join(src, 'verified-services.json') };
+  const base = readJ(src, 'atco2ll.json');
+  const A = base[icfg0.anchor];
+  if (!P || !A) throw new Error('fixture assumption broken: Ramsey intown_cfg.json has no prefix or anchor coordinate');
+  // a point km from the anchor on a compass bearing
+  const at = (km, deg) => [A[0] + km * Math.cos(deg * Math.PI / 180) / 111.32,
+    A[1] + km * Math.sin(deg * Math.PI / 180) / (111.32 * Math.cos(A[0] * Math.PI / 180))];
+  const first = sanityOf(src);
+  const R = (first.s && first.s.inputs.displayedRoutes || []).find(k => !(icfg0.circular || []).includes(k));
+  if (!R) throw new Error('fixture assumption broken: Ramsey has no displayed non-circular route');
+
+  function sanityOf(dir) {
+    const r = spawnSync(process.execPath, [VERIFY], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+    const sj = path.join(dir, 'sanity.json');
+    return { code: r.status, out: (r.stdout || '') + (r.stderr || ''), s: fs.existsSync(sj) ? JSON.parse(fs.readFileSync(sj, 'utf8')) : null };
+  }
+  /* Lay route R out as `stops` ([code, km, bearing]), write the file window the
+   * prefix rule derives (what S2 hands the generator), and run sanity-only with the
+   * frame declared or not. `fileWindow` overrides the derived file window. */
+  function build(name, stops, { frame = true, fileWindow = null } = {}) {
+    const d = path.join(TMP, name);
+    fs.mkdirSync(d, { recursive: true });
+    for (const f of fs.readdirSync(src)) if (f.endsWith('.json') && f !== 'sanity.json') fs.copyFileSync(path.join(src, f), path.join(d, f));
+    const ll = readJ(d, 'atco2ll.json'), full = readJ(d, 'routes_full_atco.json'), it = readJ(d, 'routes_intown_atco.json');
+    for (const [code, km, deg] of stops) ll[code] = at(km, deg);
+    const seq = stops.map(s => s[0]);
+    const key = Object.keys(full).find(k => k === R) || R;
+    full[key] = { directions: [{ name: 'synthetic', stops: seq }], canonical: [{ name: 'synthetic', stops: seq }], all: [...new Set(seq)] };
+    const icfg = { ...icfg0, coreRadiusKm: 1.2 };
+    if (!frame) delete icfg.coreRadiusKm;
+    it[key] = fileWindow || deriveIntown({ [key]: full[key] }, ll, { ...icfg0 }).intown[key];
+    writeJ(d, 'atco2ll.json', ll); writeJ(d, 'routes_full_atco.json', full);
+    writeJ(d, 'routes_intown_atco.json', it); writeJ(d, 'intown_cfg.json', icfg);
+    return sanityOf(d);
+  }
+  const hardOn = (x, cat) => has(x.s, 'hard', cat, R);
+  const n = (k) => String(k).padStart(3, '0');
+  // a through route: in from the west (one stop of another block 2 km out, then the
+  // town's), across the centre, out to the north
+  const west = [[`9999XFRW${n(1)}`, 20, 290], [`9999XFRW${n(2)}`, 2.0, 270], [`${P}FRW01`, 1.6, 270]];
+  const centre = [[`${P}FRC01`, 0.2, 90], [`${P}FRC02`, 0.3, 0]];
+  const through = [...west, ...centre, [`${P}FRN01`, 1.7, 0]];
+
+  // COUNT. 85 stops of the town's own block, 5-15 km out: drawn nowhere, kept entire by the prefix rule.
+  const far = Array.from({ length: 85 }, (_, i) => [`${P}FRB${n(i)}`, 5 + i * 0.12, 0]);
+  const blockCount = [...west, ...centre, ...far, [`9999XFRN${n(1)}`, 20, 0]];
+  const a = build('frame-count-block', blockCount);
+  check('a block of 85 stops OUTSIDE the frame is not a drawn-stop count', `no hard count finding on ${R}, and drawnWindow says frame`,
+    !!a.s && !hardOn(a, 'count') && a.s.drawnWindow && a.s.drawnWindow.from === 'frame',
+    a.s ? `${a.s.findings.filter(f => f.route === R && f.category === 'count').map(f => f.message).join(' | ') || 'no count finding'}; window ${JSON.stringify(a.s.drawnWindow)}` : a.out.slice(0, 300));
+  const a0 = build('frame-count-block-off', blockCount, { frame: false });
+  check('...and the same build read as the file goes HARD, as the trial builds did', `a hard count finding on ${R}`,
+    hardOn(a0, 'count'), a0.s ? 'no hard count' : a0.out.slice(0, 300));
+  const near = Array.from({ length: 85 }, (_, i) => [`${P}FRB${n(i)}`, 0.1 + i * 0.012, (i * 37) % 360]);
+  const b = build('frame-count-inside', [...west, ...centre, ...near, [`9999XFRN${n(1)}`, 20, 0]]);
+  check('85 stops INSIDE the frame still go HARD', `a hard count finding on ${R} naming the frame`,
+    hardOn(b, 'count') && /within the 1\.2 km frame/.test((b.s.findings.find(f => f.route === R && f.category === 'count') || {}).message || ''),
+    b.s ? `${b.s.findings.filter(f => f.route === R).map(f => f.severity + ' ' + f.category).join(', ')}` : b.out.slice(0, 300));
+
+  // NOTHING TO DRAW. A route whose first stop is just past the frame circle is still on the
+  // sheet (Ferndown's 704 at 1.23 km); one S2 handed nothing is drawn nowhere.
+  const c = build('frame-zero-circle', [[`9999XFRW${n(1)}`, 20, 270], [`${P}FRW01`, 1.3, 270], [`${P}FRW02`, 1.5, 250], [`9999XFRN${n(1)}`, 20, 250]]);
+  check('no stop inside the frame circle is NOT "nothing to draw"', `no hard count finding on ${R}`,
+    !!c.s && !hardOn(c, 'count'), c.s ? c.s.findings.filter(f => f.route === R).map(f => f.message).join(' | ') : c.out.slice(0, 300));
+  const c2 = build('frame-zero-file', through, { fileWindow: [] });
+  check('an empty file window still goes HARD in frame mode', `a hard count finding on ${R}`,
+    hardOn(c2, 'count'), c2.s ? 'no hard count' : c2.out.slice(0, 300));
+
+  // DIRECTION. The block wanders: north out of the frame, then 3 km SOUTH, where the one
+  // out-of-block stop within maxEdgeKm sits, then back north to the terminus. Read as the
+  // file, that southern stop is the edge, and the route is "drawn the wrong way".
+  const wander = [...through, [`${P}FRS01`, 3, 180], [`9999XFRS${n(1)}`, 2.3, 180], [`9999XFRN${n(2)}`, 12, 0], [`9999XFRN${n(1)}`, 20, 0]];
+  const d = build('frame-dir-block', wander);
+  check('an exit the block makes, outside the frame, is not a direction HARD', `no hard direction finding on ${R}`,
+    !!d.s && !hardOn(d, 'direction'), d.s ? d.s.findings.filter(f => f.route === R).map(f => f.message).join(' | ') : d.out.slice(0, 300));
+  const d0 = build('frame-dir-block-off', wander, { frame: false });
+  check('...and the same build read as the file goes HARD', `a hard direction finding on ${R}`,
+    hardOn(d0, 'direction'), d0.s ? d0.s.findings.filter(f => f.route === R).map(f => f.severity + ' ' + f.category).join(', ') || 'none' : d0.out.slice(0, 300));
+  // A real reversal at the frame: both ends lie north, the arm leaves south and the
+  // chain's next stops go back north -- the frame's own edge stop must still find it.
+  const e = build('frame-dir-reversed', [[`9999XFRW${n(1)}`, 20, 315], [`${P}FRW01`, 1.6, 315], [`${P}FRC01`, 0.2, 90], [`${P}FRC02`, 0.3, 0],
+    [`${P}FRS01`, 1.8, 180], [`9999XFRN${n(2)}`, 5, 10], [`9999XFRN${n(3)}`, 10, 30], [`9999XFRN${n(1)}`, 20, 45]]);
+  check('an arm drawn the wrong way inside the frame still goes HARD', `a hard direction finding on ${R}`,
+    hardOn(e, 'direction'), e.s ? e.s.findings.filter(f => f.route === R).map(f => f.severity + ' ' + f.category).join(', ') || 'none' : e.out.slice(0, 300));
+}
+
 /* ------------------------------------------------------------------ 2. uncurated downgrade */
 console.log('\n2. Uncurated override — terminus findings are downgraded, and the verdict says so');
 {

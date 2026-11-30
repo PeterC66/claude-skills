@@ -29,12 +29,14 @@
 // loop, 3 of 25) — so a direction is drawn from the pattern most journeys run. An S2
 // folder without the file, or intown_cfg.json "journeyWeights": false, derives
 // exactly as before.
+//
+// deriveIntown() is the same derivation as a function, so S6 can ask it what a
+// drafted town's FRAME draws (verify_report.js, buses-data plan T6): with
+// `frameOnly` a stop is core only when it is within coreRadiusKm of the anchor,
+// whatever its ATCO block -- the rule fit_set.js frames the sheet by -- and the
+// buffer and maxEdgeKm rules are unchanged. The CLI never passes it.
 const fs=require('fs'), path=require('path');
-function main() {   // OA-344: the body is guarded, not re-indented — see test/asset_load.test.js
-const full=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-const ll=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
-const cfg=JSON.parse(fs.readFileSync(process.argv[4],'utf8'));
-const OUT=process.argv[5];
+function deriveIntown(full, ll, cfg, { jw = null, frameOnly = false, log = null } = {}) {
 const PREFIX=cfg.prefix, EXTRA=new Set(cfg.extraCore||[]), BUF=cfg.buf==null?1:cfg.buf;
 const CIRC=new Set(cfg.circular||[]);
 // optional town-edge distance cap for buffer stops
@@ -56,7 +58,9 @@ const COREM=(cfg.coreMaxKm||0)*1000;
 // was not in it at all. Prefix stops stay core too, so this can only ADD stops.
 // Absent => inert, every hand-built town byte-identical.
 const CORER=(cfg.coreRadiusKm||0)*1000;
-const isCore=a=> EXTRA.has(a) || (a.startsWith(PREFIX) && (!COREM || !ANC || distM(a)<=COREM))
+const isCore=frameOnly
+  ? a=> CORER>0 && !!ANC && !!ll[a] && distM(a)<=CORER
+  : a=> EXTRA.has(a) || (a.startsWith(PREFIX) && (!COREM || !ANC || distM(a)<=COREM))
   || (CORER>0 && !!ANC && !!ll[a] && distM(a)<=CORER);
 const farFromTown=a=>{ if(!ANC||!MAXM||!ll[a]) return false; return distM(a) > MAXM; };
 
@@ -67,11 +71,10 @@ function clipDir(stops){               // core stops + buf-neighborhood, in chai
   const out=[]; for(let i=0;i<n;i++) if(keep[i] && (isCore(chain[i]) || !farFromTown(chain[i]))) out.push(chain[i]);
   return out;
 }
-const JWP=path.join(path.dirname(process.argv[2]),'journey_weights.json');
-const JW=cfg.journeyWeights!==false && fs.existsSync(JWP) ? JSON.parse(fs.readFileSync(JWP,'utf8')) : null;
+const JW=cfg.journeyWeights!==false ? jw : null;
 const majority=(route,d)=>{
   const drop=new Set((((JW||{})[route]||{})[d.name]||{}).drop||[]);
-  for(const a of drop) if(d.stops.includes(a)) console.error(route.padEnd(5),'minority',a,'('+d.name+')');
+  if(log) for(const a of drop) if(d.stops.includes(a)) log(route.padEnd(5),'minority',a,'('+d.name+')');
   return drop.size ? d.stops.filter(a=>!drop.has(a)) : d.stops;
 };
 const intown={};
@@ -82,6 +85,17 @@ for(const route in full){
   if(CIRC.has(route) && list.length && list[0]!==list[list.length-1]) list.push(list[0]);
   intown[route]=list;
 }
+return { intown, isCore };
+}
+
+function main() {   // OA-344: the body is guarded, not re-indented — see test/asset_load.test.js
+const full=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+const ll=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
+const cfg=JSON.parse(fs.readFileSync(process.argv[4],'utf8'));
+const OUT=process.argv[5];
+const JWP=path.join(path.dirname(process.argv[2]),'journey_weights.json');
+const jw=fs.existsSync(JWP) ? JSON.parse(fs.readFileSync(JWP,'utf8')) : null;
+const { intown, isCore }=deriveIntown(full, ll, cfg, { jw, log: console.error });
 fs.writeFileSync(OUT,JSON.stringify(intown,null,1));
 for(const r in intown){ const core=intown[r].filter(isCore).length;
   console.error(r.padEnd(5),'intown',String(intown[r].length).padStart(3),
@@ -89,4 +103,4 @@ for(const r in intown){ const core=intown[r].filter(isCore).length;
 }
 
 if (require.main === module) main();
-module.exports = { main };
+module.exports = { main, deriveIntown };

@@ -54,6 +54,7 @@ const { displayedRoutes } = require('./displayed_routes');
 const { continuationBearing } = require('./direction_continuation');
 const { trunkFindings } = require('./trunk_segments');
 const { viaOnChain, openRegister } = require('./via_on_chain');
+const { frameWindow } = require('./frame_window');
 
 function main() {   // OA-344: the body is guarded, not re-indented — see test/asset_load.test.js
 const DIR = process.env.VERIFY_DIR || process.cwd();
@@ -138,13 +139,16 @@ let UNCURATED = null;                       // reasons array when the S1 is a dr
   }
 }
 const full      = readJSON('routes_full_atco.json');
-const intown    = readJSON('routes_intown_atco.json');
+const intownFile = readJSON('routes_intown_atco.json');
 const ll        = readJSON('atco2ll.json');
 const names     = readJSON('atco2name.json', true) || {};
 const intownCfg = readJSON('intown_cfg.json', true) || {};
 // match_cfg.json skipRoutes get NO line but stay in routes_intown_atco.json, which
 // gen_internal reads for stops. S-1b/S-1d subtract them (Soham, 2026-09-24; gotchas.md).
 const SKIPPED   = (readJSON('match_cfg.json', true) || {}).skipRoutes || [];
+// A drafted town's drawn window is its frame, not its ATCO block (frame_window.js says why); null if hand-built.
+const FRAME = frameWindow({ intownCfg, full, ll, jw: readJSON('journey_weights.json', true) });
+const intown = FRAME ? FRAME.window : intownFile;
 
 // ---------- helpers ----------
 const findings = [];
@@ -352,7 +356,7 @@ function angleDiff(a, b) { let d = Math.abs(a - b) % 360; return d > 180 ? 360 -
  * The derivation and its whole argument are displayed_routes.js; what stays here is the
  * call and the fact that `displayed` is the denominator of every coverage figure below.
  */
-const { displayed } = displayedRoutes({ routes, intown, norm: normRoute });
+const { displayed } = displayedRoutes({ routes, intown: intownFile, norm: normRoute });   // the file: what is displayed does not change with the window
 
 // anchor coordinate (for direction checks)
 let anchorLL = null;
@@ -573,9 +577,9 @@ for (const bad of REDTEAM_REJECTED_BAD) {
     { route: bad.route, claim: bad.claim, missing: bad.missing, unknownClaim: !!bad.unknownClaim }, bad.route);
 }
 
-// S-2: every drawn ATCO has a coordinate (orphan stop check)
-for (const r of Object.keys(intown || {})) {
-  for (const a of intown[r]) {
+// S-2: every drawn ATCO has a coordinate (orphan stop check) -- from the file the generator is handed
+for (const r of Object.keys(intownFile || {})) {
+  for (const a of intownFile[r]) {
     if (!ll[a]) {
       add('hard', 'orphan-stop',
         `Drawn stop ${a} (route ${r}) has no coordinate in atco2ll.json.`,
@@ -584,25 +588,27 @@ for (const r of Object.keys(intown || {})) {
   }
 }
 
-// S-3: stop counts plausible
+// S-3: stop counts plausible -- "too many" from the frame, "nothing to draw" from the file (frame_window.js)
 for (const r of displayed) {
-  const seq = (intown && intown[normRouteKey(r)]) || intownByNorm(r);
+  const seq = intownByNorm(r);
+  const fileSeq = FRAME ? byNormIn(intownFile, r) : seq;
   const fe = fullEntry(r);
   const fullN = fe ? fullAllStops(fe).length : 0;
   const inN = seq ? seq.length : 0;
-  if (seq && inN === 0) {
+  const where = FRAME ? ` within the ${FRAME.coreRadiusKm} km frame` : '';
+  if (fileSeq && fileSeq.length === 0) {
     add('hard', 'count', `Displayed route ${r} has 0 drawn stops (nothing to draw).`, { route: r }, r);
   } else if (inN > 80) {
-    add('hard', 'count', `Displayed route ${r} has an implausible drawn-stop count (${inN}).`, { route: r, inTown: inN }, r);
+    add('hard', 'count', `Displayed route ${r} has an implausible drawn-stop count (${inN}${where}).`, { route: r, inTown: inN, frameKm: FRAME ? FRAME.coreRadiusKm : null }, r);
   } else if (inN >= 45) {
-    add('soft', 'count', `Route ${r} has a high drawn-stop count (${inN}) — sanity-check it isn't accidentally drawing the full chain.`, { route: r, inTown: inN }, r);
+    add('soft', 'count', `Route ${r} has a high drawn-stop count (${inN}${where}) — sanity-check it isn't accidentally drawing the full chain.`, { route: r, inTown: inN, frameKm: FRAME ? FRAME.coreRadiusKm : null }, r);
   }
   if (fe && fullN < 2) {
     add('hard', 'count', `Route ${r} full chain has < 2 stops (${fullN}); cannot be a real route.`, { route: r, full: fullN }, r);
   }
 }
-function normRouteKey(r) { return Object.keys(intown || {}).find(k => normRoute(k) === normRoute(r)); }
-function intownByNorm(r) { const k = normRouteKey(r); return k ? intown[k] : null; }
+function byNormIn(win, r) { const k = Object.keys(win || {}).find(k2 => normRoute(k2) === normRoute(r)); return k ? win[k] : null; }
+function intownByNorm(r) { return byNormIn(intown, r); }
 // the drawn stops of a route that really gets a LINE: a skipRoutes entry gets none
 function lineDrawnStops(r) { return SKIPPED.some(x => normRoute(x) === normRoute(r)) ? [] : (intownByNorm(r) || []); }
 
@@ -871,8 +877,8 @@ if (anchorLL) {
     // "drawn the wrong way" (175° out) when the map was entirely correct.
     const corePrefix = intownCfg.prefix || null;
     const extraCore = new Set(intownCfg.extraCore || []);
-    const isCore = a => (corePrefix && a.startsWith(corePrefix)) || extraCore.has(a);
-    const edgeCands = corePrefix ? seq.filter(a => !isCore(a)) : [];
+    const isCore = FRAME ? FRAME.isCore : (a => (corePrefix && a.startsWith(corePrefix)) || extraCore.has(a));
+    const edgeCands = corePrefix || FRAME ? seq.filter(a => !isCore(a)) : [];
     /*
      * THE CHECK NEEDS AT LEAST TWO BUFFER STOPS TO ASSERT ANYTHING (added 2026-08-27).
      *
@@ -1006,7 +1012,7 @@ if (dirUnavailable.length) {
 // how much of it ran. It reaches the routes S-5 cannot (79 of 96 against 26)
 // and does NOT replace S-5: a route drawn the wrong way out of town has a
 // perfectly contiguous window.
-const win = checkDrawnWindow({ displayed, intownCfg, CIRCULAR, intownByNorm, fullEntry, fullDirections, names, add });
+const win = checkDrawnWindow({ displayed, intownCfg, CIRCULAR, intownByNorm, fullEntry, fullDirections, names, add, isCore: FRAME && FRAME.isCore });
 
 // S-6: complexity-ladder remedies assert things about the real world, so check
 // what the generator measured about them. Both are SOFT: they are judgement
@@ -1581,6 +1587,7 @@ const out = {
   // true in a JSON file outlives the console banner that qualified it.
   uncuratedS1: UNCURATED || null,
   sanityOnly: SANITY,
+  drawnWindow: FRAME ? { from: 'frame', coreRadiusKm: FRAME.coreRadiusKm, anchor: FRAME.anchor } : { from: 'routes_intown_atco.json' },   // what S-3, S-5, S-5b read
   summary: {
     checks: findings.length,
     hard: hard().length,
@@ -1701,6 +1708,7 @@ console.log(`        drawn-window check ran on ${wc.checked}/${wc.displayed} dis
   + (wc.checked === 0 ? ' — NONE, so this verdict says nothing about holes in the drawn window' : '')
   + (wc.skipped ? `; ${wc.skipped} not candidates (${Object.entries(wc.skippedBy).map(([k, n]) => `${n} ${k}`).join(', ')})` : '')
   + (wc.anyDirectionGappy ? `; ${wc.anyDirectionGappy} gappy in some direction before the completeness floor` : ''));
+if (FRAME) console.log(`        drawn window read from the frame (${FRAME.coreRadiusKm} km round ${FRAME.anchor}), not routes_intown_atco.json - a drafted town`);
 if (!wc.accountsForAll) {
   console.log(`        WARNING: ${wc.checked}+${wc.unavailable}+${wc.skipped} != ${wc.displayed} — a route left S-5b by an unrecorded path.`);
 }

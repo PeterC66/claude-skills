@@ -9,7 +9,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { frameWindow } = require('../assets/frame_window');
+const { load } = require('./_engine');
+const { frameWindow } = load('frame_window.js');
 
 // Anchor A at the origin; every stop carries the town's prefix P, and the chain runs
 // west to east: P far west (5 km), P edge (1.5 km), P core (0.3 km), A, P core east,

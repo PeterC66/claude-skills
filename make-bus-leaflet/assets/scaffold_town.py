@@ -60,6 +60,10 @@ def main():
     ap.add_argument("--buses-root",default=None)
     ap.add_argument("--db", default=None,
                    help="this region's sqlite. NO DEFAULT - every region is treated the same (see _gtfs/regions.json); $GTFS_DB also works.")
+    ap.add_argument("--osm-db", default=None,
+                    help="passed to bootstrap_town.py: answer its OSM question from this local index")
+    ap.add_argument("--offline", action="store_true",
+                    help="passed to bootstrap_town.py: reach no host at all (buses-data plan T3a)")
     a=ap.parse_args()
     a.buses_root = cli.resolve_buses(a.buses_root)
     # No default region: resolve --db / $GTFS_DB, or fail listing the built regions.
@@ -87,6 +91,8 @@ def main():
           "--expiring-days", str(a.expiring_days), "--db", a.db, "--out", s1]
     if a.centre: boot += ["--centre", a.centre]
     if a.serve_km is not None: boot += ["--serve-km", str(a.serve_km)]
+    if a.osm_db: boot += ["--osm-db", a.osm_db]
+    if a.offline: boot += ["--offline"]
     print(run(boot))
     draft=json.load(open(os.path.join(s1,"routes.draft.json"),encoding="utf-8"))
     prefix=draft.get("atcoPrefix")

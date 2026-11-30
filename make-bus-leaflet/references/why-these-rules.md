@@ -102,7 +102,7 @@ How much stand cover exists town by town is measured in `Development Docs/stand-
 
 ### The two place-naming traps
 
-`draft_town.py`'s `PlaceNamer` reverse-geocodes each stop because GTFS has no locality column and operators publish street-level headsigns — three different Ramsey routes all "terminate at Bus Station". Two ordering traps were hit and fixed: UK Nominatim puts the **district** in `city` (→ "Huntingdonshire"), so admin-looking names are rejected; and `suburb` must stay below town/city or destinations degrade to a district of themselves (Peterborough → "Millfield", Huntingdon → "Hartford").
+**Since buses-data plan T3a (30 Nov 2026) Nominatim is not asked at all**: the fallback for a stop NaPTAN does not know is the nearest ONS Index of Place Names locality or built-up area, which reads no parish, ward or district, so neither trap below can recur; the paragraph is kept as the history of why NaPTAN comes first. `draft_town.py`'s `PlaceNamer` reverse-geocoded each stop because GTFS has no locality column and operators publish street-level headsigns — three different Ramsey routes all "terminate at Bus Station". Two ordering traps were hit and fixed: UK Nominatim puts the **district** in `city` (→ "Huntingdonshire"), so admin-looking names are rejected; and `suburb` must stay below town/city or destinations degrade to a district of themselves (Peterborough → "Millfield", Huntingdon → "Hartford").
 
 **The complexity gate must run after `match_routes.js`**, and that is a measurement rather than a preference: Ramsey read GREEN without the road match and AMBER with it, because the gate scores straight-line geometry otherwise and its calibration does not hold.
 

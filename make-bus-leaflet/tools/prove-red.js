@@ -3594,6 +3594,11 @@ const MUTATIONS = [
     what: 'any factWords counts as a reason, an empty one or true included, so an unexplained override passes',
     find: "const reasoned = (o) => typeof o.factWords === 'string' && o.factWords.trim() !== '';",
     to: "const reasoned = (o) => o.factWords != null;" },
+
+  { suite: 'pull_roads_from_json.test.js', file: 'pull_roads.js',
+    what: 'an answer to another box is drawn as this town\'s road graph (buses-data plan T3a)',
+    find: "  if (j.query !== q) {",
+    to: "  if (false) {" },
 ];
 
 /* THE CENSUS (buses-data OA-625). Every file in the town hash and the boarding

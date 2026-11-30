@@ -19,3 +19,8 @@
 # PINNED, and to the version on the laptop the sheets are actually built from: a
 # .docx this estate ships should not depend on which machine wrote it.
 python-docx==1.2.0   # imported as: docx
+# pyosmium, for osm_index.py alone: it reads an OpenStreetMap extract once into the
+# sqlite index osm_local.py answers from (buses-data plan T3a, 30 Nov 2026). Nothing
+# a build runs imports it -- osm_local.py is stdlib -- but the T7 runner that builds
+# the index needs it, and this file is what says so.
+osmium==4.3.2   # imported as: osmium

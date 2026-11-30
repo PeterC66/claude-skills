@@ -30,15 +30,18 @@ Where it still differs from a human-run S1/S2, and why:
     sqlite (trips/stop_times/stops), not from a bustimes scrape -- avoids the
     per-date truncation trap the manual flow works around with --dates, at the
     cost of only ever drawing the dataset's own picture of each route.
-    POIs/features/roads still use live Overpass.
+    POIs/features/roads come from live Overpass, or with --osm-db from a local
+    index of one OSM extract (osm_index.py / osm_local.py), in the same queries.
   - PLACE NAMES: GTFS carries no locality column and this region's operators
     publish street-level headsigns ("Bus Station", "New Road"), so GTFS alone
     cannot name a terminus -- exactly the trap s3-config.md warns about. Place
-    names are therefore REVERSE-GEOCODED from each stop's coordinates via
-    Nominatim, cached per ATCO locality prefix (every 0500HDODD stop is
-    Doddington, so one lookup serves the whole locality). A lookup that returns
-    no settlement-level name is labelled "<name> <check>" rather than shipped as
-    a confident guess.
+    names come from NaPTAN's LocalityName for the stop, and for a stop NaPTAN does
+    not know, from the nearest ONS Index of Place Names locality or built-up area
+    (--ipn). A name that is not a confident settlement is labelled "<name> <check>"
+    rather than shipped as a confident guess.
+  - OFFLINE (--offline, buses-data plan T3a): the build reaches no host at all.
+    It needs --osm-db, and any request that still tries the network raises
+    rather than falling back (overpass_fetch.forbid_network).
   - Complexity gate: AMBER also stops here (not just RED) -- item 8 is
     explicitly scoped to GREEN-band towns; a town needing the remedy ladder
     is real per-town judgement, out of scope for an unattended draft.
@@ -50,14 +53,12 @@ Usage:
 """
 import argparse, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, time
 import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
-import urllib.parse, urllib.request
 from datetime import date
 import gtfs_regions
 import index_guard
 import overpass_fetch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-UA = {"User-Agent": "make-bus-leaflet/1.0 (draft_town Tier-2)"}
 MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 
 
@@ -127,12 +128,13 @@ def km_between(la1, lo1, la2, lo2):
 
 # --------------------------------------------------------------- place naming
 class PlaceNamer:
-    """Name a stop's SETTLEMENT -- from NaPTAN where it can, Nominatim otherwise.
+    """Name a stop's SETTLEMENT -- from NaPTAN where it can, the nearest ONS place otherwise.
 
     NaPTAN carries `LocalityName` per stop and it is authoritative, offline, free
     and deterministic, so it is consulted FIRST and answers almost everything
-    (253/253 stops on Ramsey's chains). Reverse-geocoding remains only as the
-    fallback for a stop NaPTAN does not know.
+    (253/253 stops on Ramsey's chains). The nearest ONS place point is only the
+    fallback for a stop NaPTAN does not know (it was a Nominatim reverse-geocode
+    until buses-data plan T3a; see IPN_KINDS below).
 
     It used to be the other way round, and a member of the public found what that
     cost (2026-08-28, first genuine public report): Ramsey's published external
@@ -141,53 +143,39 @@ class PlaceNamer:
     Eastrea alike -- they are all in Whittlesey's civil parish -- so FIVE distinct
     settlements answered to one name. Raising the zoom does not fix it (`town`
     still outranks `village`), and preferring the most specific instead turns
-    Peterborough's Queensgate into "New Fletton", which is the regression the
-    SETTLEMENT comment below already records. NaPTAN simply knows.
+    Peterborough's Queensgate into "New Fletton". NaPTAN simply knows.
 
     GTFS has no locality column (schema: stop_id/stop_code/stop_name/lat/lon) and
     stop_name is a street or POI ("Bus Station", "Station Road", "Grandford
     Drove"), which is useless and often actively misleading as a terminus label --
     three different Ramsey routes all terminate at a stop called "Bus Station",
     meaning Huntingdon, St Ives and Peterborough respectively.
-
-    NaPTAN ATCO codes are locality-blocked (0500HRAMS... = Ramsey), so one
-    reverse-geocode per 9-char prefix names every stop in that locality. That
-    keeps the Nominatim call count to roughly the number of places a route passes
-    through, not the number of stops.
     """
-    # Order matters, in BOTH directions -- both mistakes were made and caught:
-    #  * `city` must not outrank `village`/`town` blindly, because UK Nominatim puts
-    #    the DISTRICT there: a rural stop between Ramsey and Warboys returns
-    #    city="Huntingdonshire". Hence ADMIN below rejects it, rather than reordering.
-    #  * but `suburb` must stay BELOW town/city, or a destination degrades to a
-    #    district of itself -- putting village/suburb first turned Peterborough's
-    #    Queensgate into "Millfield" and Huntingdon bus station into "Hartford".
-    # A bus destination wants the town, so: town, village, city (non-admin), then
-    # the sub-town fallbacks.
-    SETTLEMENT = ("town", "village", "city", "suburb", "hamlet")
-    WIDER = ("municipality", "county", "state_district")
-    ADMIN = re.compile(r"(shire|\bDistrict\b|\bBorough\b|\bCounty\b|\bCouncil\b)\s*$", re.I)
-    # A DISTRICT IN THE `city` SLOT, which ADMIN cannot see because its name carries no
-    # admin word. Measured in the Phase 1 trial (buses-data, 2026-11-28): the stop at
-    # Haverhill answers {suburb: "Haverhill", city: "West Suffolk"}, and Babraham's and
-    # Wendens Ambo's sheets printed "West Suffolk" as a destination. A compass-point
-    # district reads as a place to nobody, so it is no answer and the suburb -- here the
-    # town itself -- is used. "City of Nottingham" and "City of Westminster" are the
-    # unitary-authority spelling of a real place, so they lose the prefix rather than
-    # the answer.
-    DISTRICT_CITY = re.compile(r"^(North|South|East|West|Mid|Central|Greater)\s+\S", re.I)
-    CITY_OF = re.compile(r"^City of\s+", re.I)
     # A NaPTAN locality that is its parent's centre: "Leek Town Centre" (parent Leek),
     # "Sheffield Centre". The trial's sheets named those as destinations where every
     # hand-built map says "Leek" -- a bus goes TO Leek, and the stop it ends at is a
     # detail of Leek.
     CENTRE = re.compile(r"^(.*?\S)\s+(Town Centre|City Centre|Centre)$")
 
-    def __init__(self, naptan_db=None, delay=1.1):
+    # THE FALLBACK IS THE NEAREST ONS PLACE (buses-data plan T3a, 30 Nov 2026). It was a
+    # Nominatim reverse-geocode, and a build that asks Nominatim depends on it: in the
+    # Phase 1 trial it failed silently for the first place of three batches started at
+    # once and then refused outright with HTTP 629, and each failure printed an ATCO
+    # code where a place name belongs. The ONS Index of Place Names (Open Government
+    # Licence) is a file on disk with a point for every named locality (LOC) and
+    # built-up area (BUA) in Great Britain, so the fallback is now the nearest of those,
+    # confident within CONFIDENT_KM and printed with "<check>" beyond it. Parishes,
+    # wards and districts (PAR, WD, LAD...) are not settlements and are never read,
+    # which is the same guard ADMIN and DISTRICT_CITY kept against Nominatim's answers.
+    IPN_KINDS = ("LOC", "BUA")
+    CONFIDENT_KM = 2.0
+    _CELL = 0.1                                   # grid cell, degrees
+
+    def __init__(self, naptan_db=None, ipn_csv=None):
         self.cache = {}
-        self.delay = delay
-        self._last = 0.0
         self.naptan = {}
+        self.ipn_csv = ipn_csv
+        self._ipn = None                          # loaded on the first stop NaPTAN does not know
         if naptan_db and os.path.exists(naptan_db):
             con = sqlite3.connect(naptan_db)
             for atco, loc, par in con.execute(
@@ -248,31 +236,43 @@ class PlaceNamer:
         # the leaflets themselves use the unpointed British form.
         return re.sub(r"\bSt\.\s+", "St ", name).strip()
 
+    def _load_ipn(self):
+        grid = {}
+        if self.ipn_csv and os.path.exists(self.ipn_csv):
+            import csv
+            # cp1252, not UTF-8: the ONS file carries Welsh and Gaelic names in that
+            # encoding ("A' Chrìon Làraic"), and it decodes with no replacement character.
+            with open(self.ipn_csv, encoding="cp1252", newline="") as fh:
+                for r in csv.DictReader(fh):
+                    if r.get("descnm") not in self.IPN_KINDS:
+                        continue
+                    try:
+                        la, lo = float(r["lat"]), float(r["long"])
+                    except (KeyError, ValueError):
+                        continue
+                    cell = (math.floor(la / self._CELL), math.floor(lo / self._CELL))
+                    grid.setdefault(cell, []).append((la, lo, self.tidy(r["place23nm"])))
+        self._ipn = grid
+        n = sum(len(v) for v in grid.values())
+        print(f"  PlaceNamer: {n:,} ONS place points loaded for stops NaPTAN does not know"
+              if n else f"  PlaceNamer: NO ONS Index of Place Names at {self.ipn_csv!r} -- a stop "
+              f"NaPTAN does not know is labelled by its ATCO block, marked <check>")
+
     def _lookup(self, lat, lon):
-        gap = self.delay - (time.time() - self._last)
-        if gap > 0:
-            time.sleep(gap)
-        url = "https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
-            {"lat": lat, "lon": lon, "format": "json", "zoom": 14, "addressdetails": 1})
-        try:
-            r = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30))
-        except Exception:
+        """The nearest ONS locality or built-up area: (name, confident) or (None, False)."""
+        if self._ipn is None:
+            self._load_ipn()
+        c0, c1 = math.floor(lat / self._CELL), math.floor(lon / self._CELL)
+        best = None
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for la, lo, nm in self._ipn.get((c0 + i, c1 + j), ()):
+                    d = km_between(lat, lon, la, lo)
+                    if best is None or d < best[0] or (d == best[0] and nm < best[1]):
+                        best = (d, nm)
+        if best is None:
             return None, False
-        finally:
-            self._last = time.time()
-        addr = r.get("address", {})
-        for k in self.SETTLEMENT:
-            v = addr.get(k)
-            if v and k == "city":
-                v = self.CITY_OF.sub("", v)
-                if self.DISTRICT_CITY.match(v):
-                    continue
-            if v and not self.ADMIN.search(v):
-                return self.tidy(v), True
-        for k in self.WIDER:                       # too coarse to trust as a place
-            if addr.get(k):
-                return self.tidy(addr[k]), False
-        return None, False
+        return best[1], best[0] <= self.CONFIDENT_KM
 
     def name(self, stop_id, lat, lon):
         """-> (name, confident). name is never None; an unresolved stop keeps its
@@ -283,11 +283,12 @@ class PlaceNamer:
             if m and (parent == m.group(1) or m.group(2) != "Centre"):
                 return m.group(1), True       # "Leek Town Centre" is Leek
             return loc, True                  # NaPTAN is authoritative; no call needed
-        key = stop_id[:9]
-        if key not in self.cache:
-            self.cache[key] = self._lookup(lat, lon)
-        nm, ok = self.cache[key]
-        return (nm or key), ok
+        # Per stop, not per ATCO block as the Nominatim lookup was: that cache existed to
+        # keep the call count under the service's rate limit, and a file has none.
+        if stop_id not in self.cache:
+            self.cache[stop_id] = self._lookup(lat, lon)
+        nm, ok = self.cache[stop_id]
+        return (nm or stop_id[:9]), ok
 
     def label(self, stop_id, lat, lon, fallback=""):
         """A human-facing label; appends ' <check>' when the name isn't a
@@ -1376,6 +1377,10 @@ def overpass(query, dest):
     except overpass_fetch.OverpassUnreachable as exc:
         raise SystemExit(f"{exc}\n{dest} was NOT written: an unanswered question is not "
                          f"an empty answer. Re-run when Overpass is answering.")
+    except RuntimeError as exc:
+        # osm_local's refusals (LocalQueryUnsupported, LocalIndexError) and an offline
+        # build's refused request (OfflineRefused): each stops the build, never a fallback.
+        raise SystemExit(f"{type(exc).__name__}: {exc}\n{dest} was NOT written.")
     json.dump(d, open(dest, "w", encoding="utf-8"), ensure_ascii=False)
     return d
 
@@ -1450,11 +1455,32 @@ def main():
     ap.add_argument("--naptan", default=None,
                     help="NaPTAN stop register; defaults to "
                          "<buses-root>/_gtfs/naptan.sqlite. It is what makes place "
-                         "names authoritative rather than reverse-geocoded.")
+                         "names authoritative rather than guessed from coordinates.")
     ap.add_argument("--db", default=None,
                    help="this region's sqlite. NO DEFAULT - every region is treated the same (see _gtfs/regions.json); $GTFS_DB also works.")
+    ap.add_argument("--osm-db", default=None,
+                    help="a local OSM index (osm_index.py); every OpenStreetMap question is answered "
+                         "from it by osm_local.py instead of Overpass, in the same queries")
+    ap.add_argument("--offline", action="store_true",
+                    help="reach no host at all (buses-data plan T3a): needs --osm-db and the ONS "
+                         "index (--ipn), and any request that still tries the network fails the build")
+    ap.add_argument("--ipn", default=None,
+                    help="the ONS Index of Place Names CSV, which names a stop NaPTAN does not know; "
+                         "defaults to ipn.csv beside the NaPTAN register")
     a = ap.parse_args()
     a.buses_root = cli.resolve_buses(a.buses_root)
+    a.naptan = a.naptan or os.path.join(a.buses_root, "_gtfs", "naptan.sqlite")
+    a.ipn = a.ipn or os.path.join(os.path.dirname(a.naptan), "ipn.csv")
+    if a.offline:
+        for flag, path in (("--osm-db", a.osm_db), ("--naptan", a.naptan), ("--ipn", a.ipn)):
+            if not path or not os.path.isfile(path):
+                raise SystemExit(f"--offline: {flag} {path!r} is not a file, and an offline build "
+                                 f"has nowhere else to ask")
+        overpass_fetch.forbid_network()
+    if a.osm_db:
+        overpass_fetch.use_local(a.osm_db)
+        print(f"OpenStreetMap from the local index {a.osm_db} (data of "
+              f"{overpass_fetch.main_host_base()}){'; offline' if a.offline else ''}")
     # No default region: resolve --db / $GTFS_DB, or fail listing the built regions.
     a.db = gtfs_regions.resolve_db(a.db)
     try:
@@ -1464,7 +1490,7 @@ def main():
 
     town_dir = os.path.join(a.buses_root, "Areas", a.town)
     py = sys.executable
-    namer = PlaceNamer(a.naptan or os.path.join(a.buses_root, "_gtfs", "naptan.sqlite"))
+    namer = PlaceNamer(a.naptan, ipn_csv=a.ipn)
 
     # ---- scaffold: init + S1 + bootstrap draft + town_prefixes registration
     scaffold = [py, os.path.join(HERE, "scaffold_town.py"), a.town,
@@ -1475,6 +1501,10 @@ def main():
         scaffold += ["--centre", a.centre]
     if a.serve_km is not None:
         scaffold += ["--serve-km", str(a.serve_km)]
+    if a.osm_db:
+        scaffold += ["--osm-db", a.osm_db]
+    if a.offline:
+        scaffold += ["--offline"]
     out = run(scaffold)
     print(out)
     m = re.search(r"^S1 dir: (.+)$", out, re.M)
@@ -1578,8 +1608,19 @@ def main():
     # Overpass fails transiently under repeated use (it 429s/times out, then works
     # on the next attempt). Unattended, a single blip would otherwise strand a
     # half-built town, so retry with a backoff before giving up.
-    print("pulling road graph (Overpass)...")
-    for attempt in range(4):
+    if a.osm_db:
+        # The same question pull_roads.js would send, asked of the local index; the
+        # answer carries its query, and pull_roads.js refuses one for another box.
+        print("pulling road graph (local OSM index)...")
+        q = [ln for ln in node("pull_roads.js", "--print-query", cwd=s2).splitlines()
+             if ln.startswith("[out:json]")]
+        if len(q) != 1:
+            raise SystemExit("pull_roads.js --print-query printed no single query")
+        overpass(q[0], os.path.join(s2, "_roads_osm.json"))
+        node("pull_roads.js", "--from-json", "_roads_osm.json", cwd=s2)
+    else:
+        print("pulling road graph (Overpass)...")
+    for attempt in range(0 if a.osm_db else 4):
         if node("pull_roads.js", cwd=s2, check=(attempt == 3)) is not None and \
                 os.path.exists(os.path.join(s2, "roads_geo.json")):
             break
@@ -1621,8 +1662,10 @@ def main():
          "--outputs", "atco2ll.json,atco2name.json,osm.json,osm2.json,features_geo.json,"
                       "routes_full_atco.json,routes_intown_atco.json,routes_atco.json,"
                       "roads_geo.json,routes_paths.json,complexity.json,match_cfg.json",
-         "--note", f"Tier-2 auto-draft: GTFS-only chains/coords, live Overpass POIs/features/roads, "
-                   f"map-matched. Complexity: {band}."
+         "--note", f"Tier-2 auto-draft: GTFS-only chains/coords, "
+                   + (f"POIs/features/roads from the local OSM index (data of {overpass_fetch.main_host_base()}), "
+                      if a.osm_db else "live Overpass POIs/features/roads, ")
+                   + f"map-matched. Complexity: {band}."
                    + (" Remedies: " + "; ".join(curated) if curated else ""),
          cwd=town_dir)
 
@@ -1645,7 +1688,7 @@ def main():
 
     # ---- S3: routes.json -- the CURRENT-standard config, not a v1 one
     anchor_ll = ll[draft["anchor"]]
-    print("naming places (reverse-geocode, cached per ATCO locality)...")
+    print("naming places (NaPTAN localities; the nearest ONS place for a stop NaPTAN does not know)...")
     # S1's GTFS facts carry NO `key` field -- that is added later, by curation -- so
     # this genuinely is keyed on the route number, and a town with two same-numbered
     # routes would silently give one operator's days and headsigns to the other's
@@ -1792,7 +1835,7 @@ def main():
         print(f"    no time: {t}")
 
     node("stage.js", "commit", "S3", s3, "--outputs", "routes.json",
-         "--note", "Tier-2 auto-draft: internalRoads + reverse-geocoded place names + GTFS durations",
+         "--note", "Tier-2 auto-draft: internalRoads + NaPTAN/ONS place names + GTFS durations",
          cwd=town_dir)
 
     # ---- S4: generate, routed through build_s4.js (OA-431) -- a bare copy-and-run
@@ -1903,10 +1946,11 @@ Before this ships as a real leaflet:
    stop-order scrape -- it only ever draws what BODS itself thinks the route does; a
    route with no GTFS trips (pure DRT) is missing from the map entirely.
 3. **{"No stops are missing coordinates." if not missing_coords else f"{len(missing_coords)} stop(s) had no GTFS lat/lon and were dropped from the drawn chains -- check for a route that looks truncated."}**
-4. **Place names are REVERSE-GEOCODED, not authoritative.** GTFS has no locality
-   column and this region's operators publish street-level headsigns, so every
-   terminus/intermediate place name came from Nominatim (cached per ATCO locality).
-   Anything it could not resolve to a settlement is labelled `<check>`:
+4. **Place names come from NaPTAN, and are only as good as its localities.** GTFS has
+   no locality column and this region's operators publish street-level headsigns, so
+   every terminus/intermediate place name is the stop's NaPTAN LocalityName, or for a
+   stop NaPTAN does not know, the nearest ONS Index of Place Names locality.
+   Anything that could not be resolved to a confident settlement is labelled `<check>`:
 {nocheck}
    Search the config and both maps for `<check>` and replace by hand.
 5. **{"No linear feature (river/canal/railway/road) was found or drawn -- add one by hand once you've confirmed a candidate." if draft["features"][0].get("key") == "_none" else "Linear feature(s) were auto-picked by bootstrap_town.py (top OSM ranked candidates) and never confirmed -- check they're right and watch the river-blue palette clash."}**

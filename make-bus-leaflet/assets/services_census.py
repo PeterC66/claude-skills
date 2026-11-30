@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""services_census.py -- does a town's S1 record list every live route that calls at
+its centre? A check on the DATA, not the sheet.
+
+WHY. T4 (buses-data plan, 30 November 2026) judged 33 drafted pairs as A4 and four
+were false, and every one of the four was a sheet drawn correctly from the wrong list
+of services: Saffron Walden without the 301 and the 7, Darfield without the X19, its
+most frequent route, Sonning Common without the 25 to Reading, Wooler without the 464
+and the 267. All four passed every check, because every check reads the sheet, and a
+sheet can be checked only for what it draws. Wooler was judged usable by eye. What a
+sheet leaves out has to be MEASURED, against the feed, and this is that measurement.
+
+WHAT IT COUNTS. Every route (by short name, as S1 lists them) with a trip calling at
+a stop within `km` of the centre -- 1 km, the count's own `routes_1.0km` -- that is
+still LIVE: its last date in the feed is today or later. That is deliberately wider
+than S1's expiry rule. A route ending inside the rule's window at its operator's
+publication horizon (publication_horizon.py) is kept by S1 and counted here; one
+ending there OFF a horizon may be a withdrawal or may not, and the feed cannot always
+say which: Wooler's 464, 267 and 418 are Borders Buses' date-listed services, all
+ending 24 December 2026, while five more of its routes run to August 2027, so no
+share of its routes marks the date. S1 drops such a route, and the census refuses
+the build until a person writes it into `notOnLeaflet[]` or a newer feed settles it.
+A refused town is better than a sheet that leaves out its most frequent bus.
+
+WHAT REFUSES. A live census route that is not in S1's `services[]` is LOST, unless a
+PERSON has written it into `notOnLeaflet[]` (an entry whose `source` is not "gtfs").
+An automatic drop is not a decision -- the expiry rule's own entries are exactly what
+lost Wooler its routes -- so it is reported with the reason S1 gave and still refuses.
+
+WHAT IT DOES NOT SHARE WITH S1. S1 selects stops by bootstrap_town.py's circle and
+gtfs_query.py's town_stops table, and before T4's fix by ATCO prefix; the census
+walks the stops table itself, at its own radius, and groups trips by route itself.
+It reads publication_horizon.py only to EXPLAIN a lost route, never to decide one,
+so a fault in the horizon rule makes S1 drop a route and the census still sees it.
+
+Usage (run from anywhere; every path is an argument):
+  python services_census.py "<S1 run folder>" --db "<feed sqlite>"
+      [--centre LAT,LON] [--km 1.0] [--expiring-days 28] [--today YYYYMMDD] [--json OUT]
+
+`<S1 run folder>` is a town's `S1-services/<run>` folder holding verified-services.json.
+Without --centre the centre is read from that folder's routes.draft.json (`_near`), or
+from the "centre LAT, LON" line bootstrap-report.md prints. Exit 0 when nothing is
+lost, 1 when a route is, 2 when the census cannot be taken (no centre, no record, or
+no stop within reach -- an empty census is not a pass).
+"""
+import argparse
+import datetime
+import json
+import math
+import os
+import re
+import sqlite3
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import publication_horizon  # noqa: E402
+
+CENSUS_KM = 1.0
+
+
+def _km(la1, lo1, la2, lo2):
+    la1, lo1, la2, lo2 = map(math.radians, (la1, lo1, la2, lo2))
+    a = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(a))
+
+
+def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
+    """[{route, operators, validTo, nearestKm, nearestStop, live, why}] for every route
+    calling within `km` of `centre`, sorted by route. None when no stop is in reach."""
+    today = today or datetime.date.today().strftime("%Y%m%d")
+    window = (datetime.datetime.strptime(today, "%Y%m%d")
+              + datetime.timedelta(days=max(expiring_days, 0))).strftime("%Y%m%d")
+    near = {}
+    for sid, nm, la, lo in cur.execute(
+            "SELECT stop_id, stop_name, stop_lat, stop_lon FROM stops WHERE stop_lat<>'' AND stop_lon<>''"):
+        try:
+            d = _km(centre[0], centre[1], float(la), float(lo))
+        except (TypeError, ValueError):
+            continue
+        if d <= km:
+            near[sid] = (d, nm)
+    if not near:
+        return None
+    cur.execute("DROP TABLE IF EXISTS _census_stops")
+    cur.execute("CREATE TEMP TABLE _census_stops(stop_id TEXT PRIMARY KEY)")
+    cur.executemany("INSERT OR IGNORE INTO _census_stops VALUES (?)", [(s,) for s in near])
+    rows = cur.execute(
+        """SELECT DISTINCT r.route_short_name, a.agency_name, t.service_id, st.stop_id
+           FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
+           JOIN routes r ON r.route_id=t.route_id
+           LEFT JOIN agency a ON a.agency_id=r.agency_id
+           WHERE st.stop_id IN (SELECT stop_id FROM _census_stops)""").fetchall()
+    ends = {}
+
+    def end_of(svc):
+        if svc not in ends:
+            e = [x[0] for x in cur.execute("SELECT end_date FROM calendar WHERE service_id=?", (svc,))]
+            e += [x[0] for x in cur.execute(
+                "SELECT date FROM calendar_dates WHERE service_id=? AND exception_type='1'", (svc,))]
+            e = [str(x) for x in e if x]
+            ends[svc] = max(e) if e else None
+        return ends[svc]
+
+    by = {}
+    for route, op, svc, sid in rows:
+        r = by.setdefault(str(route), {"route": str(route), "operators": set(), "validTo": None,
+                                       "nearestKm": None, "nearestStop": None})
+        if op:
+            r["operators"].add(op)
+        e = end_of(svc)
+        if e and (r["validTo"] is None or e > r["validTo"]):
+            r["validTo"] = e
+        d, nm = near[sid]
+        if r["nearestKm"] is None or (d, sid) < (r["nearestKm"], r["nearestStop"][0]):
+            r["nearestKm"], r["nearestStop"] = d, (sid, nm)
+    horizons = publication_horizon.Horizons(cur)
+    out = []
+    for r in sorted(by.values(), key=lambda x: (len(x["route"]), x["route"])):
+        vt = r["validTo"]
+        ops = " / ".join(sorted(r["operators"]))
+        # LIVE MEANS IT RUNS TODAY OR LATER, and nothing else: whether a route ending
+        # inside the window is being withdrawn is exactly what the feed cannot always
+        # say (Wooler's), so the census does not guess, and the horizon only explains.
+        if not vt:
+            live, why = False, "no calendar date in the feed"
+        elif vt < today:
+            live, why = False, f"ran out on {vt}"
+        elif vt >= window:
+            live, why = True, f"runs to {vt}"
+        else:
+            h = horizons.at(ops, vt, today)
+            live = True
+            why = (horizons.describe(h, vt) if h
+                   else f"ends {vt}, inside {expiring_days} days and not at a date most of its "
+                        f"operator's routes end on, so the feed cannot say whether it is being "
+                        f"withdrawn; a person must, in notOnLeaflet[]")
+        out.append({"route": r["route"], "operators": ops, "validTo": vt,
+                    "nearestKm": round(r["nearestKm"], 3),
+                    "nearestStop": f"{r['nearestStop'][1]} ({r['nearestStop'][0]})",
+                    "live": live, "why": why})
+    return out
+
+
+def compare(census, record):
+    """Split the census against an S1 record: (listed, decided, lost)."""
+    services = {str(s.get("route")) for s in record.get("services", [])}
+    nol = {}
+    for e in record.get("notOnLeaflet", []) or []:
+        nol[str(e.get("route"))] = e
+    listed, decided, lost = [], [], []
+    for c in census:
+        if not c["live"]:
+            continue
+        if c["route"] in services:
+            listed.append(c)
+        elif c["route"] in nol and nol[c["route"]].get("source", "gtfs") != "gtfs":
+            decided.append({**c, "reason": nol[c["route"]].get("reason", "")})
+        else:
+            e = nol.get(c["route"])
+            lost.append({**c, "s1": (f"dropped by S1: {e.get('reason', '')}" if e
+                                     else "not in S1's record at all")})
+    return listed, decided, lost
+
+
+CENTRE_LINE = re.compile(r"centre\s+(-?\d+\.\d+),\s*(-?\d+\.\d+)")
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def centre_of(s1_dir):
+    """The centre an S1 run was drafted round: routes.draft.json's `_near`, else the
+    line bootstrap-report.md prints. None when neither says."""
+    p = os.path.join(s1_dir, "routes.draft.json")
+    if os.path.isfile(p):
+        near = json.loads(_read(p)).get("_near")
+        if near:
+            return float(near[0]), float(near[1])
+    p = os.path.join(s1_dir, "bootstrap-report.md")
+    if os.path.isfile(p):
+        m = CENTRE_LINE.search(_read(p))
+        if m:
+            return float(m.group(1)), float(m.group(2))
+    return None
+
+
+def run(db, s1_dir, centre=None, km=CENSUS_KM, expiring_days=28, today=None):
+    """The whole check: (exit code, report dict, lines to print)."""
+    rec_path = os.path.join(s1_dir, "verified-services.json")
+    if not os.path.isfile(rec_path):
+        return 2, None, [f"CANNOT TELL: no verified-services.json in {s1_dir}"]
+    centre = centre or centre_of(s1_dir)
+    if not centre:
+        return 2, None, [f"CANNOT TELL: no centre given and none recorded in {s1_dir}"]
+    record = json.loads(_read(rec_path))
+    con = sqlite3.connect(db)
+    try:
+        census = take(con.cursor(), centre, km, expiring_days, today)
+    finally:
+        con.close()
+    if census is None:
+        return 2, None, [f"CANNOT TELL: no stop in the feed within {km} km of {centre[0]},{centre[1]}"]
+    listed, decided, lost = compare(census, record)
+    gone = [c for c in census if not c["live"]]
+    lines = [f"services census: {len(census)} route(s) call within {km} km of "
+             f"{centre[0]:.5f},{centre[1]:.5f}; {len(listed)} live and listed, "
+             f"{len(decided)} left off by a person, {len(gone)} not live, {len(lost)} LOST"]
+    for c in lost:
+        lines.append(f"  LOST {c['route']} ({c['operators']}): calls at {c['nearestStop']}, "
+                     f"{c['nearestKm']:.2f} km from the centre; {c['why']}; {c['s1']}")
+    for c in gone:
+        lines.append(f"  not live {c['route']}: {c['why']}")
+    report = {"centre": list(centre), "km": km, "today": today, "census": census,
+              "lost": [c["route"] for c in lost], "decided": [c["route"] for c in decided]}
+    return (1 if lost else 0), report, lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("s1_dir", help="a town's S1-services/<run> folder")
+    ap.add_argument("--db", required=True, help="the BODS feed sqlite the town was built from")
+    ap.add_argument("--centre", help="LAT,LON; default: the one the S1 run records")
+    ap.add_argument("--km", type=float, default=CENSUS_KM)
+    ap.add_argument("--expiring-days", type=int, default=28)
+    ap.add_argument("--today", help="YYYYMMDD; default today. Set it to re-take a past build's census.")
+    ap.add_argument("--json", help="write the census here")
+    a = ap.parse_args()
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    centre = tuple(float(x) for x in a.centre.split(",")) if a.centre else None
+    if not os.path.isfile(a.db):
+        print(f"--db {a.db!r} is not a file", file=sys.stderr)
+        return 2
+    code, report, lines = run(a.db, a.s1_dir, centre, a.km, a.expiring_days, a.today)
+    for ln in lines:
+        print(ln, file=(sys.stderr if code == 2 else sys.stdout))
+    if report and a.json:
+        with open(a.json, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, indent=2, ensure_ascii=False)
+    print({0: "PASS", 1: "REFUSED (services census)", 2: "CANNOT TELL"}[code])
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

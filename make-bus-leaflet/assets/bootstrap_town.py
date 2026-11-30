@@ -25,13 +25,14 @@ Usage:
 Region-agnostic: --db / $CAMBS_GTFS_DB selects the dataset; --region only tunes
 the geocode string + report. Any town whose stops are in the dataset works.
 """
-import sqlite3, sys, json, argparse, os, re, urllib.request, urllib.parse, math, time
+import sqlite3, sys, json, argparse, os, re, urllib.request, urllib.parse, math, time, datetime
 
 HERE=os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gtfs_query  # reuse the BODS facts query
 import gtfs_regions
 import overpass_fetch
+import publication_horizon
 
 TOL_BRIGHT=["#4477AA","#EE6677","#228833","#CCBB44","#66CCEE","#AA3377","#EE7733","#BBBBBB"]
 LIGHT={"#CCBB44","#66CCEE","#BBBBBB","#EE7733"}   # need dark badge text
@@ -221,7 +222,7 @@ def stand_groups(stops, link_km=STAND_KM):
             out.append([s[0] for s in grp])
     return out
 
-def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None, serve_km=None):
+def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None, serve_km=None, today=None):
     """A5 -- the services a draft should never have carried, all read off GTFS.
 
     Returns (kept, [(route, why), ...]); draft_town.py writes both into the S1
@@ -245,9 +246,11 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None,
        towns drafted that day, every route anybody kept had 252 days left and the
        only two dropped had -9. There is no case anywhere near the line.
 
-    2. NO STOP INSIDE THE TOWN RADIUS. gtfs_query selects on the ATCO prefix, which
-       is a NaPTAN administrative block and not a circle -- so a route can qualify
-       on a stop the town's own radius excludes. The place drafter's 18A is the
+    2. NO STOP INSIDE THE TOWN RADIUS. gtfs_query selected on the ATCO prefix until
+       T4 (buses-data plan, 30 Nov 2026), which is a NaPTAN administrative block and
+       not a circle -- so a route could qualify on a stop the town's own radius
+       excludes. main() now selects on the circle itself, so this rule drops nothing
+       there and stays as the guard for any caller that still passes prefixes. The place drafter's 18A is the
        measured case (nearest stop 12.9 km from the place, drafted onto two St
        Neots places); the town half of it is this guard, and on a town whose
        prefix block sits inside its radius it is expected to drop nothing at all.
@@ -270,24 +273,37 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None,
        no centre (no caller does this) the rule is off; --serve-km at or past
        --radius-km turns it off too.
     """
-    today=time.strftime("%Y%m%d")
+    today=today or time.strftime("%Y%m%d")
     horizon=(None if expiring_days<0
-             else time.strftime("%Y%m%d", time.localtime(time.time()+expiring_days*86400)))
+             else (datetime.datetime.strptime(today,"%Y%m%d")
+                   +datetime.timedelta(days=expiring_days)).strftime("%Y%m%d"))
     in_radius={s[0] for s in stops}
     reach=(radius_km*0.75 if serve_km is None else serve_km)
     dist={}
     if centre is not None:
         dist={s[0]:_km(centre[0],centre[1],s[2],s[3]) for s in stops}
     name={s[0]:s[1] for s in stops}
+    published=publication_horizon.Horizons(cur)
     kept,dropped=[],[]
     for s in services:
         vt=s.get("validTo")
         if horizon and vt and str(vt)<horizon:
-            when="ran out on" if str(vt)<today else "runs out on"
-            dropped.append((s["route"],
-                f"its registration {when} {vt} -- inside the {expiring_days}-day horizon "
-                f"from today ({today}). Use --expiring-days -1 to draft it anyway."))
-            continue
+            # 1a. ...UNLESS THE DATE IS THE OPERATOR'S, NOT THE ROUTE'S. An operator that
+            # publishes its network to a date ends every route on it; T4 (buses-data,
+            # 30 Nov 2026) lost Sonning Common's 25 and Wooler's 464 and 267 that way,
+            # and all of Castleside. See publication_horizon.py for the rule and the
+            # measurement it was read off.
+            h=published.at(s.get("operator"), vt, today)
+            if h:
+                print(f"  KEPT {s['route']}: its registration ends {vt}, but "
+                      f"{published.describe(h, vt)}")
+            else:
+                when="ran out on" if str(vt)<today else "runs out on"
+                dropped.append((s["route"],
+                    f"its registration {when} {vt} -- inside the {expiring_days}-day horizon "
+                    f"from today ({today}), and not at a date most of its operator's routes end "
+                    f"on. Use --expiring-days -1 to draft it anyway."))
+                continue
         rids=[x[0] for x in cur.execute(
             "SELECT route_id FROM routes WHERE route_short_name=?",(s["route"],)).fetchall()]
         if rids:
@@ -528,7 +544,17 @@ def main():
     if not stops: raise SystemExit(f"No GTFS stops within {a.radius_km} km of {geo['lat']},{geo['lon']} -- widen --radius-km or check --db region.")
     prefixes,prefix_counts=dominant_prefixes(stops)
     anchor=pick_anchor(cur,stops,(geo["lat"],geo["lon"]),a.radius_km)
-    facts=gtfs_query.query(a.db, prefixes=prefixes, town=a.town)
+    # SERVICES FROM EVERY STOP WITHIN REACH, not from the dominant ATCO blocks. The
+    # blocks are an authority's filing system: Saffron Walden's 51 stops within 1 km
+    # carry 29 nine-character prefixes, and with services read off the one block
+    # that cleared 12% it lost the 301, the 7 and seven more; Darfield lost the X19,
+    # its most frequent route, and five more T4 places a route calling 20 to 190 m
+    # from the centre (buses-data plan, T4, 30 Nov 2026). The prefixes are still
+    # derived and carried, for road labels and derive_intown.js, but they no longer
+    # decide which routes are this town's: the circle does, and drop_undrawable's
+    # rim rule then asks each route to call within three quarters of it.
+    near=(geo["lat"],geo["lon"],a.radius_km)
+    facts=gtfs_query.query(a.db, near=near, town=a.town)
     services,dropped=drop_undrawable(cur, facts["services"], stops, a.expiring_days, a.radius_km,
                                      centre=(geo["lat"],geo["lon"]), serve_km=a.serve_km)
     for route,why in dropped:
@@ -579,6 +605,10 @@ def main():
       # -- Yatton's X1 and X1a, printed "Yatton - <dest>" (buses-data Phase 1 trial,
       # 2026-11-28). Underscored: scaffolding, not a key of the shipped config.
       "_atcoPrefixes":prefixes,
+      # The circle the services were read from, [lat, lon, km]: scaffold_town.py's S1
+      # pull and draft_town.py's chains read the SAME stops, so a route drafted here
+      # is never one S1 did not record or S2 did not chain (T4, 30 Nov 2026).
+      "_near":list(near),
       "titleColor":palette.get(order[0],"#4477AA") if order else "#4477AA",
       # A15: the estate's own answer, not the drafter's first guess. Measured across
       # the ten shipped configs on 2026-09-22: four towns carry comp 0.3 with core

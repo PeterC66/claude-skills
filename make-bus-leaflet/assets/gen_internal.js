@@ -976,7 +976,7 @@ function poiSite(p){
 }
 const poiBox=new Map();                         // poi key -> its reserved icon box (design.reserveIcons)
 const poiNudge=new Map();                       // poi key -> [dx,dy] from spreadIcons
-const OPTIN_OFF=new Set(), BADGE_MARKS=[], STRANDED=[], EXIT_CAPS=[];      // OA-522: opt-in symbols left off; every badge noteBadge() drew
+const OPTIN_OFF=new Set(), BADGE_MARKS=[], STRANDED=[];      // OA-522: opt-in symbols left off; every badge noteBadge() drew
 /* WHY poiSite() REFUSED A POI, recorded above rather than re-derived (OA-250
  * item 2): a second function asking the same three questions would be free to
  * drift from them, which is why poiSite exists at all. Written on every call and
@@ -1042,9 +1042,11 @@ function reserveIcon(s){
 // OA-522: an opt-in symbol gives way, placed LAST and clear of route ink, badges and all reserved (poi_select.js).
 const optInFree=(x,y)=>{ const b=[x-POI_HALF, y-POI_HALF, x+POI_HALF, y+POI_HALF]; return inFrame([x,y]) && !inCore([x,y]) && !overlapsRound(b) && !BADGE_MARKS.some(m=>hit(b,[m.x-m.w, m.y-m.h, m.x+m.w, m.y+m.h])); };
 const optInInkFree=(()=>{ let INK=null; return (x,y)=>{ if(!INK){ const pal=new Set(Object.values(C||{}).map(v=>String(v).toLowerCase())); INK=new Labeller({ page:[W,H] }).stampSvg(s, st=>pal.has(st)).ink; } return optInFree(x,y) && !INK.any([x-POI_HALF+0.3, y-POI_HALF+0.3, x+POI_HALF-0.3, y+POI_HALF-0.3]); }; })();   // route ink read once, shared by both looks
-/* design.landmarkRule: an exit caption is queued mustPlace and solved after the symbols, so it would print over one
- * (Huntingdon's "to Chatteris", St Neots' "to Biggleswade", T5). Under the rule the symbol gives way: none within a caption's reach of its row. */
-const lmFree=(x,y)=>optInInkFree(x,y) && !EXIT_CAPS.some(t=>{ const w=t.text.length*t.size*0.52+POI_HALF+1; return Math.abs(x-t.at[0])<w && Math.abs(y-t.at[1])<t.size+POI_HALF+3; });
+/* design.landmarkRule: a mustPlace label (an exit or gap caption, an on-sheet end's name) is solved after the symbols and may print over one
+ * (Huntingdon's "to Chatteris", Yeadon's "Guiseley", T5). Under the rule the symbol gives way: none within such a label's reach of its anchor. */
+const lmFree=(x,y)=>optInInkFree(x,y) && !(LAB?LAB.items:[]).some(t=>{ if(!t.mustPlace || !t.at) return false;
+  const o=t.own||[t.at[0],t.at[1],t.at[0],t.at[1]], w=t.text.length*t.size*0.52+POI_HALF+1, h=t.size+POI_HALF+3;   // beside the badge stack it names
+  return x>o[0]-w && x<o[2]+w && y>o[1]-h && y<o[3]+h; });
 function placeOptIns(){
   const mine=pois.map(p=>({p,t:poiSite(p)})).filter(e=>e.t && GIVES_WAY(e.p,e.t.o)); if(!mine.length) return;
   const off=placeOptInSymbols(mine, { free:LMR?lmFree:optInInkFree, admit:lmAdmit, ...(LMR?{reach:LM_REACH}:{}), place:(e,at)=>{ optInNudge(poiNudge,e,at); reserveIcon(poiSite(e.p)); if(LMB) LMB.take(e.p, ...XY(e.p.ll)); } });
@@ -2591,7 +2593,6 @@ if(IR && TRIM){
     // "to St Ives" and "to Huntingdon" both came inside and printed over the
     // ribbon (3 -> 5 defects); left alone, one of them keeps a clean spot (3 -> 4)
     // and neither is dropped, because both are mustPlace.
-    EXIT_CAPS.push(...pendingTermini);                  // design.landmarkRule keeps symbols clear of them (lmFree)
     if(LAB) for(const t of pendingTermini)
       LAB.add(Object.assign({own:[bxMin-3.6,byMin-3.6,bxMax+3.6,byMax+3.6], ownMarks:clusterMarks}, t));
   }

@@ -108,17 +108,19 @@ const WINDOW_COMPLETENESS_FLOOR = 0.5;
  * state. Returns the coverage counts the summary block reports, and
  * `anyDirGappy`, the count before the floor.
  */
-function checkDrawnWindow({ displayed, intownCfg, CIRCULAR, intownByNorm, fullEntry, fullDirections, names, add }) {
+function checkDrawnWindow({ displayed, intownCfg, CIRCULAR, intownByNorm, fullEntry, fullDirections, names, add, isCore: frameCore = null }) {
   const checked = [], unavailable = [], skipped = [];
   let anyDirGappy = 0;
   const corePrefix = intownCfg.prefix || null;
   const extraCore = new Set(intownCfg.extraCore || []);
-  const isCore = a => (corePrefix && a.startsWith(corePrefix)) || extraCore.has(a);
+  // A drafted town hands in its frame's rule (verify_report.js FRAME): there an
+  // in-town call is one within the frame's radius, not one in the ATCO block.
+  const isCore = frameCore || (a => (corePrefix && a.startsWith(corePrefix)) || extraCore.has(a));
   for (const r of displayed) {
     /* A PLACE declares no in-town prefix, so "in-town call" has no meaning there
      * and this check is unavailable by construction — exactly as S-5 is, and
      * counted rather than passed over in silence for the same reason. */
-    if (!corePrefix) { skipped.push({ route: r, reason: 'no-intown-prefix' }); continue; }
+    if (!corePrefix && !frameCore) { skipped.push({ route: r, reason: 'no-intown-prefix' }); continue; }
     if (CIRCULAR.has(r)) { skipped.push({ route: r, reason: 'circular' }); continue; }
     const seq = intownByNorm(r);
     const fe = fullEntry(r);

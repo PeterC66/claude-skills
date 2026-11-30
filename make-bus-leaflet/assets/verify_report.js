@@ -69,9 +69,11 @@ function readJSON(f, optional) {
 }
 
 // ---------- load ----------
+// --sanity-only: the structural checks alone, on an unattended draft (buses-data plan T6) - no red team, no refusal, sanity.json; draft_town.py runs it on every build.
+const SANITY = process.argv.includes('--sanity-only') || process.env.VERIFY_SANITY_ONLY === '1';
 function readRedteam() {                    // unescape HTML entities the agent may emit (P&amp;R, Mon &amp; Fri)
   const fp = P('redteam.json');
-  if (!fs.existsSync(fp)) return null;
+  if (SANITY || !fs.existsSync(fp)) return null;
   const raw = fs.readFileSync(fp, 'utf8')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   return JSON.parse(raw);
@@ -83,7 +85,7 @@ const redteam   = readRedteam();
  * the one fact about the red team that several checks want. The reasoning about
  * what borrowing does and does not preserve stays with the downgrade loop. */
 const BORROWED = (redteam && redteam._borrowedFrom) || null;
-const verified  = readJSON('verified-services.json');
+const verified  = SANITY && process.env.VERIFY_SERVICES ? JSON.parse(fs.readFileSync(process.env.VERIFY_SERVICES, 'utf8')) : readJSON('verified-services.json');
 const routes    = readJSON('routes.json');
 
 /*
@@ -111,7 +113,7 @@ let UNCURATED = null;                       // reasons array when the S1 is a dr
   const buildDir = path.resolve(DIR, '..', '..');
   const draft = path.join(buildDir, 'DRAFT-REVIEW.md');
   if (fs.existsSync(draft)) reasons.push(draft + ' is present and unactioned');
-  if (reasons.length && process.env.VERIFY_ALLOW_UNCURATED !== '1') {
+  if (reasons.length && process.env.VERIFY_ALLOW_UNCURATED !== '1' && !SANITY) {
     console.error('-'.repeat(64));
     console.error('verify_report.js: REFUSING TO RUN - this town has an uncurated S1.');
     console.error('-'.repeat(64));
@@ -1578,6 +1580,7 @@ const out = {
   // whose terminus checks were all downgraded because they could not run, and a
   // true in a JSON file outlives the console banner that qualified it.
   uncuratedS1: UNCURATED || null,
+  sanityOnly: SANITY,
   summary: {
     checks: findings.length,
     hard: hard().length,
@@ -1646,7 +1649,7 @@ const out = {
   },
   findings,
 };
-fs.writeFileSync(P('verification.json'), JSON.stringify(out, null, 2) + '\n');
+fs.writeFileSync(P(SANITY ? 'sanity.json' : 'verification.json'), JSON.stringify(out, null, 2) + '\n');
 
 // console summary
 const bar = '─'.repeat(64);
@@ -1662,7 +1665,9 @@ for (const sev of ['hard', 'soft']) {
   for (const f of fs2) console.log(`  [${f.id}] ${f.category}${f.route ? ' ' + f.route : ''}: ${f.message}`);
 }
 console.log('\n' + bar);
-if (UNCURATED) {
+if (SANITY) {
+  console.log(`SANITY ONLY: ${hard().length ? 'HARD ✗' : 'no hard finding'}  (${out.summary.hard} hard, ${out.summary.soft} soft)  → sanity.json - structural checks only, never a verification`);
+} else if (UNCURATED) {
   console.log(`RESULT: NOT VERIFIED — uncurated S1  (${out.summary.hard} hard, ${out.summary.soft} soft)  → verification.json`);
   console.log('        The terminus checks could not run, so this is a PARTIAL result and');
   console.log('        NOT a pass. Do the S1 pass and re-run without VERIFY_ALLOW_UNCURATED.');
@@ -1703,7 +1708,7 @@ console.log(bar);
 
 // 3 = could not verify (uncurated S1), the same code the refusal above uses;
 // 1 = verified and BLOCKED; 0 = verified and clean.
-process.exit(UNCURATED ? 3 : (out.summary.pass ? 0 : 1));
+process.exit(SANITY ? (hard().length ? 1 : 0) : UNCURATED ? 3 : (out.summary.pass ? 0 : 1));
 }
 
 if (require.main === module) main();

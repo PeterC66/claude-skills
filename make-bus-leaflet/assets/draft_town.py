@@ -87,6 +87,38 @@ def node_rc(*args, cwd=None):
     return p.returncode
 
 
+def t6_checks(s4, s1, naptan):
+    """The checks for the faults a person found only by eye (buses-data plan T6), run on
+    the S4 build before it is committed. Writes silent-faults.json and sanity.json into
+    S4 and returns (refused, lines): refused when a silent-fault check FAILS or is BLIND,
+    because a check that could not look has not passed (references/conventions.md).
+
+    verify_report.js --sanity-only, S6's structural checks without a red team, runs on
+    every build and is RECORDED, not obeyed: on the trial's 22 sheets of 30 November its
+    drawn-stop count read routes_intown_atco.json as the drawn window, which on a drafted
+    town is the anchor's whole ATCO block, and blocked Chudleigh Knighton, a sheet judged
+    usable. It can refuse once that count reads the frame; until then a person reads it."""
+    exe = shutil.which("node") or "node"
+    sf_args = [exe, os.path.join(HERE, "silent_faults.js"), s4, "--out", os.path.join(s4, "silent-faults.json")]
+    if naptan and os.path.exists(naptan):
+        sf_args += ["--naptan", naptan]
+    sf = subprocess.run(sf_args, capture_output=True, text=True, encoding="utf-8")
+    env = dict(os.environ, VERIFY_DIR=s4, VERIFY_SERVICES=os.path.join(s1, "verified-services.json"))
+    if naptan and os.path.exists(naptan):
+        env["VERIFY_NAPTAN"] = naptan
+    sv = subprocess.run([exe, os.path.join(HERE, "verify_report.js"), "--sanity-only"], cwd=s4, env=env,
+                        capture_output=True, text=True, encoding="utf-8")
+    if sf.returncode not in (0, 1, 2):
+        raise SystemExit(f"silent_faults.js crashed ({sf.returncode}):\n{sf.stderr}")
+    lines = [l for l in sf.stdout.splitlines() if l.strip()]
+    sanity = next((l for l in sv.stdout.splitlines() if l.startswith("SANITY ONLY")), None)
+    lines.append(sanity or f"verify_report.js --sanity-only did not finish ({sv.returncode}): "
+                 + (sv.stderr.strip().splitlines() or ["no output"])[-1])
+    for l in lines:
+        print("  T6: " + l)
+    return sf.returncode != 0, lines
+
+
 FEATURE_LABEL_REFUSAL = re.compile(
     r'^\[internal\] feature: label "(.+)" is set to labelPos:"auto", but no spot')
 
@@ -2007,18 +2039,35 @@ def main():
             weak_families = weak_family_rows(json.load(open(cr_path, encoding="utf-8")))
         except Exception:
             pass
-    outputs = "internal.svg,external.svg,build-warnings.txt" + (",corridors_report.json" if os.path.exists(cr_path) else "")
+    # ---- T6: the silent-fault checks, before the build is committed (t6_checks says
+    #      which refuse and which are only recorded)
+    t6_refused, t6_lines = t6_checks(s4, s1, a.naptan)
+    outputs = ",".join(["internal.svg", "external.svg", "build-warnings.txt"]
+                       + [f for f in ("silent-faults.json", "sanity.json", "corridors_report.json")
+                          if os.path.exists(os.path.join(s4, f))])
     node("stage.js", "commit", "S4", s4, "--outputs", outputs,
          "--based-on", f"S2={os.path.basename(s2)};S3={os.path.basename(s3)}",
-         "--note", "Tier-2 auto-draft build", cwd=town_dir)
+         "--note", "Tier-2 auto-draft build" + ("; REFUSED by the T6 silent-fault checks" if t6_refused else ""),
+         cwd=town_dir)
 
-    # ---- S5: render
+    # ---- S5: render. A refused build is still rendered and committed, so a person
+    #      judging the sample can see what was refused and whether the refusal was
+    #      right; only _latest/, the copy that is read as the town's sheets, is left.
     s5 = node("stage.js", "new", "S5", cwd=town_dir)
     node("stage.js", "pull", "S4", s5, cwd=town_dir)
     node("render.js", os.path.join(s5, "internal.svg"), os.path.join(s5, "internal.jpg"))
     node("render.js", os.path.join(s5, "external.svg"), os.path.join(s5, "external.jpg"))
     node("stage.js", "commit", "S5", s5, "--outputs", "internal.jpg,external.jpg", cwd=town_dir)
-    node("refresh_latest.js", town_dir)
+    if not t6_refused:
+        node("refresh_latest.js", town_dir)
+    t6_block = "\n".join(f"    {l}" for l in t6_lines)
+    if t6_refused:
+        t6_head = (f"\n> **REFUSED by the T6 silent-fault checks.** This build drew something a person found\n"
+                   f"> false or missing on the trial's sheets. Its sheets are in `{os.path.relpath(s5, town_dir)}\\`,\n"
+                   f"> not `_latest\\`, and `silent-faults.json` in the S4 run says what failed:\n>\n"
+                   + "\n".join(f"> - {l}" for l in t6_lines if not l.startswith("pass ")) + "\n")
+    else:
+        t6_head = ""
 
     nocheck = "\n".join(f"   - {u}" for u in unnamed) or "   - (none -- every place name resolved confidently)"
     # A12: the proposals that were TURNED DOWN are the half a reviewer cannot
@@ -2056,7 +2105,7 @@ def main():
 
 Built unattended by `draft_town.py` (process-efficiency-plan item 8, {date.today().isoformat()}).
 Complexity: **{band}**{(" (" + "; ".join(curated) + ")") if curated else ""}. Images are in `_latest\\`.
-{amber_block}
+{t6_head}{amber_block}
 Before this ships as a real leaflet:
 
 1. **Services (S1) were never cross-checked.** `verified-services.json` is straight
@@ -2136,6 +2185,12 @@ Before this ships as a real leaflet:
     more than {SAME_DEST_DEG} degrees apart was left as two boxes, since one place lies
     one way; check that each of these really is the same place:
 {apart_block}
+18. **The T6 checks ran on this build** (buses-data plan, test T6). `silent_faults.js` checks
+    the faults the trial found only by eye -- a "to X" on the wrong arm, a panel route with
+    no spoke, a spoke under a panel, a badge in no panel, the anchor off the frame, an empty
+    external sheet -- and a FAIL or BLIND refuses the build. S6's structural checks
+    (`verify_report.js --sanity-only`) are recorded here and do not refuse yet:
+{t6_block}
 
 Recommended next step: work through `references/s1-services.md` for a real S1 pass
 (replacing the auto-drafted `verified-services.json`), then re-run S2 onward normally.
@@ -2147,6 +2202,10 @@ Recommended next step: work through `references/s1-services.md` for a real S1 pa
         print(f"  {len(unnamed)} place name(s) flagged <check>")
     if through:
         print(f"  {len(through)} through-route note(s) -- see DRAFT-REVIEW item 15")
+    if t6_refused:
+        # Exit 1, as a build the S4 gate refuses does: the thing checked failed.
+        print(f"REFUSED (T6 silent faults) -- see {review}; the sheets are in {s5}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -65,6 +65,9 @@ const PAIRS = [
     'fixed by titleFit: "…Newcastle upon Tyne" run off the page'],
   ['index-duplicate', '_phase1s3/Areas/Market Harborough/S4-generate/@latest', '_phase1s3fix/Areas/Market Harborough/S4-generate/@latest',
     'fixed in the index: items 3 and 4 both "Market Harborough Leisure Cen…"'],
+  // The fourth sample's round (30 November 2026), its builds in `_phase1s4/`.
+  ['text-clipped', '_phase1s4/Areas/Tarleton and Hesketh Bank/S4-generate/@latest', '_phase1s4/Areas/Edwinstowe/S4-generate/@latest',
+    'CONTROL, the generator does not fit a title yet: "Buses within…" under the Services heading, "…to nearby places" off the external sheet'],
 ];
 // A FALSE refusal fixed is proved the other way round: the check must now PASS a sheet
 // it used to fail, and a person read that sheet as right.

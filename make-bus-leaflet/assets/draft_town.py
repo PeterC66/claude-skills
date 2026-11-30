@@ -2118,6 +2118,18 @@ def main():
         e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None)
     pin_north(draft)
     frame_the_town(draft)
+    # NOT SHOWN, DECLARED. A panel route with no stop in town has nothing to draw, and
+    # the panel already prints "not shown on this map" on its row; verify_report.js
+    # wants that written down as routes.json notShown[] (OA-049: someone has to write
+    # the route down), and on an unattended draft the drafter is the someone. Read from
+    # the same file S6's drawn-stop count reads, so the two cannot disagree; S-1b still
+    # HARDs the declaration if the sheet draws the route after all. Crays Hill's 94 and
+    # B5 were refused without it (buses-data plan, fourth sample, 30 Nov 2026).
+    intown_now = json.load(open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8"))
+    not_shown = [r for r in (draft.get("panelOrder") or draft.get("routeOrder") or routes)
+                 if r in intown_now and not intown_now[r]]
+    if not_shown:
+        draft["notShown"] = not_shown
     draft["validFrom"] = date.today().strftime("%B %Y")
     draft["version"] = "1.0"
     # The sheets say what they are. Without this both footers credit a bustimes.org

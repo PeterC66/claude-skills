@@ -497,6 +497,20 @@ class PickAnchorStandGroups(unittest.TestCase):
     def test_the_link_is_150_metres(self):
         self.assertEqual(bt.STAND_KM, 0.15)
 
+    # Durham bus station: every stand named for its own letter (NaPTAN, 30 Nov 2026).
+    DURHAM = [("13005528A", "Bus Station Stand A", 54.777395, -1.582254),
+              ("13005528B", "Bus Station Stand B", 54.777359, -1.582146),
+              ("13005528L", "Bus Station Stand L", 54.77716, -1.581697),
+              ("13005528Z", "Bus Station Setdown Stand Z", 54.777455, -1.58283)]
+
+    def test_stands_named_for_their_letters_are_one_bus_station(self):
+        groups = bt.stand_groups(self.DURHAM)
+        self.assertEqual(sorted(sorted(g) for g in groups), [sorted(s[0] for s in self.DURHAM)])
+
+    def test_a_road_named_stand_is_not_a_stand_code(self):
+        groups = bt.stand_groups([("A", "Stand Road", 54.0, -1.0), ("B", "Stand Road B", 54.0001, -1.0)])
+        self.assertEqual(sorted(groups), [["A"], ["B"]])
+
 
 class RouteFarStop(unittest.TestCase):
     """The draft external spoke: the far end of a route that actually calls here."""

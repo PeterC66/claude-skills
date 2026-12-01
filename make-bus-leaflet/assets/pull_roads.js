@@ -189,6 +189,15 @@ function writeRoads(j) {
     named.size + ' named roads; bbox ' + bbox.map(x => x.toFixed(4)).join(','));
 }
 
+// A roads answer too big to read is REFUSED, not crashed on. V8 cannot hold a string
+// past about 512 MB, and Thetford's 721 MB answer (buses-data plan, the fourth sample,
+// 30 November 2026) ended a 614 s build in ERR_STRING_TOO_LONG. Exit 3 names it.
+const MAX_ROADS_BYTES = +process.env.PULL_ROADS_MAX_BYTES || 400e6;   // the env is for the test only
+if (FROM_JSON && fs.existsSync(FROM_JSON) && fs.statSync(FROM_JSON).size > MAX_ROADS_BYTES) {
+  console.error('pull_roads --from-json: REFUSED — ' + FROM_JSON + ' is ' + Math.round(fs.statSync(FROM_JSON).size / 1e6) +
+    ' MB, more than the ' + MAX_ROADS_BYTES / 1e6 + ' MB a build can read. The road box is too big for this frame: ' + q);
+  process.exit(3);
+}
 if (FROM_JSON) {
   const j = JSON.parse(fs.readFileSync(FROM_JSON, 'utf8'));
   if (j.query !== q) {

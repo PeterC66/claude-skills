@@ -839,6 +839,25 @@ class TheEndIsNamedByItsTopParent(unittest.TestCase):
         self.assertEqual(ends, {"start": "Bristol", "end": "Bath"})
 
 
+class ARoadBoxTooBigIsRefused(unittest.TestCase):
+    """roads_box_km2 reads pull_roads.js's query box; Thetford's (the fourth sample)
+    was 175 km square and is over MAX_ROADS_BOX_KM2, Billingborough's 1,772 km2 under."""
+
+    def q(self, s, w, n, e):
+        return f'[out:json][timeout:90];way["highway"~"^(primary)$"]({s},{w},{n},{e});out geom;'
+
+    def test_thetfords_box_is_over_the_line_and_billingboroughs_under(self):
+        thetford, wide = dt.roads_box_km2(self.q(51.05617, -1.25159, 52.63063, 1.30516))
+        self.assertGreater(thetford, dt.MAX_ROADS_BOX_KM2)
+        self.assertEqual(wide, "175 x 176 km")
+        billingborough, _ = dt.roads_box_km2(self.q(52.6, -0.6, 53.0335, -0.0587))
+        self.assertLess(billingborough, dt.MAX_ROADS_BOX_KM2)
+
+    def test_a_query_with_no_box_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            dt.roads_box_km2("[out:json];way;out geom;")
+
+
 class TheClimbStopsAtATown(unittest.TestCase):
     """The two limits the re-run of the thirty found (30 Nov 2026): the climb stops at
     the first ONS built-up area (Shiphay -> Torquay, not on to the borough of Torbay),

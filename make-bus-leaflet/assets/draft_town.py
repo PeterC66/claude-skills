@@ -45,13 +45,21 @@ Where it still differs from a human-run S1/S2, and why:
   - Complexity gate: AMBER also stops here (not just RED) -- item 8 is
     explicitly scoped to GREEN-band towns; a town needing the remedy ladder
     is real per-town judgement, out of scope for an unattended draft.
+  - THE CENTRE (--ons, buses-data plan stage B, 1 Dec 2026): given the place's
+    ONS built-up-area centroid instead of a chosen --centre, the draft checks it
+    against the town's name in NaPTAN first (centre_check.py) and draws round what
+    that gives -- the point kept, moved to the name's own locality, or moved to
+    where a large town's buses meet -- or REFUSES, exit 1 with nothing written,
+    when the name points to a place in another district or more than 5 km away.
+    --centre is a person's choice and is never checked.
 
 Usage:
-  python draft_town.py "<Town>" [--region Cambridgeshire] [--centre lat,lon]
-      [--radius-km 1.6] [--buses-root "C:\\Buses\\buses-data"] [--db PATH]
-      [--max-edge-km 2.5]
+  python draft_town.py "<Town>" [--region Cambridgeshire] [--centre lat,lon | --ons lat,lon]
+      [--district "<District>"] [--radius-km 1.6] [--buses-root "C:\\Buses\\buses-data"]
+      [--db PATH] [--max-edge-km 2.5]
 """
 import argparse, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, time
+import centre_check
 import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
 from datetime import date
 import gtfs_regions
@@ -623,6 +631,32 @@ def stops_within(db, lat, lon, km):
         return out
     finally:
         con.close()
+
+
+def checked_centre(town, ons, district, naptan, ipn, db):
+    """--ons: the ONS centroid checked against the town's name (centre_check.py).
+
+    Returns ("lat,lon", answer) for the build to draw round, or prints the refusal
+    and exits 1 BEFORE the scaffold, so a refused place gets no folder -- the
+    trial's drivers recorded such a place without one, and a folder holding only
+    a refusal would read to status.js as a town. The answer is printed as one
+    `CENTRE {json}` line, which is what a driver records. The bracketed suffix of a
+    sample's name ("Tye Green (Colchester)") is not part of the name NaPTAN knows."""
+    la, lo = [float(x) for x in ons.split(",")]
+    if not (naptan and os.path.isfile(naptan)):
+        raise SystemExit(f"--ons: the NaPTAN register {naptan!r} is not a file, and the centre "
+                         f"check reads the town's name there")
+    if not (ipn and os.path.isfile(ipn)):
+        print(f"  centre check: no ONS index at {ipn!r}, so a same-name locality is not "
+              f"tested for its district")
+        ipn = None
+    name = re.sub(r"\s*\(.*\)", "", town).strip()
+    r = centre_check.resolve(naptan, name, la, lo, district, ipn, db)
+    print("CENTRE " + json.dumps(r, ensure_ascii=False))
+    if r["source"] == "refused":
+        print(f"REFUSED (centre check) -- {r['why']}. Nothing was drafted.")
+        sys.exit(1)
+    return f"{r['centre'][0]},{r['centre'][1]}", r
 
 
 def refuse_at_s1(town_dir, town, what, lines):
@@ -1717,7 +1751,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("town")
     ap.add_argument("--region", default="Cambridgeshire")
-    ap.add_argument("--centre")
+    ap.add_argument("--centre", help="LAT,LON: draw round this point, unchecked (a person's choice)")
+    ap.add_argument("--ons", help="LAT,LON: the place's ONS built-up-area centroid, checked against "
+                                  "its name before anything is built (centre_check.py); a place "
+                                  "the check refuses exits 1 with nothing written")
+    ap.add_argument("--district", default=None,
+                    help="with --ons: the place's district as the ONS index spells it (several "
+                         "joined by ' / '); defaults to --region, which is how the trial drivers "
+                         "passed it")
     ap.add_argument("--radius-km", type=float, default=1.6)
     ap.add_argument("--expiring-days", type=int, default=28,
                     help="A5: drop a service whose GTFS registration ends within this many "
@@ -1766,6 +1807,16 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
+    # ---- the centre, checked before anything is written (buses-data plan, stage B)
+    centre_note = None
+    if a.ons:
+        if a.centre:
+            raise SystemExit("--ons and --centre: give the ONS point to be checked, or a chosen "
+                             "centre, not both")
+        a.centre, answer = checked_centre(a.town, a.ons, a.district or a.region, a.naptan, a.ipn, a.db)
+        centre_note = f"Centre: **{answer['source']}** -- {answer['why']}."
+        print(centre_note)
 
     town_dir = os.path.join(a.buses_root, "Areas", a.town)
     py = sys.executable
@@ -2270,7 +2321,7 @@ def main():
 
 Built unattended by `draft_town.py` (process-efficiency-plan item 8, {date.today().isoformat()}).
 Complexity: **{band}**{(" (" + "; ".join(curated) + ")") if curated else ""}. Images are in `_latest\\`.
-{t6_head}{amber_block}
+{(centre_note + chr(10)) if centre_note else ""}{t6_head}{amber_block}
 Before this ships as a real leaflet:
 
 1. **Services (S1) were never cross-checked.** `verified-services.json` is straight

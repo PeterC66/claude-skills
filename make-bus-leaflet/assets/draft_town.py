@@ -1524,6 +1524,17 @@ def frame_the_town(draft):
     already present is somebody's decision and is left alone.
     """
     draft.setdefault("design", {}).setdefault("keyDrawnOnly", True)
+    # design.exitRowsMax (the fifth sample): at most three destination rows at one exit
+    # of the internal sheet; East Farleigh stacked five down its west edge.
+    draft["design"].setdefault("exitRowsMax", 3)
+    # design.laneRibbon and laneTrim (the fifth sample): a route's own out-and-back is
+    # folded onto one line, and a lane's swallowtail at a tight corner is cut. Swanley's
+    # S12, 477 and D77 run into Bartholomew Way for Asda and back, and its 429 and D30
+    # up Station Approach and back; each was drawn as a hairpin with its legs on
+    # opposite sides of the road, and together they tied a knot at the High Street
+    # junction where no line could be followed. Both keys shipped on Beaconsfield.
+    draft["design"].setdefault("laneRibbon", True)
+    draft["design"].setdefault("laneTrim", True)
     # design.landmarkRule (plan T5): candidates, scores and a per-sheet budget replace
     # every landmark decision; landmark_rule.js says how.
     draft["design"].setdefault("landmarkRule", True)

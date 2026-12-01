@@ -388,6 +388,19 @@ const MUTATIONS = [
   // buses-data OA-165: exactly ONE committed map carries a label offset on a sheet
   // that is schematised (High Wycombe Aldi), so the byte gate holds this rule by
   // one place's data; the mutation holds it by the rule.
+  // exit_rows.js -- design.exitRowsMax, East Farleigh's five stacked exit rows (buses-data plan, fifth sample).
+  { suite: 'exit_rows.test.js', file: 'exit_rows.js',
+    what: 'the cap is never applied, so East Farleigh stacks five "to" rows down one edge again',
+    find: "  if (!Number.isInteger(max) || max < 2 || groups.length <= max) return groups;",
+    to: "  return groups;" },
+  { suite: 'exit_rows.test.js', file: 'exit_rows.js',
+    what: 'the rows kept are the first met rather than the ones most routes share',
+    find: "b.g.ms.length - a.g.ms.length || a.i - b.i",
+    to: "a.i - b.i" },
+  { suite: 'exit_rows.test.js', file: 'exit_rows.js',
+    what: 'the merged row names every destination, so the caption runs on as long as the rows it replaced',
+    find: "names.slice(0, 2).join(', ') + ' & more'",
+    to: "names.join(', ')" },
   // landmark_rule.js -- the drafter's landmark rule (buses-data plan T5).
   { suite: 'landmark_rule.test.js', file: 'landmark_rule.js',
     what: 'the walking limit is never applied, so a place a kilometre from any stop is drawn as if a bus served it',

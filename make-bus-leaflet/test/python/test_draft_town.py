@@ -1202,6 +1202,18 @@ class TheFrameIsTheTownByDistance(unittest.TestCase):
         self.assertIs(dt.frame_the_town({})["design"]["landmarkRule"], True)
         self.assertIs(dt.frame_the_town({"design": {"landmarkRule": False}})["design"]["landmarkRule"], False)
 
+    def test_a_drafted_exit_has_at_most_three_destination_rows(self):
+        # East Farleigh (the fifth sample) stacked five down its west edge.
+        self.assertEqual(dt.frame_the_town({})["design"]["exitRowsMax"], 3)
+        self.assertEqual(dt.frame_the_town({"design": {"exitRowsMax": 5}})["design"]["exitRowsMax"], 5)
+
+    def test_a_drafted_out_and_back_is_drawn_once(self):
+        # Swanley (the fifth sample): hairpins to Asda and the station tied a knot.
+        d = dt.frame_the_town({})["design"]
+        self.assertIs(d["laneRibbon"], True)
+        self.assertIs(d["laneTrim"], True)
+        self.assertIs(dt.frame_the_town({"design": {"laneRibbon": False}})["design"]["laneRibbon"], False)
+
     # ---- the third sample's round (buses-data plan, 30 November 2026) --------------
     def test_exits_get_room_between_the_town_and_the_frame(self):
         # 4 mm left every exit's badge and caption on the town's own lines

@@ -2275,6 +2275,41 @@ MUTATIONS = [
      "find": "    for d in runs[-1:]:",
      "to": "    for d in runs[:1]:"},
 
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C5: a run whose data cannot be named builds anyway, so its sheets cannot be rebuilt from the same data",
+     "find": "    if unknown:\n        print(f\"cannot name the data",
+     "to": "    if False:\n        print(f\"cannot name the data"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C5: --resume carries on over a different feed, register or extract, so one root mixes two sets of data",
+     "find": "    if prev and prev.get(\"inputs\") and input_identity(prev[\"inputs\"]) != input_identity(inputs):",
+     "to": "    if False:"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C5: the identity keeps the paths, so the same data moved to another folder reads as other data",
+     "find": "PATH_KEYS = (\"path\",)",
+     "to": "PATH_KEYS = ()"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C9: a town that drew sheets and now stops RED or draws none is published, taking its sheets down",
+     "find": "    if not now:\n        why = ",
+     "to": "    if False:\n        why = "},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C9: a rebuild that lost most of its routes is published over the full sheet",
+     "find": "    if n1 < min_share * n0:",
+     "to": "    if False:"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C9: a held town is released with no reason given",
+     "find": "        if not sep or not name.strip() or not why.strip():",
+     "to": "        if not name.strip():"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C9: a rebuild with no places gates as a pass",
+     "find": "    if not cur:\n        print(\"--outcomes holds no places",
+     "to": "    if False:\n        print(\"--outcomes holds no places"},
+
 ]
 
 

@@ -70,6 +70,25 @@ import services_census
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 
+# THE PUBLIC SHEET (engine 1.0.1, buses-data plan "Every English town, unattended", C6).
+# ENGINE_RELEASE is the release printed on every unattended sheet's footer and the name
+# of the claude-skills tag that draws it (engine-1.0, engine-1.0.1, ...): bump it in the
+# same pull request as any change after a release, and tag the merge. PUBLIC_HOST and
+# public_page() are the town page's address; the static site generator (plan C11) must
+# make the same address from the same name, so change the rule here and there together.
+ENGINE_RELEASE = "1.0.1"
+PUBLIC_HOST = "busmaps.uk"
+
+
+def public_page(name):
+    """'Wootton (Bedford)' -> 'busmaps.uk/wootton-bedford'; "Bishop's Castle" -> 'busmaps.uk/bishops-castle'.
+    Takes the catalogue's full name, bracketed district included, because that is what tells
+    two places of one name apart."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s.replace("&", " and ").replace("'", "")).strip("-")
+    return f"{PUBLIC_HOST}/{s}"
+
 
 def run(cmd, cwd=None, check=True):
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8")
@@ -1873,6 +1892,9 @@ def main():
     ap.add_argument("--ipn", default=None,
                     help="the ONS Index of Place Names CSV, which names a stop NaPTAN does not know; "
                          "defaults to ipn.csv beside the NaPTAN register")
+    ap.add_argument("--page-name", default=None,
+                    help="the place's catalogue name, bracketed district included, from which the "
+                         "public page address on the sheet is made (public_page); defaults to the town")
     a = ap.parse_args()
     a.buses_root = cli.resolve_buses(a.buses_root)
     a.naptan = a.naptan or os.path.join(a.buses_root, "_gtfs", "naptan.sqlite")
@@ -2292,6 +2314,9 @@ def main():
     # on no sheet of the Phase 1 trial (buses-data, 2026-11-28). The generators read it
     # (gen_internal.js / gen_external_radial.js); a person deletes it at the S1 pass.
     draft["unreviewedDraft"] = True
+    # ...and what it is for the public: generated, dated, not checked by a person, with the
+    # licence and the town's page (page.js publicSheet). `stage.js stamps` adds the date.
+    draft["publicSheet"] = {"page": public_page(a.page_name or a.town), "release": ENGINE_RELEASE}
     draft["_bootstrap"] = ("Tier-2 auto-draft (process-efficiency-plan item 8, "
                            + date.today().isoformat() + "): unattended, unreviewed. See "
                            "DRAFT-REVIEW.md before treating this as a real leaflet.")
@@ -2459,10 +2484,11 @@ Before this ships as a real leaflet:
    `references/s6-verify.md` before treating this as trustworthy.
 10. **`internalDesc` subtitles are auto-generated** from the derived terminus and
     GTFS days -- proofread the Services panel text.
-11. **Both sheets carry `unreviewedDraft: true`**, so the footer says the routes were
-    NOT cross-checked at bustimes.org or with the operators, and each sheet is
-    watermarked as an unreviewed draft. Delete the key once the real S1 pass is done
-    and the footer's bustimes.org credit becomes true.
+11. **Both sheets carry `unreviewedDraft: true` and `publicSheet`**, so the footer says
+    the sheet was generated automatically on its build date and not checked by a person,
+    with the licence, engine release and town page (engine 1.0.1; no watermark). Delete
+    `unreviewedDraft` once the real S1 pass is done: the footer's bustimes.org credit
+    becomes true and `publicSheet` is then ignored.
 12. **{filled}/{len(draft.get("external", []))} external spokes have a journey time**, each
     timed between the two stops that spoke is drawn between. A spoke is left without
     one rather than given a number from another journey:

@@ -74,6 +74,53 @@ for (const [gen, sheet] of [['gen_internal.js', 'internal'], ['gen_external_radi
   });
 }
 
+/*
+ * routes.json `publicSheet` (engine 1.0.1, buses-data plan C6): with `unreviewedDraft`,
+ * the sheet stops calling itself a draft and prints the dated line, one sentence on
+ * checking times, the licence and engine release, and the town's page. Peter agreed the
+ * wording on 1 December 2026. Without `unreviewedDraft` the key is ignored, because a
+ * person who checked the sheet must not leave it saying "not checked by a person".
+ */
+const { publicSheet, PUBLIC_CHECK_TIMES } = require(path.join(ENGINE_DIR, 'page.js'));
+const PUB = { page: 'busmaps.uk/march', release: '1.0.1', generated: '1 December 2026' };
+
+test('publicSheet is inert without unreviewedDraft, and refuses a public sheet with no date', () => {
+  assert.strictEqual(publicSheet({ publicSheet: PUB }), null);
+  assert.strictEqual(publicSheet({ unreviewedDraft: true }), null);
+  assert.throws(() => publicSheet({ unreviewedDraft: true, publicSheet: { ...PUB, generated: undefined } }),
+    /publicSheet\.generated is missing/);
+});
+
+for (const [gen, sheet] of [['gen_internal.js', 'internal'], ['gen_external_radial.js', 'external']]) {
+  test(`${gen}: a public sheet carries the agreed footer and no watermark`, () => {
+    const svg = run(gen, sheet, d => { d.unreviewedDraft = true; d.publicSheet = PUB; });
+    assert.ok(svg.includes('Generated automatically on 1 December 2026 from the Bus Open Data Service '
+      + '(Open Government Licence v3.0) and OpenStreetMap. Not checked by a person.'), 'no dated line');
+    assert.ok(svg.includes(PUBLIC_CHECK_TIMES), 'no check-times sentence');
+    assert.ok(svg.includes('Map: CC BY 4.0 · engine 1.0.1'), 'no licence and release stamp');
+    assert.ok(/Valid from [^<]* · Spotted a mistake\? busmaps\.uk\/march</.test(svg), 'no page address');
+    assert.ok(!svg.includes('UNREVIEWED DRAFT'), 'the watermark is still drawn');
+    assert.ok(!/cross-checked|NOT yet checked|operator apps|check live times at/.test(svg), 'old footer wording left');
+  });
+}
+
+test('stamps writes the public date from the run folder, and only where a public sheet was asked for', () => {
+  const { stampSheetVersion, generatedDate } = require(path.join(ENGINE_DIR, 'sheet_stamps.js'));
+  assert.strictEqual(generatedDate('v1.0_2026-12-01_1611'), '1 December 2026');
+  assert.strictEqual(generatedDate('v2.3_2027-09-28_0900'), '28 September 2027');
+  assert.strictEqual(generatedDate('not-a-run'), null);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pubstamp-'));
+  try {
+    const f = path.join(tmp, 'routes.json');
+    fs.writeFileSync(f, JSON.stringify({ publicSheet: { page: 'busmaps.uk/x', release: '1.0.1' } }));
+    stampSheetVersion(f, 'v1.0_2026-12-01_1611');
+    assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).publicSheet.generated, '1 December 2026');
+    fs.writeFileSync(f, JSON.stringify({}));
+    stampSheetVersion(f, 'v1.0_2026-12-01_1611');
+    assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).publicSheet, undefined);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('the draft note is one sentence a reader can act on, with no cross-check claim in it', () => {
   assert.ok(!/cross-checked/.test(DRAFT_SOURCES_NOTE));
   assert.match(DRAFT_SOURCES_NOTE, /Open Government Licence v3\.0/);

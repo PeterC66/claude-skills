@@ -136,12 +136,25 @@ function quadCentre(t) {
  * svg_primitives.js badge() and both external generators draw. */
 function badgesOf(P) {
   const out = [];
+  const label = (x, y) => P.texts.find(t => t.central && t.bold && Math.abs(t.x - x) < 0.05 && Math.abs(t.y - y) < 0.05);
   for (const c of P.circles) {
     if (c.r < 2) continue;
-    const t = P.texts.find(t => t.central && t.bold && Math.abs(t.x - c.cx) < 0.05 && Math.abs(t.y - c.cy) < 0.05);
-    if (t && t.text.trim()) out.push({ label: t.text.trim(), cx: c.cx, cy: c.cy, r: c.r, seq: c.seq });
+    const t = label(c.cx, c.cy);
+    if (t && t.text.trim()) out.push({ label: t.text.trim(), cx: c.cx, cy: c.cy, r: c.r, hw: c.r, fill: c.fill, seq: c.seq });
   }
-  return out;
+  /* A four-character key is drawn as a PILL, not a disc (svg_primitives.js badge(),
+   * design.badgeFit): a <rect> as tall as the disc would be, its rx half that
+   * height, its label centred on it. Reading only discs made Mepal's ZIP2 and ZIP3
+   * invisible: no Services panel was found, two checks went blind and a usable
+   * pair was refused (the fifth sample, 1 December). */
+  for (const q of P.rects) {
+    const w = q.x1 - q.x0, h = q.y1 - q.y0;
+    if (h < 4 || w <= h || !(q.rx > 0) || Math.abs(q.rx - h / 2) > 0.05) continue;
+    const cx = (q.x0 + q.x1) / 2, cy = (q.y0 + q.y1) / 2;
+    const t = label(cx, cy);
+    if (t && t.text.trim()) out.push({ label: t.text.trim(), cx, cy, r: h / 2, hw: w / 2, fill: q.fill, seq: q.seq, pill: true });
+  }
+  return out.sort((a, b) => a.seq - b.seq);
 }
 /* The panels on a sheet: gen_external_radial.js draws its operators panel and help
  * panel as white, 0.94-opaque boxes ruled in #ccc; footer.js draws the full-width
@@ -197,7 +210,7 @@ function internalPanel(P) {
   const rows = [];
   for (const b of badgesOf(P)) {
     if (b.cx <= F.x1 || (P.footerTop !== null && b.cy >= P.footerTop)) continue;
-    const desc = P.texts.filter(t => t.x > b.cx + b.r && Math.abs(t.y - b.cy) < 1.5 && !t.central)
+    const desc = P.texts.filter(t => t.x > b.cx + b.hw && Math.abs(t.y - b.cy) < 1.5 && !t.central)
       .sort((a, c) => a.x - c.x)[0];
     rows.push({ route: b.label, desc: desc ? desc.text : '', cy: b.cy });
   }
@@ -429,9 +442,14 @@ function checkPanelNoSpoke(b) {
     const dests = destinationsOf(row.desc);
     if (!dests.length) continue;
     const chain = b.full && (b.full[row.route] || Object.entries(b.full).find(([k]) => k.toUpperCase() === row.route.toUpperCase())?.[1]);
-    const far = Math.max(0, ...stopsOf(chain).flat().filter(a => b.ll[a]).map(a => km(anc, b.ll[a])));
+    const dists = stopsOf(chain).flat().filter(a => b.ll[a]).map(a => km(anc, b.ll[a]));
+    const far = Math.max(0, ...dists);
     if (far < T.outOfTownKm) continue;
-    if (!onSpoke.has(row.route)) findings.push({ route: row.route, panel: row.desc, farKm: +far.toFixed(1) });
+    // How near the route comes to the anchor, as evidence: a declared not-shown row
+    // whose nearest stop is kilometres away is a route the draft listed without its
+    // in-town stops (Ripon's 159 at 27.7 km, Downton's PR9 at 6.8 km), not a lost spoke.
+    const near = dists.length ? Math.min(...dists) : null;
+    if (!onSpoke.has(row.route)) findings.push({ route: row.route, panel: row.desc, farKm: +far.toFixed(1), nearKm: near === null ? null : +near.toFixed(1) });
   }
   return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings };
 }
@@ -444,7 +462,7 @@ function checkSpokeUnderPanel(b) {
   for (const p of X.panels) {
     for (const bx of X.boxes) if (overlap(bx, p)) findings.push({ what: 'box', name: bx.name, under: p.kind, at: [+bx.x0.toFixed(1), +bx.y0.toFixed(1)] });
     for (const s of X.spokeBadges) {
-      const box = { x0: s.cx - s.r, y0: s.cy - s.r, x1: s.cx + s.r, y1: s.cy + s.r };
+      const box = { x0: s.cx - s.hw, y0: s.cy - s.r, x1: s.cx + s.hw, y1: s.cy + s.r };
       if (overlap(box, p)) findings.push({ what: 'badge', name: s.label, under: p.kind, at: [+s.cx.toFixed(1), +s.cy.toFixed(1)] });
     }
   }
@@ -537,8 +555,7 @@ function checkPanelUndrawn(b) {
   const rows = [];
   for (const c of badgesOf(P)) {
     if (c.cx <= F.x1 || (P.footerTop !== null && c.cy >= P.footerTop)) continue;
-    const disc = P.circles.find(k => k.seq === c.seq);
-    rows.push({ route: c.label, fill: disc && disc.fill, cy: c.cy, cx: c.cx });
+    rows.push({ route: c.label, fill: c.fill, cy: c.cy, cx: c.cx });
   }
   if (!rows.length) return { id, verdict: 'blind', why: 'no Services panel found on the internal sheet' };
   const byFill = new Map();

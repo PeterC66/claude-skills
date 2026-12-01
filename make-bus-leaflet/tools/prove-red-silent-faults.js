@@ -74,6 +74,12 @@ const PAIRS = [
 const NOW_PASS = [
   ['wrong-arm', '_phase1s3/Areas/Malmesbury/S4-generate/@latest', 'loops: "to Swindon" and "to Cirencester" are true, the 99 and C62 loop round the town first'],
   ['wrong-arm', '_phase1t4/Areas/Bowdon/S4-generate/v1.0_2026-11-30_1103', 'loops: the 773 rounds the north of the town before leaving east for Timperley'],
+  // The fifth sample's round (1 December 2026): four-character keys are drawn as pills,
+  // which badgesOf did not read, so Mepal found no Services panel and went blind, and
+  // East Hanney's OX1 and BB4 looked listed in no panel. Both pairs read usable.
+  ['panel-no-spoke', '_phase1s5/Areas/Mepal/S4-generate/v1.0_2026-11-30_2356', 'pills: ZIP2 and ZIP3 are the Services panel, and each has its spoke'],
+  ['panel-undrawn', '_phase1s5/Areas/Mepal/S4-generate/v1.0_2026-11-30_2356', 'pills: ZIP2 and ZIP3 have their own colours and are both drawn'],
+  ['badge-no-panel', '_phase1s5/Areas/East Hanney/S4-generate/v1.0_2026-11-30_2346', 'pills: OX1 and BB4 are listed in the operators panel, Thames Travel'],
 ];
 
 if (!fs.existsSync(TRIAL)) {

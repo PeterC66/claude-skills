@@ -34,10 +34,18 @@ const badge = (x, y, r, label, fill = '#4477AA') =>
   `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="0.7"/>\n` +
   `<text x="${x}" y="${y}" font-family="Arial" font-weight="bold" font-size="3" fill="#fff" text-anchor="middle" dominant-baseline="central">${label}</text>`;
 
+// A four-character key as svg_primitives.js badge() draws it under design.badgeFit:
+// a stadium as tall as the disc, rx half its height (Mepal's ZIP2, fifth sample).
+const pill = (x, y, r, label, fill = '#4477AA') =>
+  `<rect x="${(x - 1.4 * r).toFixed(2)}" y="${(y - r).toFixed(2)}" width="${(2.8 * r).toFixed(2)}" height="${(2 * r).toFixed(2)}" rx="${r}" fill="${fill}" stroke="#fff" stroke-width="0.7"/>
+` +
+  `<text x="${x}" y="${y}" font-family="Arial" font-weight="bold" font-size="${r}" fill="#fff" text-anchor="middle" dominant-baseline="central">${label}</text>`;
+
 // Tarleton and Hesketh Bank's length (buses-data plan, fourth sample, 30 Nov 2026)
 const LONG_NAME = 'Middleton and Westville Bank';
 
 function internalSvg(o) {
+  const B = o.pill ? pill : badge;
   const [ax, ay] = o.anchorAt || [100, 110];
   const [lx, ly] = o.labelAt || [180, 110];
   return [
@@ -53,15 +61,15 @@ function internalSvg(o) {
                          '<text x="60" y="80" font-family="Arial" font-style="italic" font-size="4" text-anchor="middle" fill="#7fb0d8">Halton Curve</text>'] : []),
     ...(o.edgeLabel ? ['<text x="190" y="60" font-family="Arial" font-size="2.7" fill="#111">to Worksop</text>'] : []),
     ...(o.crowd ? Array.from({ length: o.crowd }, (_, i) => `<circle cx="${12 + 4.5 * i}" cy="185" r="2.6" fill="#228833"/>`) : []),
-    badge(150, ay, 2.4, 'R1'),
+    B(150, ay, 2.4, 'R1'),
     `<rect x="${ax - 1.7}" y="${ay - 1.7}" width="3.4" height="3.4" rx="0.5" fill="#111"/>`,
     `<rect x="${ax - 1}" y="${ay - 1}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`,
     `<text x="${ax + 2.6}" y="${ay + 1}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111">Middleton</text>`,
     `<text x="${lx}" y="${ly}" font-family="Arial" font-size="2.7" fill="#111" text-anchor="end">to Eastham</text>`,
     '<text x="200" y="14" font-family="Arial" font-weight="bold" font-size="5" fill="#222">Services</text>',
-    badge(204, 22, 4, 'R1'),
+    B(204, 22, 4, 'R1'),
     `<text x="210" y="21.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">${o.longTitle ? 'Middleton – Westville / Eastham / Newcastle upon Tyne' : 'Middleton – Westville / Eastham'}</text>`,
-    ...(o.panelR2 ? [badge(204, 30, 4, 'R2', '#ee6677'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Farville</text>`] : []),
+    ...(o.panelR2 ? [B(204, 30, 4, 'R2', '#ee6677'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Farville</text>`] : []),
     ...(o.undrawnR2 && o.saysNotShown ? ['<text x="210" y="33" font-family="Arial" font-size="2.8" fill="#555">Mon-Fri · not shown on this map</text>'] : []),
     ...(o.index ? ['<text x="204" y="100" font-family="Arial" font-weight="bold" font-size="3.4" fill="#111">Numbered on the map</text>',
                    ...o.index.map((t, i) => `<text x="210" y="${105 + 3.4 * i}" font-family="Arial" font-size="2.5" fill="#222">${t}</text>`)] : []),
@@ -71,24 +79,25 @@ function internalSvg(o) {
 }
 
 function externalSvg(o) {
+  const B = o.pill ? pill : badge;
   if (o.emptyExternal) return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210"><rect x="6" y="30" width="80" height="40" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/><rect x="0" y="193.57" width="297" height="16.43" fill="#fff" fill-opacity="0.97"/></svg>';
   const [bx, by] = o.boxAt || [270, 110];
   const spokes = [
     '<path d="M160 110 L270 110" fill="none" stroke="#4477AA" stroke-width="3.4"/>',
-    badge(250, 110, 4, 'R1'),
+    B(250, 110, 4, 'R1'),
     `<rect x="${bx - 9}" y="${by - 7.3}" width="18" height="14.6" rx="2.4" fill="#2e8b57" stroke="#1d5f3a" stroke-width="0.5"/>`,
     `<text x="${bx}" y="${by}" font-family="Arial" font-weight="bold" font-size="3.4" fill="#fff" text-anchor="middle" dominant-baseline="central">Eastham</text>`,
   ];
-  if (o.r2Spoke) spokes.push(badge(250, 150, 4, 'R2'));
-  if (o.strayBadge) spokes.push(badge(230, 150, 4, 'R9'));
+  if (o.r2Spoke) spokes.push(B(250, 150, 4, 'R2'));
+  if (o.strayBadge) spokes.push(B(230, 150, 4, 'R9'));
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210">',
     `<text x="10" y="17" font-family="Arial" font-weight="bold" font-size="11" fill="#4477AA">Buses from ${o.longName ? LONG_NAME : 'Middleton'} to nearby places</text>`,
     ...spokes,
     '<rect x="6" y="30" width="80" height="40" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/>',
     '<text x="10" y="36" font-family="Arial" font-weight="bold" font-size="4.4" fill="#222">Operators &amp; services</text>',
-    badge(13, 40, 2.9, 'R1'),
-    ...(o.r2Spoke || o.panelR2 ? [badge(13, 47, 2.9, 'R2')] : []),
+    B(13, 40, 2.9, 'R1'),
+    ...(o.r2Spoke || o.panelR2 ? [B(13, 47, 2.9, 'R2')] : []),
     '<rect x="0" y="193.57" width="297" height="16.43" fill="#fff" fill-opacity="0.97"/>',
     '</svg>',
   ].join('\n');
@@ -145,6 +154,14 @@ test('wrong-arm: "to Middleton" pointing off the sheet fails, Middleton being on
 test('panel-no-spoke: a panel route reaching 11 km with no external badge fails, and passes once it has one', () => {
   onlyFails(checkBuild(build({ panelR2: true })), 'panel-no-spoke');
   assert.deepStrictEqual(verdicts(checkBuild(build({ panelR2: true, r2Spoke: true }))), ALL_PASS);
+});
+
+test('pill badges are read like discs: a pill sheet passes all eleven, and a missing spoke still fails (Mepal, East Hanney)', () => {
+  assert.deepStrictEqual(verdicts(checkBuild(build({ pill: true }))), ALL_PASS);
+  onlyFails(checkBuild(build({ pill: true, panelR2: true })), 'panel-no-spoke');
+  assert.deepStrictEqual(verdicts(checkBuild(build({ pill: true, panelR2: true, r2Spoke: true }))), ALL_PASS);
+  onlyFails(checkBuild(build({ pill: true, strayBadge: true })), 'badge-no-panel');
+  onlyFails(checkBuild(build({ pill: true, panelR2: true, r2Spoke: true, undrawnR2: true })), 'panel-undrawn');
 });
 
 test('spoke-under-panel: a destination box inside the operators panel fails', () => {

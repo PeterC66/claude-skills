@@ -261,8 +261,25 @@ for (const r in INTOWN) {
   // reachExtend can re-enable them — skipRoutes keeps them off regardless.
   if ((MCFG.skipRoutes || []).includes(r)) { console.log(r + ': in skipRoutes, no line drawn'); continue; }
   const full = FULL[r];
-  const can = (full && ((full.canonical && full.canonical[0]) || full.directions[0])) || null;
+  let can = (full && ((full.canonical && full.canonical[0]) || full.directions[0])) || null;
   if (!can) { console.log(r + ': no full chain, skipped'); continue; }
+  // A FIRST DIRECTION THAT NEVER REACHES THE TOWN (buses-data plan, the fifth sample,
+  // 1 December). The line is built from the first canonical direction, and Washford's
+  // 28 lists a Taunton to Bishops Lydeard short working first, which never comes within
+  // 17 km: "<2 in-bbox stops, skipped", and a route calling 90 m from the centre was
+  // "not shown on this map". Only where the first direction would draw NOTHING is
+  // another taken -- the one with most stops in the box -- so a route drawn today
+  // keeps exactly the line it has.
+  const inBoxCount = d => (d && d.stops || []).filter(a => atco2ll[a] && inBbox(atco2ll[a])).length;
+  if (inBoxCount(can) < 2) {
+    const alt = [...(full.canonical || []), ...(full.directions || [])]
+      .reduce((b, d) => (inBoxCount(d) > inBoxCount(b) ? d : b), can);
+    if (alt !== can && inBoxCount(alt) >= 2) {
+      const dirs = [...(full.canonical || []), ...(full.directions || [])];
+      console.log(r + ': first direction (to ' + (can.name || '?') + ') has ' + inBoxCount(can) + ' stop(s) in the box; drawn from direction ' + (dirs.indexOf(alt) + 1) + ' (to ' + (alt.name || '?') + ', ' + inBoxCount(alt) + ' in the box)');
+      can = alt;
+    }
+  }
   // WHICH CHAIN THIS LINE IS BUILT FROM — see the viaChain note beside MCFG.
   // The default is `can`, and a route with no viaChain entry takes exactly the path
   // it always took, so no committed sheet moves because this option exists.

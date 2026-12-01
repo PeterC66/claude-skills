@@ -436,6 +436,15 @@ class TheTailsUnderInternalRoads(unittest.TestCase):
     def test_a_route_that_never_leaves_town_has_no_termini(self):
         self.assertIsNone(self._termini("0500HRAMS001"))
 
+    def test_the_ends_are_the_drawn_directions_not_a_short_working_listed_first(self):
+        # Washford's 28 (the fifth sample): a Taunton short working listed first never
+        # enters town, so the line is drawn from the second direction and the ends must be
+        # named from it too, or "to Taunton" lands on the Minehead end.
+        chain = {"canonical": [{"stops": ["0500HHUNT001", "0500HWARB001"]},
+                               {"stops": ["0500HCHAT001", "0500HRAMS001", "0500HWARB001"]}]}
+        self.assertEqual(dt.termini_for_route(chain, self.ll, "0500HRAMS", self.namer, town="Ramsey"),
+                         {"start": "Chatteris", "end": "Warboys"})
+
     def test_no_directions_at_all_is_none_rather_than_an_error(self):
         self.assertIsNone(dt.termini_for_route({}, self.ll, "0500HRAMS", self.namer, "Ramsey"))
 
@@ -830,6 +839,25 @@ class TheEndIsNamedByItsTopParent(unittest.TestCase):
         self.assertEqual(ends, {"start": "Bristol", "end": "Bath"})
 
 
+class ARoadBoxTooBigIsRefused(unittest.TestCase):
+    """roads_box_km2 reads pull_roads.js's query box; Thetford's (the fourth sample)
+    was 175 km square and is over MAX_ROADS_BOX_KM2, Billingborough's 1,772 km2 under."""
+
+    def q(self, s, w, n, e):
+        return f'[out:json][timeout:90];way["highway"~"^(primary)$"]({s},{w},{n},{e});out geom;'
+
+    def test_thetfords_box_is_over_the_line_and_billingboroughs_under(self):
+        thetford, wide = dt.roads_box_km2(self.q(51.05617, -1.25159, 52.63063, 1.30516))
+        self.assertGreater(thetford, dt.MAX_ROADS_BOX_KM2)
+        self.assertEqual(wide, "175 x 176 km")
+        billingborough, _ = dt.roads_box_km2(self.q(52.6, -0.6, 53.0335, -0.0587))
+        self.assertLess(billingborough, dt.MAX_ROADS_BOX_KM2)
+
+    def test_a_query_with_no_box_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            dt.roads_box_km2("[out:json];way;out geom;")
+
+
 class TheClimbStopsAtATown(unittest.TestCase):
     """The two limits the re-run of the thirty found (30 Nov 2026): the climb stops at
     the first ONS built-up area (Shiphay -> Torquay, not on to the borough of Torbay),
@@ -869,6 +897,24 @@ class TheClimbStopsAtATown(unittest.TestCase):
 
     def test_a_suburb_elsewhere_is_still_its_city(self):
         self.assertEqual(self.namer.terminus("SMEA001", 51.504, -2.602), ("Bristol", True))
+
+    def test_the_towns_own_umbrella_parent_is_not_a_destination(self):
+        # Great Malvern, the fifth sample: every Malvern suburb is filed under "The
+        # Malverns", which is no built-up area, so both ends were lifted to one name.
+        n = _namer(self, [
+            _stop("GMAL001", "Great Malvern", parent="The Malverns", AdministrativeAreaCode="200"),
+            _stop("LINK001", "Malvern Link", parent="The Malverns", AdministrativeAreaCode="200"),
+            _stop("WELL001", "Malvern Wells", parent="The Malverns", AdministrativeAreaCode="200"),
+            _stop("OXMO001", "Oxmoor", parent="Huntingdon", AdministrativeAreaCode="020"),
+            _stop("HART001", "Hartford", parent="Huntingdon", AdministrativeAreaCode="020"),
+        ], ipn=[("LOC", "Malvern Link", 52.13, -2.32), ("LOC", "Malvern Wells", 52.07, -2.32),
+                ("BUA", "Malvern", 52.11, -2.33), ("LOC", "Oxmoor", 52.34, -0.19),
+                ("BUA", "Huntingdon", 52.33, -0.18)])
+        self.assertEqual(n.terminus("LINK001", 52.13, -2.32, town="Great Malvern"), ("Malvern Link", True))
+        self.assertEqual(n.terminus("WELL001", 52.07, -2.32, town="Great Malvern"), ("Malvern Wells", True))
+        # From elsewhere the climb is unchanged, and a parent that is a town still lifts.
+        self.assertEqual(n.terminus("LINK001", 52.13, -2.32, town="Worcester"), ("The Malverns", True))
+        self.assertEqual(n.terminus("OXMO001", 52.34, -0.19, town="Hartford"), ("Huntingdon", True))
 
     def test_a_namesake_far_away_says_nothing(self):
         far = _namer(self, [_stop("SMEA001", "Southmead", parent="Bristol")],
@@ -1557,6 +1603,21 @@ class OneBoxPerDestination(unittest.TestCase):
         self.assertTrue(all("routes" not in e for e in out))
         self.assertEqual(len(apart), 1)
         self.assertIn("Newport", apart[0]); self.assertIn("160", apart[0])
+
+    def test_one_name_lifted_on_two_sides_takes_each_ends_own_name(self):
+        # Great Malvern, the fifth sample: the 42 and the 334 both said "The Malverns".
+        ex = [self.ext("42", "The Malverns", 49, [], _own="Malvern Link"),
+              self.ext("334", "The Malverns", 156, [], _own="Malvern Wells")]
+        out, apart = dt.one_box_per_destination(ex)
+        self.assertEqual([(e["route"], e["label"], e["stops"]) for e in out],
+                         [("42", "Malvern Link", ["Malvern Link"]), ("334", "Malvern Wells", ["Malvern Wells"])])
+        self.assertTrue(any("own end's name" in k for k in apart))
+
+    def test_one_name_whose_ends_cannot_be_told_apart_stays_and_says_so(self):
+        ex = [self.ext("7", "Newport", 10, [], _own="Newport"), self.ext("8", "Newport", 170, [], _own=None)]
+        out, apart = dt.one_box_per_destination(ex)
+        self.assertEqual([e["label"] for e in out], ["Newport", "Newport"])
+        self.assertEqual(len(apart), 1)
 
     def test_a_flagged_name_is_never_merged(self):
         ex = [self.ext("1", "Somewhere <check>", 0, []), self.ext("2", "Somewhere <check>", 5, [])]

@@ -1451,13 +1451,22 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
     dirs = chain.get("canonical") or chain.get("directions") or []
     if not dirs:
         return None
-    stops = [a for a in dirs[0]["stops"] if a in ll]
+
+    def inside(a):
+        v = namer.in_town(a, town) if town else None
+        return a.startswith(prefix) if v is None else v
+    # The direction match_routes.js draws: the first, unless it has fewer than two
+    # stops in town, and then the one with most. Naming the ends off the first while
+    # the line came from another printed Washford's "to Taunton" at its Minehead end
+    # (the fifth sample, 1 December).
+    count = lambda d: sum(1 for a in d["stops"] if a in ll and inside(a))
+    drawn = dirs[0] if count(dirs[0]) >= 2 else max(dirs, key=count)
+    stops = [a for a in drawn["stops"] if a in ll]
     if len(stops) < 2:
         return None
     ends = {}
     for key, a in (("start", stops[0]), ("end", stops[-1])):
-        _v = namer.in_town(a, town) if town else None
-        if (a.startswith(prefix) if _v is None else _v):
+        if inside(a):
             continue                                  # that tail terminates in town
         nm, ok = namer.terminus(a, ll[a][0], ll[a][1], town=town)
         if nm:
@@ -1950,8 +1959,14 @@ def main():
     reach_km = town_reach_km(a.radius_km, a.serve_km)
     # coreRadiusKm (plan T3): every stop within the town's reach is in town, whatever its
     # ATCO block; the prefix stays as well, so this only adds stops.
+    # coreMaxKm (the fifth sample, 1 December): a stop in the anchor's ATCO block is in
+    # town only within the edge limit. A block is an authority's filing unit, and
+    # Washford's, 3600SOA10, is West Somerset: stops 24 km away were "in town", so the
+    # 28's two directions (Taunton to Bishops Lydeard, Minehead to Bishops Lydeard)
+    # were clipped into one chain across a 25 km gap, the road match followed only the
+    # first piece, and the 28, calling 90 m from the centre, was "not shown on this map".
     intown_cfg = {"prefix": prefix, "buf": 1, "anchor": draft["anchor"], "maxEdgeKm": a.max_edge_km,
-                  "coreRadiusKm": reach_km}
+                  "coreRadiusKm": reach_km, "coreMaxKm": a.max_edge_km}
     # derive_intown.js takes one prefix; the town's other blocks reach it as extraCore,
     # limited to the drafting radius so a block that also covers a neighbour does not
     # make the neighbour "in town".

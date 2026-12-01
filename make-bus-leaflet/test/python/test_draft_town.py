@@ -436,6 +436,15 @@ class TheTailsUnderInternalRoads(unittest.TestCase):
     def test_a_route_that_never_leaves_town_has_no_termini(self):
         self.assertIsNone(self._termini("0500HRAMS001"))
 
+    def test_the_ends_are_the_drawn_directions_not_a_short_working_listed_first(self):
+        # Washford's 28 (the fifth sample): a Taunton short working listed first never
+        # enters town, so the line is drawn from the second direction and the ends must be
+        # named from it too, or "to Taunton" lands on the Minehead end.
+        chain = {"canonical": [{"stops": ["0500HHUNT001", "0500HWARB001"]},
+                               {"stops": ["0500HCHAT001", "0500HRAMS001", "0500HWARB001"]}]}
+        self.assertEqual(dt.termini_for_route(chain, self.ll, "0500HRAMS", self.namer, town="Ramsey"),
+                         {"start": "Chatteris", "end": "Warboys"})
+
     def test_no_directions_at_all_is_none_rather_than_an_error(self):
         self.assertIsNone(dt.termini_for_route({}, self.ll, "0500HRAMS", self.namer, "Ramsey"))
 

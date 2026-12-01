@@ -8,12 +8,16 @@ hand-edited `run_all.py` (its `SAMPLE =` and `ENGINE =` lines edited per root) a
 arguments; the bus database is the one national database for the feed version
 (national_feed_build.py), so there is no per-sample area list to work out and no database to build.
 
-Three steps, each a sub-command:
+Four steps, each a sub-command:
 
   run       Build every place in the sample CSV with `draft_town.py --ons`, which checks the ONS
             point against the name itself (centre_check.py) and refuses before any folder is made.
             Logs go to <root>/logs/<town>.log and one record per place to <root>/runs.json, written
-            after every place, with the engine commit and the feed version beside it.
+            after every place. Its `_run.inputs` names the data (plan C5): the bus feed version,
+            the NaPTAN register's build time, the ONS index's SHA-256, the OpenStreetMap extract's
+            replication timestamp and the engine commit (and tag), each read from the input's own
+            record. `run` refuses (exit 2) when any of these is unknown, and `--resume` refuses
+            when the inputs differ from the ones the root was started on.
   classify  Read any root's run records (this driver's, or the trial's runs_*.json, whose keys this
             keeps) and its town folders, and write one outcome per place: centre / census / RED /
             T6 / sanity / S5 / other, the band by routes within 1 km, the census's routes against
@@ -26,6 +30,13 @@ Three steps, each a sub-command:
             --prev-outcomes, a `classify` of the judged root). Every other place is listed TO JUDGE
             by a person, with what changed. Prints the band table. Exit 0 when every judgement
             carried and nothing is left to judge, 1 otherwise.
+  gate      The change gate for an unattended rebuild (plan C9). Compare a rebuild's outcomes with
+            the outcomes of the builds now published, place by place: publish, unchanged, none (no
+            sheets before or now), or HOLD -- keep the published sheets and open an issue -- when a
+            place that drew sheets now stops RED, draws none, or draws fewer than half the routes
+            it drew. Writes gate.json with each decision and, for a hold, the issue's title and
+            body. A held place is published only by `--release "<place>=<why>"`, by name and with a
+            reason. Exit 0 when nothing is held, 1 when something is, 3 when --outcomes is empty.
 
 Run from any folder. Every <...> is a path you choose; there are no other placeholders:
 
@@ -36,6 +47,8 @@ Run from any folder. Every <...> is a path you choose; there are no other placeh
          [--out <outcomes.json>]
   python -I sample_build.py judge --outcomes <outcomes.json> --verdicts <verdicts.json>
          --prev-outcomes <judged root's outcomes.json> [--out <judged outcomes.json>]
+  python -I sample_build.py gate --published <published outcomes.json> --outcomes <outcomes.json>
+         [--min-share 0.5] [--release "<place>=<why the change is real>"]... [--out <gate.json>]
 
   <sample.csv>       a drawn sample: name, district, lat, lon, routes_1.0km, routes_1.0km_list
   <engine assets>    the make-bus-leaflet/assets folder of the engine commit to run (a worktree
@@ -100,17 +113,78 @@ def sample_rows(path):
         return list(csv.DictReader(fh))
 
 
-def engine_commit(engine):
+# ---------------------------------------------------------------------- inputs (plan C5)
+# A sheet can be rebuilt from the same data only if the run says WHICH data, not where it lay:
+# a path is reused by the next feed, register or extract. Each input is named by the record its
+# own builder wrote beside it (feed_info.json for the bus database and the NaPTAN register, the
+# OpenStreetMap index's meta table), and the ONS index, which has no builder of ours, by its
+# SHA-256. The paths are kept beside, for finding the files, and play no part in the identity.
+PATH_KEYS = ("path",)
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sqlite_meta(p):
+    import sqlite3
     try:
-        return subprocess.run(["git", "-C", engine, "rev-parse", "HEAD"], capture_output=True,
-                              text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
+        con = sqlite3.connect(f"file:{os.path.abspath(p)}?mode=ro", uri=True)
+        try:
+            return dict(con.execute("SELECT key, value FROM meta").fetchall())
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
 
 
-def feed_version(db):
-    info = load_json(os.path.join(os.path.dirname(os.path.abspath(db)), "feed_info.json"), {})
-    return (info.get("feed_info") or {}).get("feed_version")
+def engine_identity(engine):
+    def git(*args):
+        try:
+            return subprocess.run(["git", "-C", engine, *args], capture_output=True, text=True,
+                                  check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+    commit = git("rev-parse", "HEAD")
+    status = git("status", "--porcelain", "--untracked-files=no", "--", ".")
+    return {"path": os.path.abspath(engine), "commit": commit,
+            "tag": git("describe", "--tags", "--exact-match", "HEAD") or None,
+            "modified": None if status is None else bool(status)}
+
+
+def input_record(a):
+    """What each input IS, read from the input itself (plan C5). A value of None is unknown."""
+    bus = load_json(os.path.join(os.path.dirname(os.path.abspath(a.db)), "feed_info.json"), {})
+    nap = load_json(os.path.join(os.path.dirname(os.path.abspath(a.naptan)), "feed_info.json"), {})
+    osm = sqlite_meta(a.osm_db)
+    return {
+        "bus": {"path": os.path.abspath(a.db), "feedVersion": (bus.get("feed_info") or {}).get("feed_version"),
+                "built": bus.get("built")},
+        "naptan": {"path": os.path.abspath(a.naptan), "builtAt": nap.get("builtAt"), "stops": nap.get("stops")},
+        "ons": {"path": os.path.abspath(a.ipn), "file": os.path.basename(a.ipn), "sha256": sha256_file(a.ipn)},
+        "osm": {"path": os.path.abspath(a.osm_db), "osmBase": osm.get("osm_base") or None,
+                "source": osm.get("source"), "built": osm.get("built")},
+        "engine": engine_identity(a.engine),
+    }
+
+
+# The field that names each input. Without it a sheet cannot be traced to its data, so `run`
+# refuses before building anything rather than writing sheets nobody can reproduce.
+IDENTITY = (("bus", "feedVersion"), ("naptan", "builtAt"), ("ons", "sha256"), ("osm", "osmBase"),
+            ("engine", "commit"))
+
+
+def unknown_inputs(rec):
+    return [f"{k}.{f}" for k, f in IDENTITY if not (rec.get(k) or {}).get(f)]
+
+
+def input_identity(rec):
+    """The record without its paths: two runs on the same data have the same identity."""
+    return {k: {f: v for f, v in (rec.get(k) or {}).items() if f not in PATH_KEYS} for k in sorted(rec)}
 
 
 # ---------------------------------------------------------------------- run
@@ -143,6 +217,36 @@ def cmd_run(a):
     if not os.path.isfile(draft):
         print(f"--engine {a.engine!r} has no draft_town.py", file=sys.stderr)
         return 2
+    inputs = input_record(a)
+    unknown = unknown_inputs(inputs)
+    if unknown:
+        print(f"cannot name the data this run would read ({', '.join(unknown)} unknown), so no sheet it drew "
+              f"could be rebuilt from the same data (plan C5). The bus database and the NaPTAN register need "
+              f"the feed_info.json their builders write beside them, the OpenStreetMap index its meta table "
+              f"(osm_index.py), and the engine a git checkout", file=sys.stderr)
+        return 2
+    if inputs["engine"]["modified"]:
+        print(f"WARNING --engine {a.engine!r} has modified tracked files, so its commit "
+              f"{inputs['engine']['commit']} is not exactly what draws these sheets", file=sys.stderr)
+    os.makedirs(os.path.join(a.root, "logs"), exist_ok=True)
+    out_path = os.path.join(a.root, "runs.json")
+    doc = load_json(out_path, {}) if a.resume else {}
+    meta = {"sample": os.path.abspath(a.sample), "engine": os.path.abspath(a.engine),
+            "engineCommit": inputs["engine"]["commit"], "db": os.path.abspath(a.db),
+            "feedVersion": inputs["bus"]["feedVersion"],
+            "naptan": a.naptan, "ipn": a.ipn, "osmDb": a.osm_db, "offline": a.offline, "deadProxy": a.dead_proxy,
+            "inputs": inputs}
+    prev = doc.get("_run") if a.resume else None
+    if prev and prev.get("engineCommit") != meta["engineCommit"]:
+        print(f"--resume: {out_path} was run on engine {prev.get('engineCommit')}, not "
+              f"{meta['engineCommit']}; a sample is one engine", file=sys.stderr)
+        return 2
+    if prev and prev.get("inputs") and input_identity(prev["inputs"]) != input_identity(inputs):
+        changed = [k for k in sorted(inputs)
+                   if input_identity(prev["inputs"]).get(k) != input_identity(inputs).get(k)]
+        print(f"--resume: {out_path} was run on other data ({', '.join(changed)} changed); a run is one "
+              f"set of inputs, so start a new build root", file=sys.stderr)
+        return 2
     env = dict(os.environ)
     if a.dead_proxy:
         env.update(HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9",
@@ -153,16 +257,6 @@ def cmd_run(a):
         print(f"--engine {a.engine!r}: node cannot load {', '.join(missing)} from there, so every drawn place "
               f"would fail at S5 (render.js). Run `npm ci` in the engine's make-bus-leaflet folder, or set "
               f"NODE_PATH to a node_modules installed from the same package-lock.json", file=sys.stderr)
-        return 2
-    os.makedirs(os.path.join(a.root, "logs"), exist_ok=True)
-    out_path = os.path.join(a.root, "runs.json")
-    doc = load_json(out_path, {}) if a.resume else {}
-    meta = {"sample": os.path.abspath(a.sample), "engine": os.path.abspath(a.engine),
-            "engineCommit": engine_commit(a.engine), "db": os.path.abspath(a.db), "feedVersion": feed_version(a.db),
-            "naptan": a.naptan, "ipn": a.ipn, "osmDb": a.osm_db, "offline": a.offline, "deadProxy": a.dead_proxy}
-    if a.resume and doc.get("_run") and doc["_run"].get("engineCommit") != meta["engineCommit"]:
-        print(f"--resume: {out_path} was run on engine {doc['_run'].get('engineCommit')}, not "
-              f"{meta['engineCommit']}; a sample is one engine", file=sys.stderr)
         return 2
     doc["_run"] = meta
     only = {x.strip() for x in a.only.split(",") if x.strip()}
@@ -329,6 +423,109 @@ def cmd_judge(a):
     return 0 if not to_judge else 1
 
 
+# ---------------------------------------------------------------------- gate (plan C9)
+# Nobody looks at an unattended rebuild, so a broken or partial feed would replace good sheets with
+# thin ones, or take a town's sheets down, and nobody would know. The gate compares each rebuilt
+# town with its last PUBLISHED outcome and holds a town -- its published sheets stay, and an issue
+# is opened -- when it drew sheets before and now:
+#   * stops RED, or draws none at all (refused, or failed), or
+#   * draws fewer than MIN_SHARE of the routes it drew before (plan C9: "fall by more than about half").
+# A real change -- a service withdrawn -- looks the same, which is why a held town is released by a
+# person, by name and with a reason (--release), and never by a flag that releases everything.
+MIN_SHARE = 0.5
+
+
+def gate_place(prev, cur, min_share):
+    """One town's decision: publish / unchanged / hold / none, with the reason."""
+    was = bool(prev) and prev.get("kind") == "S5"
+    now = cur.get("kind") == "S5"
+    if not was:
+        return ("publish", "new sheets" if prev is None else f"drawn now, {prev.get('kind')} before") if now \
+            else ("none", f"no sheets before or now ({cur.get('kind')})")
+    if not now:
+        why = "newly stops RED" if cur.get("kind") == "RED" else f"no longer drawn ({cur.get('kind')})"
+        return "hold", why
+    n0, n1 = len(prev.get("kept") or []), len(cur.get("kept") or [])
+    if n1 < min_share * n0:
+        lost = [r for r in prev.get("kept") or [] if r not in (cur.get("kept") or [])]
+        return "hold", f"routes fell from {n0} to {n1} (lost {', '.join(lost)})"
+    if prev.get("sheets") and prev.get("sheets") == cur.get("sheets"):
+        return "unchanged", "same sheets"
+    return "publish", f"redrawn, {n0} routes before and {n1} now"
+
+
+def issue_for(name, prev, cur, why):
+    body = (f"The unattended rebuild of **{name}** was held by the change gate: {why}.\n\n"
+            f"- Published: {prev.get('kind')}, routes {', '.join(prev.get('kept') or []) or 'none'}\n"
+            f"- Rebuilt: {cur.get('kind')}, routes {', '.join(cur.get('kept') or []) or 'none'}\n\n"
+            "The published sheets were kept. A broken or partial bus feed looks like this, and so does a "
+            "real withdrawal of services. A later rebuild that passes the gate replaces them; if the "
+            "change is real, a person releases the town by name with a reason.")
+    return {"title": f"Rebuild held: {name} - {why}", "body": body}
+
+
+def parse_releases(items):
+    out, bad = {}, []
+    for it in items or []:
+        name, sep, why = it.partition("=")
+        if not sep or not name.strip() or not why.strip():
+            bad.append(it)
+        else:
+            out[name.strip()] = why.strip()
+    return out, bad
+
+
+def cmd_gate(a):
+    releases, bad = parse_releases(a.release)
+    if bad:
+        print(f"--release takes \"<place>=<why the change is real>\"; no reason given in: {'; '.join(bad)}",
+              file=sys.stderr)
+        return 2
+    for flag, path in (("--published", a.published), ("--outcomes", a.outcomes)):
+        if not os.path.isfile(path):
+            print(f"{flag} {path!r} is not a file", file=sys.stderr)
+            return 2
+    prev, cur = load_json(a.published), load_json(a.outcomes)
+    for flag, doc in (("--published", prev), ("--outcomes", cur)):
+        if not isinstance(doc, dict):
+            print(f"{flag}: not an outcomes file (classify's output)", file=sys.stderr)
+            return 3
+    cur = {k: v for k, v in cur.items() if not k.startswith("_")}
+    if not cur:
+        print("--outcomes holds no places, so there is nothing to gate", file=sys.stderr)
+        return 3
+    unknown = sorted(set(releases) - set(cur))
+    if unknown:
+        print(f"--release names places not in this rebuild: {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    decisions, held = {}, []
+    for name, c in cur.items():
+        p = prev.get(name)
+        decision, why = gate_place(p, c, a.min_share)
+        d = {"decision": decision, "why": why}
+        if decision == "hold" and name in releases:
+            d.update(decision="publish" if c.get("kind") == "S5" else "none", released=releases[name])
+        elif decision == "hold":
+            d["issue"] = issue_for(name, p, c, why)
+            held.append(name)
+        decisions[name] = d
+    unused = sorted(n for n in releases if not decisions[n].get("released"))
+    if unused:
+        print(f"WARNING --release named {', '.join(unused)}, which the gate did not hold", file=sys.stderr)
+    out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.outcomes)), "gate.json")
+    dump_json({"_gate": {"published": os.path.abspath(a.published), "outcomes": os.path.abspath(a.outcomes),
+                         "minShare": a.min_share}, **decisions}, out)
+    tally = Counter(d["decision"] for d in decisions.values())
+    print(f"{len(decisions)} places gated -> {out}: " +
+          ", ".join(f"{k} {tally[k]}" for k in ("publish", "unchanged", "hold", "none")))
+    for name in held:
+        print(f"  HOLD {name}: {decisions[name]['why']}")
+    for name, d in decisions.items():
+        if d.get("released"):
+            print(f"  RELEASED {name}: {d['why']} -- {d['released']}")
+    return 1 if held else 0
+
+
 def print_table(o):
     t = defaultdict(Counter)
     for x in o.values():
@@ -370,8 +567,15 @@ def main(argv=None):
     j.add_argument("--verdicts", required=True)
     j.add_argument("--prev-outcomes", required=True)
     j.add_argument("--out", default=None)
+    g = sub.add_parser("gate")
+    g.add_argument("--published", required=True, help="the outcomes.json of the builds now published")
+    g.add_argument("--outcomes", required=True, help="this rebuild's outcomes.json (classify's output)")
+    g.add_argument("--min-share", type=float, default=MIN_SHARE)
+    g.add_argument("--release", action="append", default=[], metavar="PLACE=WHY",
+                   help="publish a held place anyway; repeatable, and the reason is required")
+    g.add_argument("--out", default=None, help="default gate.json beside --outcomes")
     a = ap.parse_args(argv)
-    return {"run": cmd_run, "classify": cmd_classify, "judge": cmd_judge}[a.cmd](a)
+    return {"run": cmd_run, "classify": cmd_classify, "judge": cmd_judge, "gate": cmd_gate}[a.cmd](a)
 
 
 if __name__ == "__main__":

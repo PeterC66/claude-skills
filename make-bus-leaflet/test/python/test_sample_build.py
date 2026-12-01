@@ -159,5 +159,175 @@ class TestJudge(Base):
         self.assertIn("TO JUDGE Census: kind: 'S5' -> 'census'", out)
 
 
+class Inputs(unittest.TestCase):
+    """C5: a run names its data, read from each input's own record, or refuses."""
+
+    def setUp(self):
+        import sqlite3
+        import subprocess
+        self.tmp = tempfile.mkdtemp()
+        j = lambda *p: os.path.join(self.tmp, *p)
+        for d in ("bods", "naptan", "ons", "osm", "engine", "root"):
+            os.makedirs(j(d))
+        self.db, self.naptan, self.ipn, self.osm = (j("bods", "bus.sqlite"), j("naptan", "naptan.sqlite"),
+                                                    j("ons", "IPN_GB_2024.csv"), j("osm", "x.osm.sqlite"))
+        for f in (self.db, self.naptan):
+            open(f, "w").close()
+        with open(self.ipn, "wb") as fh:
+            fh.write(b"name\nHere\n")
+        self.write(j("bods", "feed_info.json"), {"built": "2026-12-01 12:28", "feed_info": {"feed_version": "F1"}})
+        self.write(j("naptan", "feed_info.json"), {"builtAt": "2026-11-30T10:44:56Z", "stops": 3})
+        con = sqlite3.connect(self.osm)
+        con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.executemany("INSERT INTO meta VALUES (?,?)", [("osm_base", "2026-11-28T21:20:38Z"), ("source", "e.pbf")])
+        con.commit()
+        con.close()
+        self.engine = j("engine")
+        open(os.path.join(self.engine, "draft_town.py"), "w").close()
+        git = lambda *a: subprocess.run(["git", "-C", self.engine, *a], check=True, capture_output=True)
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "e")
+        self.sample = j("sample.csv")
+        with open(self.sample, "w", encoding="utf-8") as fh:
+            fh.write(SAMPLE)
+        self.root = j("root")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, p, obj):
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh)
+
+    def args(self, *extra):
+        return ["run", "--sample", self.sample, "--engine", self.engine, "--root", self.root, "--db", self.db,
+                "--naptan", self.naptan, "--ipn", self.ipn, "--osm-db", self.osm, *extra]
+
+    def record(self):
+        return sb.input_record(sb.main.__globals__["argparse"].Namespace(
+            db=self.db, naptan=self.naptan, ipn=self.ipn, osm_db=self.osm, engine=self.engine))
+
+    def run_quiet(self, argv):
+        err = io.StringIO()
+        from contextlib import redirect_stderr
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            return sb.main(argv), err.getvalue()
+
+    def test_each_input_is_named_by_its_own_record(self):
+        import hashlib
+        r = self.record()
+        self.assertEqual(r["bus"]["feedVersion"], "F1")
+        self.assertEqual(r["naptan"]["builtAt"], "2026-11-30T10:44:56Z")
+        self.assertEqual(r["osm"]["osmBase"], "2026-11-28T21:20:38Z")
+        self.assertEqual(r["ons"]["sha256"], hashlib.sha256(b"name\nHere\n").hexdigest())
+        self.assertEqual(len(r["engine"]["commit"]), 40)
+        self.assertEqual(r["engine"]["modified"], False)
+        self.assertEqual(sb.unknown_inputs(r), [])
+
+    def test_a_run_whose_data_cannot_be_named_is_refused(self):
+        import sqlite3
+        con = sqlite3.connect(self.osm)
+        con.execute("DELETE FROM meta WHERE key = 'osm_base'")
+        con.commit()
+        con.close()
+        code, err = self.run_quiet(self.args())
+        self.assertEqual(code, 2)
+        self.assertIn("osm.osmBase unknown", err)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "runs.json")))
+
+    def test_a_resume_on_other_data_is_refused(self):
+        rec = self.record()
+        rec["ons"]["sha256"] = "0" * 64
+        self.write(os.path.join(self.root, "runs.json"), {"_run": {"engineCommit": rec["engine"]["commit"],
+                                                                     "inputs": rec}})
+        code, err = self.run_quiet(self.args("--resume"))
+        self.assertEqual(code, 2)
+        self.assertIn("ons changed", err)
+
+    def test_the_same_data_at_another_path_is_the_same_identity(self):
+        a, b = self.record(), self.record()
+        b["bus"]["path"] = "elsewhere"
+        self.assertEqual(sb.input_identity(a), sb.input_identity(b))
+        b["bus"]["feedVersion"] = "F2"
+        self.assertNotEqual(sb.input_identity(a), sb.input_identity(b))
+
+
+def outcome(kind, kept=(), sheets=None):
+    return {"kind": kind, "kept": list(kept), "sheets": sheets or ({"internal.svg": "a"} if kind == "S5" else {})}
+
+
+class Gate(unittest.TestCase):
+    """C9: a rebuild that loses a town's sheets, or most of its routes, is held."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def gate(self, published, rebuilt, *extra):
+        pp, op = os.path.join(self.tmp, "published.json"), os.path.join(self.tmp, "outcomes.json")
+        for p, o in ((pp, published), (op, rebuilt)):
+            with open(p, "w", encoding="utf-8") as fh:
+                json.dump(o, fh)
+        from contextlib import redirect_stderr
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = sb.main(["gate", "--published", pp, "--outcomes", op, *extra])
+        g = None
+        if os.path.exists(os.path.join(self.tmp, "gate.json")):
+            with open(os.path.join(self.tmp, "gate.json"), encoding="utf-8") as fh:
+                g = json.load(fh)
+        return code, g, out.getvalue() + err.getvalue()
+
+    def test_a_town_that_newly_stops_red_is_held(self):
+        code, g, out = self.gate({"A": outcome("S5", "1234")}, {"A": outcome("RED", "1234")})
+        self.assertEqual(code, 1)
+        self.assertEqual(g["A"]["decision"], "hold")
+        self.assertIn("newly stops RED", g["A"]["why"])
+        self.assertIn("Rebuild held: A", g["A"]["issue"]["title"])
+
+    def test_a_town_that_draws_no_sheets_now_is_held(self):
+        code, g, _ = self.gate({"A": outcome("S5", "12")}, {"A": outcome("census")})
+        self.assertEqual((code, g["A"]["decision"]), (1, "hold"))
+        self.assertIn("no longer drawn (census)", g["A"]["why"])
+
+    def test_routes_falling_by_more_than_half_are_held(self):
+        code, g, _ = self.gate({"A": outcome("S5", ["1", "2", "3", "4", "5"])},
+                               {"A": outcome("S5", ["1", "2"], {"internal.svg": "b"})})
+        self.assertEqual((code, g["A"]["decision"]), (1, "hold"))
+        self.assertIn("routes fell from 5 to 2 (lost 3, 4, 5)", g["A"]["why"])
+
+    def test_routes_falling_by_half_exactly_are_published(self):
+        code, g, _ = self.gate({"A": outcome("S5", "1234")}, {"A": outcome("S5", "12", {"internal.svg": "b"})})
+        self.assertEqual((code, g["A"]["decision"]), (0, "publish"))
+
+    def test_the_same_sheets_are_unchanged_and_a_new_town_is_published(self):
+        code, g, out = self.gate({"A": outcome("S5", "12"), "C": outcome("RED")},
+                                 {"A": outcome("S5", "12"), "B": outcome("S5", "1"), "C": outcome("RED")})
+        self.assertEqual(code, 0, out)
+        self.assertEqual({k: v["decision"] for k, v in g.items() if not k.startswith("_")},
+                         {"A": "unchanged", "B": "publish", "C": "none"})
+
+    def test_a_release_needs_a_name_and_a_reason(self):
+        pub, new = {"A": outcome("S5", "1234")}, {"A": outcome("S5", "1", {"internal.svg": "b"})}
+        code, _, out = self.gate(pub, new, "--release", "A")
+        self.assertEqual(code, 2)
+        self.assertIn("no reason given", out)
+        code, _, _ = self.gate(pub, new, "--release", "Z=gone")
+        self.assertEqual(code, 2)
+        code, g, out = self.gate(pub, new, "--release", "A=the 2, 3 and 4 were withdrawn on 1 Dec")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(g["A"]["decision"], "publish")
+        self.assertEqual(g["A"]["released"], "the 2, 3 and 4 were withdrawn on 1 Dec")
+        self.assertNotIn("issue", g["A"])
+
+    def test_an_empty_rebuild_is_not_a_pass(self):
+        code, _, out = self.gate({"A": outcome("S5", "1")}, {})
+        self.assertEqual(code, 3)
+        self.assertIn("nothing to gate", out)
+
+
 if __name__ == "__main__":
     unittest.main()

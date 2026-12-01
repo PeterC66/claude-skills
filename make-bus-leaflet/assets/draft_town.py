@@ -686,12 +686,32 @@ def checked_centre(town, ons, district, naptan, ipn, db):
     return f"{r['centre'][0]},{r['centre'][1]}", r
 
 
-def refuse_at_s1(town_dir, town, what, lines):
+# A ROAD BOX TOO BIG TO DRAW FROM (buses-data plan, the fourth sample, 30 November).
+# Thetford's coaches reach London and Cambridge at their next stop, so the box the
+# roads were pulled for was 175 km square, the answer was 721 MB, and the build crashed
+# in Node after 614 s. Over the 105 builds of the fourth and fifth samples Thetford's
+# box was 30,753 km2 and the next largest 1,772 km2 (Billingborough), with no answer
+# over 24 MB, so the line sits well clear of every build that drew.
+MAX_ROADS_BOX_KM2 = 5000
+
+
+def roads_box_km2(query):
+    """(area in km2, "N x M km") of the bbox in a pull_roads.js Overpass query."""
+    m = re.search(r"\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\);out", query)
+    if not m:
+        raise SystemExit("pull_roads.js --print-query printed a query with no box: " + query[:200])
+    s_, w, n, e = (float(x) for x in m.groups())
+    h = (n - s_) * 111.2
+    wd = (e - w) * 111.2 * math.cos(math.radians((n + s_) / 2))
+    return h * wd, f"{h:.0f} x {wd:.0f} km"
+
+
+def refuse_at_s1(town_dir, town, what, lines, stage="S1"):
     """Stop a draft after S1, with DRAFT-REVIEW.md saying why, and exit 1 -- the code a
     refused build has always exited with (the S4 gate, the T6 checks)."""
     review = os.path.join(town_dir, "DRAFT-REVIEW.md")
     with open(review, "w", encoding="utf-8") as fh:
-        fh.write(f"# DRAFT REVIEW -- {town}\n\n> **REFUSED at S1 ({what}).** Nothing was "
+        fh.write(f"# DRAFT REVIEW -- {town}\n\n> **REFUSED at {stage} ({what}).** Nothing was "
                  f"drawn.\n\n" + "\n".join(f"- {ln}" for ln in lines) + "\n")
     print(f"REFUSED ({what}) -- see {review}")
     sys.exit(1)
@@ -2026,14 +2046,25 @@ def main():
     # Overpass fails transiently under repeated use (it 429s/times out, then works
     # on the next attempt). Unattended, a single blip would otherwise strand a
     # half-built town, so retry with a backoff before giving up.
+    # The road box is asked for before anything is pulled, and a box too big to draw
+    # from is refused (see roads_box_km2).
+    q = [ln for ln in node("pull_roads.js", "--print-query", cwd=s2).splitlines()
+         if ln.startswith("[out:json]")]
+    if len(q) != 1:
+        raise SystemExit("pull_roads.js --print-query printed no single query")
+    box_km2, box_wide = roads_box_km2(q[0])
+    if box_km2 > MAX_ROADS_BOX_KM2:
+        refuse_at_s1(town_dir, a.town, "road box too big", [
+            f"The roads the routes need span {box_wide}, {box_km2:,.0f} km2; a build refuses "
+            f"more than {MAX_ROADS_BOX_KM2:,} km2.",
+            "The box is the in-town stops plus each route's next stop beyond the town "
+            "(match_cfg.json reachExtend); a coach or express whose next stop is a city far "
+            "away stretches it. The stops that did it are in pull_roads.js's reachExtend lines."],
+            stage="S2")
     if a.osm_db:
         # The same question pull_roads.js would send, asked of the local index; the
         # answer carries its query, and pull_roads.js refuses one for another box.
         print("pulling road graph (local OSM index)...")
-        q = [ln for ln in node("pull_roads.js", "--print-query", cwd=s2).splitlines()
-             if ln.startswith("[out:json]")]
-        if len(q) != 1:
-            raise SystemExit("pull_roads.js --print-query printed no single query")
         overpass(q[0], os.path.join(s2, "_roads_osm.json"))
         node("pull_roads.js", "--from-json", "_roads_osm.json", cwd=s2)
     else:

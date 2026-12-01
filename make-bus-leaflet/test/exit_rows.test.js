@@ -2,7 +2,7 @@
 // plan, the fifth sample, 1 December 2026).
 const test = require('node:test');
 const assert = require('node:assert');
-const { capExitRows } = require('../assets/exit_rows');
+const { capExitRows } = require('./_engine.js').load('exit_rows.js');
 
 const row = (label, ...rs) => ({ label, ms: rs.map(r => ({ r })) });
 const eastFarleigh = () => [row('Tunbridge Wells', '6', '7'), row('Pembury', '6X'), row('Five Oak Green', '506'),

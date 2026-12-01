@@ -2228,6 +2228,53 @@ MUTATIONS = [
      "find": "    name = re.sub(r\"\\s*\\(.*\\)\", \"\", town).strip()\n    r = centre_check.resolve(",
      "to": "    name = town\n    r = centre_check.resolve("},
 
+    # national_feed_build.py -- the one bus database per feed version (buses-data plan, stage B, 1 Dec 2026)
+    {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
+     "what": "the trips(trip_id) index is left out again, and a build takes ten minutes instead of seconds (T4's false start)",
+     "find": "    \"CREATE INDEX ix_trips_id ON trips(trip_id)\",\n",
+     "to": ""},
+
+    {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
+     "what": "a trip calling only at rail and tram stops is kept, so the database is no longer the samples' superset",
+     "find": "        if not r[si].startswith(NATIONAL_AREA):",
+     "to": "        if True:"},
+
+    {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
+     "what": "stops are kept by area as well as by trip, so a route is cut at the edge of an area",
+     "find": "    load(\"stops\", lambda r: r[0] in stop_ids)",
+     "to": "    load(\"stops\", lambda r: r[0] in stop_ids and not r[0].startswith(\"25\"))"},
+
+    {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
+     "what": "a feed version already built is rebuilt over, so two builds can point at a database being rewritten",
+     "find": "    if os.path.exists(final) and not force:",
+     "to": "    if False:"},
+
+    {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
+     "what": "a feed with no version is built into a folder with no name",
+     "find": "    if not version:\n",
+     "to": "    if False:\n"},
+
+    # sample_build.py -- the one driver for a sample or the national run
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "a T6 refusal with a FAIL is read as a sanity refusal, so the band table moves places between columns",
+     "find": "        kind = \"T6\" if any(v in (\"FAIL\", \"BLIND\") for v, _ in t6) else \"sanity\"",
+     "to": "        kind = \"sanity\""},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "judge carries a verdict onto a sheet whose bytes changed, so an old 'usable' is claimed for a new drawing",
+     "find": "            elif ph != cur.get(\"sheets\"):",
+     "to": "            elif False:"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "every date on a sheet is masked, not only the build stamp, so a changed service date passes as unchanged",
+     "find": "    (re.compile(r\"build (\\d+\\.\\d+) · \\d{1,2} [A-Z][a-z]{2} \\d{4}\"), r\"build \\1 · <date>\"),",
+     "to": "    (re.compile(r\"\\d{1,2} [A-Z][a-z]{2} \\d{4}\"), \"<date>\"),"},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "an older S4 run's sheets are hashed, not the newest, so a rebuild is judged on what it replaced",
+     "find": "    for d in runs[-1:]:",
+     "to": "    for d in runs[:1]:"},
+
 ]
 
 

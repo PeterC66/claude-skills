@@ -2441,6 +2441,22 @@ if(IR && TRIM){
     // Keep the whole 3.0 mm badge inside the drawing frame.
     const groups=[], gi2={};                   // same "to X" text -> one shared row
     for(const m of ms){ const k=m.label||''; if(!(k in gi2)){ gi2[k]=groups.length; groups.push({label:m.label,ms:[]}); } groups[gi2[k]].ms.push(m); }
+    /* design.exitRowsMax (buses-data plan, the fifth sample, 1 December 2026): at most
+     * this many destination rows at one exit. East Farleigh's west exit stacked five,
+     * "to Tunbridge Wells", "to Pembury", "to Five Oak Green", "to Larkfield" and "to
+     * Kings Hill", each with its badges, down the frame edge. Above the cap the rows
+     * served by fewest routes become one last row, its badges together and its
+     * caption "to A, B & more"; the external sheet names every destination. The
+     * drafter sets it; absent, every row is drawn as before. */
+    const ERM=DESIGN.exitRowsMax;
+    if(Number.isInteger(ERM) && ERM>=2 && groups.length>ERM){
+      const rank=groups.map((g,i)=>({g,i})).sort((a,b)=>b.g.ms.length-a.g.ms.length || a.i-b.i);
+      const keep=new Set(rank.slice(0,ERM-1).map(x=>x.g));
+      const rest=groups.filter(g=>!keep.has(g)), names=rest.map(g=>g.label).filter(Boolean);
+      const label=names.length<=2 ? names.join(' & ') : names.slice(0,2).join(', ')+' & more';
+      const merged={label:label||null, ms:rest.flatMap(g=>g.ms)};
+      groups.splice(0, groups.length, ...groups.filter(g=>keep.has(g)), merged);
+    }
     // A row is centred on bx and spreads (n-1)/2*BS each way, so clamping the
     // CENTRE to the frame is not enough once a bundled family puts 3+ badges in
     // one row: High Wycombe's six-badge "to Loudwater & Beaconsfield" row ran

@@ -450,7 +450,34 @@ class PlaceNamer:
             cur = m.group(1)
         if town and cur == town:
             return nm, ok
+        # NOR TO THE TOWN'S OWN PARENT, unless that is a town in its own right. NaPTAN
+        # files every Malvern suburb, Great Malvern included, under "The Malverns", which
+        # is no built-up area but an umbrella name. So Great Malvern's 42 to Malvern Link
+        # and its 334 to Malvern Wells were both lifted to "The Malverns", and the sheet
+        # printed two boxes with one name on opposite sides of town (the fifth sample,
+        # 1 December). A route from Hartford to a Huntingdon suburb still says
+        # Huntingdon, because Huntingdon is a built-up area.
+        if town and cur in self.ancestors(town) and not any(
+                r[2] == "BUA" for r in self._ons(cur, lat, lon)):
+            return nm, ok
         return cur, True
+
+    def ancestors(self, town):
+        """Every NaPTAN parent above `town`, in any administrative area that files it."""
+        if not hasattr(self, "_ancestors"):
+            self._ancestors = {}
+        if town not in self._ancestors:
+            out = set()
+            for (area, loc), par in self.parent_of.items():
+                if loc != town:
+                    continue
+                cur, seen = par, {loc}
+                while cur and cur not in seen:
+                    seen.add(cur)
+                    out.add(cur)
+                    cur = self.parent_of.get((area, cur))
+            self._ancestors[town] = out
+        return self._ancestors[town]
 
     def label(self, stop_id, lat, lon, fallback=""):
         """A human-facing label; appends ' <check>' when the name isn't a
@@ -809,6 +836,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     # Yatton's X10 goes to Bristol, not to Southmead. If the town is already a tick on
     # the road -- the bus crosses Bristol's centre and ends in a suburb beyond it --
     # that tick moves to the end rather than printing twice.
+    own = places[-1]
     if sure[places[-1]]:
         a = stop_of[places[-1]]
         top, _ok = namer.terminus(a, ll[a][0], ll[a][1], town=town)
@@ -833,7 +861,9 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     places = [p if sure[p] else f"{p} <check>" for p in places]
     bearing = _bearing(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1])
     return {"label": places[-1], "stops": places, "bearing": round(bearing),
-            "fromStop": origin, "toStop": end}
+            "fromStop": origin, "toStop": end,
+            # The end's own name before the lift, for one_box_per_destination
+            "endOwn": own if sure[own] else None}
 
 
 SAME_ROAD_DEG = 30       # two ends of one route this close in bearing are one road
@@ -1316,6 +1346,22 @@ def one_box_per_destination(externals):
             continue
         box["members"].append(e)
         box["_bearings"].append(e["bearing"])
+    # ONE NAME, ONE BOX (the fifth sample, 1 December). A name kept apart above would
+    # still print twice, which a reader takes for two ways to one place. Where a box's
+    # name was lifted to a parent, it goes back to its own end's name (Great Malvern's
+    # "The Malverns" twice was Malvern Link and Malvern Wells); where that cannot make
+    # the names differ, both stay and kept_apart says so for review.
+    for label, group in boxes.items():
+        if len(group) < 2:
+            continue
+        owns = [b["entry"].get("_own") for b in group]
+        if all(o and o != label for o in owns) and len(set(owns)) == len(owns) and                 not any(o in boxes for o in owns):
+            for b, o in zip(group, owns):
+                e = b["entry"]
+                e["label"] = o
+                e["stops"] = [p for p in e["stops"][:-1] if p != o] + [o]
+            apart.append(f"{label}: two sides of town, so each box takes its own end's name: "
+                         f"{', '.join(owns)}")
     result = []
     for item in out:
         if not isinstance(item, dict) or "members" not in item:
@@ -2082,7 +2128,8 @@ def main():
             for arm in [sp, *sp.get("arms", [])]:
                 externals.append({"route": r, "label": arm["label"], "days": svc.get("days", ""),
                                   "bearing": arm["bearing"], "side": "up", "stops": arm["stops"],
-                                  "_from": arm["fromStop"], "_to": arm["toStop"]})
+                                  "_from": arm["fromStop"], "_to": arm["toStop"],
+                                  "_own": arm.get("endOwn")})
                 if "<check>" in arm["label"]:
                     unnamed.append(f"external spoke {r} -> {arm['label']}")
             primary_of[r] = externals[-1 - len(sp.get("arms", []))]
@@ -2181,7 +2228,7 @@ def main():
         times_left.extend(f"{r} to {e['label']}: {why}" for r, why in whys)
     con.close()
     for e in externals:
-        e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None)
+        e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None); e.pop("_own", None)
     pin_north(draft)
     frame_the_town(draft)
     # NOT SHOWN, DECLARED. A panel route with no stop in town has nothing to draw, and

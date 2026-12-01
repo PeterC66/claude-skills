@@ -1674,5 +1674,25 @@ class ABoxWithAnUntimedBusPrintsNoTime(unittest.TestCase):
                          (None, [("9", "no trips")]))
 
 
+class ThePublicPageAddress(unittest.TestCase):
+    """public_page() is the town page's address printed on every unattended sheet
+    (engine 1.0.1). The static site (buses-data plan C11) must make the same address
+    from the same name, so the rule is pinned here, and two places of one name stay apart
+    through their bracketed district."""
+
+    def test_the_bracketed_district_keeps_two_places_of_one_name_apart(self):
+        self.assertEqual(dt.public_page("Wootton (Bedford)"), "busmaps.uk/wootton-bedford")
+        self.assertNotEqual(dt.public_page("Wootton (Bedford)"), dt.public_page("Wootton (West Northamptonshire)"))
+
+    def test_apostrophes_ampersands_and_accents_become_plain_words(self):
+        self.assertEqual(dt.public_page("Bishop's Castle"), "busmaps.uk/bishops-castle")
+        self.assertEqual(dt.public_page("Queen’s Hills"), "busmaps.uk/queens-hills")
+        self.assertEqual(dt.public_page("Brize Norton & Carterton"), "busmaps.uk/brize-norton-and-carterton")
+        self.assertEqual(dt.public_page("Tarleton and Hesketh Bank"), "busmaps.uk/tarleton-and-hesketh-bank")
+
+    def test_the_release_is_a_dotted_number(self):
+        self.assertRegex(dt.ENGINE_RELEASE, r"^\d+\.\d+(\.\d+)?$")
+
+
 if __name__ == "__main__":
     unittest.main()

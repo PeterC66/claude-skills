@@ -174,7 +174,8 @@ def cmd_run(a):
             continue
         cmd = [sys.executable, draft, town, "--region", r["district"], "--district", r["district"],
                "--ons", f"{r['lat']},{r['lon']}", "--buses-root", a.root, "--db", a.db,
-               "--naptan", a.naptan, "--ipn", a.ipn, "--osm-db", a.osm_db]
+               "--naptan", a.naptan, "--ipn", a.ipn, "--osm-db", a.osm_db,
+               "--page-name", r["name"]]   # the full name makes the sheet's page address (engine 1.0.1)
         if a.offline:
             cmd.append("--offline")
         log = os.path.join(a.root, "logs", f"{town}.log")

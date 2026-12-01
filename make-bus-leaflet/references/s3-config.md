@@ -27,6 +27,10 @@ Prints in the footer as `cross-checked at bustimes.org (August 2026)`. Set it fr
 
 Why: on the Phase 1 zero-touch trial (buses-data `Development Docs/phase1-zero-touch-trial_2026-11-28.md`), every one of the twenty unattended sheet pairs credited a bustimes.org cross-check that never ran, and none carried the watermark `draft_town.py`'s docstring had promised since August — while twelve of them told a reader something false.
 
+## `publicSheet` — the sheet the public catalogue publishes (engine 1.0.1)
+
+`"publicSheet": { "page": "busmaps.uk/<slug>", "release": "1.0.1", "generated": "1 December 2026" }`, read only together with `unreviewedDraft: true`, turns an unattended draft into the public sheet Peter agreed on 1 December 2026 (buses-data plan "Every English town, unattended", decision 3, C6): no watermark; first footer line *Generated automatically on <generated> from the Bus Open Data Service (Open Government Licence v3.0) and OpenStreetMap. Not checked by a person.*; one sentence on both sheets, *Check live times and fares with the operator or at bustimes.org.*; the right-hand stamp *Map: CC BY 4.0 · engine <release>*; and *· Spotted a mistake? <page>* after *Valid from*. `draft_town.py` writes `page` (from `public_page()` of `--page-name`, the catalogue name with its bracketed district) and `release` (`ENGINE_RELEASE`); `stage.js stamps` writes `generated` from the S4 run folder's date, and a generator refuses a public sheet without it. Deleting `unreviewedDraft` at a real S1 pass makes the key inert, so a checked sheet never says "not checked by a person". Absent ⇒ byte-identical. A sheet carries only text that should never need changing, because changing it means rebuilding every sheet; anything that may change belongs on the town page.
+
 ## Everything town-specific is a `routes.json` key (the generators have NO town literals)
 The config-driven keys the generators read (2026-06-07 — the per-town code edits were all lifted into config; `bootstrap_town.py` drafts most of them):
 - **`routeOrder`** — internal draw order (default = palette key order).

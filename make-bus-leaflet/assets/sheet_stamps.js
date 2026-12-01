@@ -67,6 +67,10 @@ function stampSheetVersion(routesPath, runDirName) {
   try { rj = JSON.parse(fs.readFileSync(routesPath, 'utf8')); } catch (e) { return null; }
   rj.design = rj.design || {};
   rj.design.sheetVersion = stamp;
+  // routes.json publicSheet (page.js, engine 1.0.1): the date the public footer prints,
+  // "1 December 2026", from the same run-dir name, so the sheet stays a function of its
+  // config. Written only where draft_town.py asked for a public sheet.
+  if (rj.publicSheet && typeof rj.publicSheet === 'object') rj.publicSheet.generated = generatedDate(runDirName);
   fs.writeFileSync(routesPath, JSON.stringify(rj, null, 2) + '\n');
   return stamp;
 }
@@ -83,4 +87,12 @@ function missingStamps(routesJson) {
   return miss;
 }
 
-module.exports = { buildStamp, stampSheetVersion, missingStamps };
+const _MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+  'October', 'November', 'December'];
+/** `1 December 2026` from a run dir named `v1.0_2026-12-01_1611`, or null. */
+function generatedDate(runDirName) {
+  const m = /v[\d.]+_(\d{4})-(\d{2})-(\d{2})/.exec(String(runDirName || ''));
+  return m ? `${+m[3]} ${_MONTH[+m[2] - 1]} ${m[1]}` : null;
+}
+
+module.exports = { buildStamp, stampSheetVersion, missingStamps, generatedDate };

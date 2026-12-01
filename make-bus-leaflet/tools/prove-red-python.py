@@ -2174,6 +2174,60 @@ MUTATIONS = [
      "find": "    if not near:\n        return None",
      "to": "    if not near:\n        return []"},
 
+    # --------------------------------------------------- the centre check (stage B)
+    # buses-data plan "Every English town, unattended": T2's check, bounded after the
+    # fourth sample drew Hardwick 36.5 km away, moved into the engine on 1 Dec 2026 so
+    # draft_town.py --ons runs it. Each case undoes one clause of the rule.
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a same-name locality in another district counts as the place's own, so Hardwick is drawn in Banbury again (fourth sample)",
+     "find": "        if lad is not None and lad.lower() not in districts:",
+     "to": "        if False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "the move is bounded at 50 km, not 5, so a namesake across the county is taken for the place",
+     "find": "MAX_MOVE_KM = 5.0",
+     "to": "MAX_MOVE_KM = 50.0"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "every ONS point agrees with its name, so Bedlington is drawn round Bedlington Station again (T2)",
+     "find": "    if in_own >= AGREE_OF_FIVE:",
+     "to": "    if in_own >= 0:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "any distance is worth moving, so a centroid the anchor search already covers is traded for another approximation",
+     "find": "        if own[\"km_from_ons\"] > MOVE_KM:",
+     "to": "        if own[\"km_from_ons\"] > 0:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a \"Town Centre\" child is not preferred to the bare name, so the nearer suburb of the name wins",
+     "find": "\"_rank\": (0 if v[\"name\"].lower() != name.lower() else 1, d)",
+     "to": "\"_rank\": (0, d)"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "no place is large, so Nuneaton is drawn round Callendar Farm again (fourth sample)",
+     "find": "    if own[\"spread_km\"] > SPREAD_KM and own[\"stops\"] >= LARGE_STOPS:",
+     "to": "    if False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a large place's hub must be 5 km off before it moves, so a bus station 2 km from the centroid is left off the sheet",
+     "find": "            if d > HUB_MOVE_KM:",
+     "to": "            if d > 5:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "an inactive stop counts, so a locality with no live stop is taken for the place's own",
+     "find": "where Status='active' and lat is not null",
+     "to": "where lat is not null"},
+
+    {"suite": "test_centre_check.py", "file": "draft_town.py",
+     "what": "a refused centre does not stop the draft, which goes on with no centre at all",
+     "find": "        print(f\"REFUSED (centre check) -- {r['why']}. Nothing was drafted.\")\n        sys.exit(1)",
+     "to": "        print(f\"REFUSED (centre check) -- {r['why']}. Nothing was drafted.\")"},
+
+    {"suite": "test_centre_check.py", "file": "draft_town.py",
+     "what": "a sample's bracketed suffix is looked up as part of the name, so \"Tye Green (Colchester)\" finds no locality and is never checked",
+     "find": "    name = re.sub(r\"\\s*\\(.*\\)\", \"\", town).strip()\n    r = centre_check.resolve(",
+     "to": "    name = town\n    r = centre_check.resolve("},
+
 ]
 
 

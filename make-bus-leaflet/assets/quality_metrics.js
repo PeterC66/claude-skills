@@ -953,7 +953,7 @@ function analyse(svgPath) {
   // Ramsey's "River Nene (Old Course)" is 82 mm from the river, on the sheet
   // whose write-up records it as having been moved "onto the river it names".
   // It was moved out of the corner. Nothing checked where it landed.
-  const FEAT_STROKE = { river: '#9ec9e8', canal: '#7fb0d8', railway: '#333333', road: '#e6a532', generic: '#999999' };
+  const FEAT_STROKE = { river: '#9ec9e8', canal: '#7fb0d8', railway: '#333333', road: '#8c8c8c', generic: '#999999' };
   const strandedFeatures = [];
   // ONLY on sheets that draw features. `features[]` belongs to the town, but the
   // radial spider draws no river and no railway, so measuring it there reported

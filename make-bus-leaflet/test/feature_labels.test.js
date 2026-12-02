@@ -25,7 +25,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { featureLabels } = require('./_engine.js').load('feature_labels.js');
+const { featureLabels, isSign, signGeom } = require('./_engine.js').load('feature_labels.js');
+const FONT = require('./_engine.js').load('font_metrics.js');
 
 const FRAME = { MX0: 10, MY0: 10, MX1: 190, MY1: 180 };
 
@@ -46,6 +47,7 @@ function make(over = {}) {
     inCore: () => false,
     FOOTER_SAFE: true,
     FOOTER_PLATE_TOP: 195.16,
+    FONT,
   }, FRAME, over));
   return { draw, out, refused, warned, svg: () => out.join('\n') };
 }
@@ -235,4 +237,90 @@ test('the text is escaped, because a feature name comes from config', () => {
   const a = make();
   a.draw(river({ label: 'Ouse & <Nene>' }));
   assert.match(a.svg(), />Ouse &amp; &lt;Nene>/);
+});
+
+// ---------------------------------------------------------------- the road sign
+test('a ROAD is named with a sign box — black on white — and a river keeps its blue italic', () => {
+  /* The drafter gave every feature the canal's blue italic, so "A329" read as a
+   * stream (Wokingham, 2026-12-02). The road's own labelColor is IGNORED by the
+   * sign: drafted maps carry #7fb0d8 on their roads, and honouring it would put
+   * the water colour straight back. */
+  assert.strictEqual(isSign({ type: 'road' }), true);
+  assert.strictEqual(isSign({ type: 'river' }), false);
+  assert.strictEqual(isSign({ type: 'road', labelStyle: 'text' }), false, 'a town can ask for plain text back');
+  const a = make();
+  a.draw(river({ key: 'a329', type: 'road', label: 'A329', labelColor: '#7fb0d8', labelPos: { x: 105, y: 90 } }));
+  const svg = a.svg();
+  assert.match(svg, /<rect [^>]*fill="#ffffff" stroke="#222222"/, 'a white plate with a dark edge');
+  assert.match(svg, /<text [^>]*font-weight="bold"[^>]*fill="#111111">A329<\/text>/);
+  assert.doesNotMatch(svg, /7fb0d8|font-style="italic"/, 'no water colour and no italic on a road');
+  const b = make();
+  b.draw(river());
+  assert.match(b.svg(), /font-style="italic"[^>]*fill="#7fb0d8">Great Ouse/);
+});
+
+test('a hand-placed sign honours the anchor: start, middle and end put the plate where the name was', () => {
+  const g = signGeom('A47', FONT);
+  const at = (anchor) => {
+    const a = make({ featOv: () => ({ label: anchor ? { anchor } : {} }) });
+    a.draw(river({ key: 'a47', type: 'road', label: 'A47', labelPos: { x: 100, y: 90 } }));
+    const r = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/.exec(a.svg());
+    return { x0: +r[1], x1: +r[1] + +r[3] };
+  };
+  const start = at(null), mid = at('middle'), end = at('end');
+  assert.ok(Math.abs(start.x0 - (100 - 0.8)) < 0.02, 'start: the plate opens just left of x');
+  assert.ok(Math.abs((mid.x0 + mid.x1) / 2 - 100) < 0.02, 'middle: the plate is centred on x');
+  assert.ok(Math.abs(end.x1 - (100 + 0.8)) < 0.02, 'end: the plate closes just right of x');
+  assert.ok(Math.abs(start.x1 - start.x0 - g.w) < 0.02);
+});
+
+test('an AUTO sign is drawn centred on the solved point, not on the text baseline', () => {
+  const a = make({ isAuto: () => true, autoPos: { a329: { x: 50, y: 60.9, cx: 50, cy: 60 } } });
+  a.draw(river({ key: 'a329', type: 'road', label: 'A329', labelPos: 'auto' }));
+  const r = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(a.svg());
+  assert.ok(Math.abs(+r[1] + +r[3] / 2 - 50) < 0.02 && Math.abs(+r[2] + +r[4] / 2 - 60) < 0.02);
+});
+
+// ---------------------------------------------------------------- auto siting
+// A road along y=100 from x=20 to x=180. The left part, x<110, lies under a bus
+// route: that is Wokingham's A321 under route 121, reduced. The siting must name
+// the stretch a reader can SEE, and only fall back to buried ink when none shows.
+const { autoFeatureSiting } = require('./_engine.js').load('feature_labels.js');
+const ROAD = [[[20, 100], [180, 100]]];
+function siter(buried) {
+  const clear = { ink: { cover: () => 0 } };
+  return autoFeatureSiting({
+    featSegs: () => ROAD, featStyle: () => ({ width: 2.2, stroke: '#8c8c8c' }), FONT,
+    LAB: { items: [] }, inCore: () => false, overlaps: () => false,
+    autoInk: () => clear, autoInkBut: () => clear, autoRouteInk: () => ({ any: buried }),
+    MX0: 10, MY0: 10, MX1: 190, MY1: 180,
+  });
+}
+const road = { key: 'a321', type: 'road', label: 'A321', labelPos: 'auto' };
+
+test('auto siting names the VISIBLE stretch of a feature, not the longest buried one', () => {
+  const got = siter((b) => b[0] < 110)(road, 'A321', 4);
+  assert.ok(got, 'a spot was found');
+  assert.ok(got.cx >= 110, `the sign sits on the visible road (x=${got.cx.toFixed(1)}), not under the route`);
+  assert.strictEqual(got.cy, 100, 'a sign goes ON its own road first');
+});
+
+test('CONTROL: with nothing buried the same road is named at its middle', () => {
+  /* Without this the test above passes on a siter that always chooses the right-hand
+   * end. With no route ink the whole road is visible and the middle wins. */
+  const got = siter(() => false)(road, 'A321', 4);
+  assert.ok(Math.abs(got.cx - 100) < 1.5, `middle of the road, got x=${got.cx.toFixed(1)}`);
+});
+
+test('a feature wholly under a route still gets its name, from the whole geometry', () => {
+  /* Leyburn's A684 runs entirely under route 155: no stretch is visible, and the
+   * name of the road the bus is on is still worth printing. */
+  const got = siter(() => true)(road, 'A321', 4);
+  assert.ok(got && Math.abs(got.cx - 100) < 1.5);
+});
+
+test('a river is sited BESIDE its line with the name\'s box, not on it like a sign', () => {
+  const got = siter((b) => b[0] < 110)({ key: 'ouse', type: 'river', label: 'Great Ouse', labelPos: 'auto' }, 'Great Ouse', 4);
+  assert.ok(got.cx >= 110, 'the visible-stretch rule holds for every type');
+  assert.ok(Math.abs(got.cy - 100) > 1.5, 'off the water');
 });

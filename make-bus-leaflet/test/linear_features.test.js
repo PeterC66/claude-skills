@@ -40,7 +40,7 @@ const FEATURE_STYLES = {
   river: { stroke: '#9ec9e8', width: 3.4, dash: null },
   canal: { stroke: '#7fb0d8', width: 2.4, dash: '3 1.6' },
   railway: { stroke: '#333333', width: 1.5, dash: null, ties: true, tieEvery: 2.6, tieLen: 1.6, tieWidth: 0.7, minSegLen: 3.5 },
-  road: { stroke: '#e6a532', width: 2.8, dash: null },
+  road: { stroke: '#8c8c8c', width: 2.2, dash: null, cased: true, coreColor: '#ffffff', coreWidth: 1.5 },
   generic: { stroke: '#999999', width: 2.2, dash: null },
 };
 const RAIL_CHEQUER = {
@@ -292,4 +292,28 @@ test('a feature with no geometry draws nothing and does not throw', () => {
   const { api, lines } = make();
   api.drawFeature(feat({ geo: [] }));
   assert.deepStrictEqual(lines, ['']);
+});
+
+// ---------------------------------------------------------------- the cased road
+test('a road is drawn CASED: every grey casing first, then every white core', () => {
+  /* A road arrives as many OSM ways. If each way laid its casing and then its core,
+   * the next way's casing would print a grey tick across the previous core at every
+   * join. So all casings go down before any core — asserted as an ORDER, which is
+   * the thing a per-segment loop would get wrong while drawing the same set. */
+  const { api, lines } = make();
+  api.drawFeature(feat({ key: 'a329', type: 'road', geo: [[[0, 0], [10, 0]], [[10, 0], [20, 5]], [[20, 5], [30, 5]]] }));
+  const all = lines.join('\n').split('\n').filter((l) => l.startsWith('<path'));
+  const strokes = all.map((l) => /stroke="([^"]+)"/.exec(l)[1]);
+  assert.deepStrictEqual(strokes, ['#8c8c8c', '#8c8c8c', '#8c8c8c', '#ffffff', '#ffffff', '#ffffff']);
+  assert.ok(all.slice(0, 3).every((l) => /stroke-width="2\.2"/.test(l)), 'the casing is the full width');
+  assert.ok(all.slice(3).every((l) => /stroke-width="1\.5"/.test(l)), 'the core is narrower, leaving an edge each side');
+  assert.ok(all.every((l) => /stroke-linecap="round"/.test(l)), 'round caps close the road ends');
+});
+
+test('a road with a town stroke of its own is still cased unless the town turns casing off', () => {
+  const { api, lines } = make();
+  api.drawFeature(feat({ key: 'a1', type: 'road', style: { cased: false, stroke: '#e6a532', width: 2.8 } }));
+  const all = lines.join('\n').split('\n').filter((l) => l.startsWith('<path'));
+  assert.strictEqual(all.length, 1, 'cased:false gives back the single solid band');
+  assert.match(all[0], /stroke="#e6a532" stroke-width="2\.8"/);
 });

@@ -36,6 +36,9 @@ import publication_horizon
 
 TOL_BRIGHT=["#4477AA","#EE6677","#228833","#CCBB44","#66CCEE","#AA3377","#EE7733","#BBBBBB"]
 LIGHT={"#CCBB44","#66CCEE","#BBBBBB","#EE7733"}   # need dark badge text
+# A drafted feature label's colour, by type: blue for water only (see the features
+# block below; a road has no entry because it is named with a road-sign box).
+FEATURE_LABEL_COLOUR={"river":"#7fb0d8","canal":"#7fb0d8","railway":"#555555"}
 UA={"User-Agent":"make-bus-leaflet/1.0 (bootstrap_town)"}
 
 # A15 -- poi.tidy PROMOTED FROM THE ESTATE, not invented here. Counted over the ten
@@ -640,8 +643,16 @@ def main():
       # and the rest sat in the panel. Five town histories carry a run whose whole
       # purpose was moving a drafted feature label back onto the map. A hand-set
       # constant cannot survive a moving projection; the placer can. See OA-436.
-      "features":[{"key":f["key"],"type":f["type"],"label":f["label"],
-                   "labelPos":"auto","labelColor":"#7fb0d8"}
+      #
+      # The label colour says WHAT the feature is, so it follows the type (2026-12-02).
+      # Every feature used to be drafted with the canal's blue italic, which made a
+      # railway's name and a road's number read as water. Blue is for water; a
+      # railway's name is dark grey; a road carries no colour at all, because
+      # gen_internal.js names a road with a black-on-white road-sign box.
+      "features":[dict({"key":f["key"],"type":f["type"],"label":f["label"],
+                        "labelPos":"auto"},
+                       **({} if f["type"]=="road" else
+                          {"labelColor":FEATURE_LABEL_COLOUR.get(f["type"],"#555555")}))
                   for f in feats[:3]],
       "external":ext,
       # A5 -- WHAT WAS DROPPED, carried forward so draft_town.py can put it in the

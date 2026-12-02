@@ -163,7 +163,7 @@ const dE = (a, b) => { const A = lab(a), B = lab(b); return Math.hypot(A[0] - B[
 // copy is JOINED to its source by `test/pick_route_colour.test.js`, which re-reads
 // both tables out of both files and fails if they diverge. A copy nothing checks is
 // how this one came to hold two of the five types for a month.
-const FEATURE_STROKE = { river: '#9ec9e8', canal: '#7fb0d8', railway: '#333333', road: '#e6a532', generic: '#999999' };
+const FEATURE_STROKE = { river: '#9ec9e8', canal: '#7fb0d8', railway: '#333333', road: '#8c8c8c', generic: '#999999' };
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return null; } };
 const geo = readJson(SRC.geo.path) || {};
 const chromaOf = (hex) => { const L = lab(hex); return Math.hypot(L[1], L[2]); };

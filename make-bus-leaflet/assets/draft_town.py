@@ -76,7 +76,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # same pull request as any change after a release, and tag the merge. PUBLIC_HOST and
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
-ENGINE_RELEASE = "1.0.1"
+ENGINE_RELEASE = "1.0.2"   # 1.0.2: main roads cased grey and named with a road sign
 PUBLIC_HOST = "busmaps.uk"
 
 

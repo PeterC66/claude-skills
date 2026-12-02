@@ -873,8 +873,8 @@ const MUTATIONS = [
 
   { suite: 'pick_route_colour.test.js', file: 'pick_route_colour.js',
     what: 'the copied stroke table drifts from gen_internal.js by one digit — the fault that let it hold two of the five types',
-    find: "railway: '#333333', road: '#e6a532', generic: '#999999' };",
-    to: "railway: '#333333', road: '#e6a533', generic: '#999999' };" },
+    find: "railway: '#333333', road: '#8c8c8c', generic: '#999999' };",
+    to: "railway: '#333333', road: '#8c8c8d', generic: '#999999' };" },
 
   // strict_guards.js - extracted 2026-08-27 from two copies in gen_internal.js
   // and gen_boarding.js. The byte gate runs with the flag UNSET and no committed
@@ -2056,6 +2056,22 @@ const MUTATIONS = [
   // written after a shipped sheet went wrong and the boards were then fixed -
   // but it also means the byte gate certifies none of them. Delete a guard and
   // all 20 maps stay byte-identical, until the next town sites a label badly.
+  // 2026-12-02, the road that read as a bus route (Wokingham's A321 and A329). Three
+  // behaviours no byte gate can name: the estate's roads are few, and a sheet that
+  // goes back to amber is merely a different sheet. These are what say it is WRONG.
+  { suite: 'linear_features.test.js', file: 'linear_features.js',
+    what: 'a road is drawn as one solid band again, so it reads as a bus route',
+    find: '    if(st.cased){',
+    to: '    if(false){' },
+  { suite: 'feature_labels.test.js', file: 'feature_labels.js',
+    what: "a road is named in the feature's text colour again, so the drafted blue makes 'A329' read as water",
+    find: "const isSign = f => !!f && (f.labelStyle || (f.type === 'road' ? 'sign' : 'text')) === 'sign';",
+    to: 'const isSign = f => false;' },
+  { suite: 'feature_labels.test.js', file: 'feature_labels.js',
+    what: 'auto siting takes the longest run of GEOMETRY again, so a name sits by a stretch buried under a route',
+    find: '    const order = seen.length ? [longest(seen), longest(runs)] : [longest(runs)];',
+    to: '    const order = [longest(runs)];' },
+
   { suite: 'feature_labels.test.js', file: 'feature_labels.js',
     what: "a hidden feature keeps its name, so a suppressed river is labelled on empty paper",
     find: "    if(ov.hide || lov.hide || !f.labelPos) return;",

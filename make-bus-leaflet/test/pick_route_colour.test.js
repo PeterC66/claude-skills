@@ -193,16 +193,18 @@ test('CONTROL: with the road feature REMOVED, #E69F00 is offered in the top eigh
   assert.match(r.stdout, /no drawn linear feature/);
 });
 
-test('a drawn ROAD is in the pool, so the hue that IS the road stops being offered', () => {
-  /* The road carries NO explicit stroke, which is the whole point: Wisbech's A47
-   * does not either, so a fix reading only `f.style.stroke` would not have touched
-   * the case this was filed for. #e6a532 comes from the type default.
+test('a drawn CHROMATIC road is in the pool, so the hue that IS the road stops being offered', () => {
+  /* When this was written the road type's DEFAULT was #e6a532 and Wisbech's A47
+   * carried no stroke of its own. Since 2026-12-02 a road is drawn cased grey by
+   * default — furniture, asserted in the next test — so the fixture now states the
+   * amber stroke explicitly. The finding OA-304 protects is unchanged: a feature
+   * that is not wet but IS coloured must be in the pool.
    *
    * Both halves of the before/after are asserted. #E69F00 leaves the eight an
    * operator actually reads, and in the full ranking its worst separation collapses
    * from 76.7 against a route to 10.2 against the A47 — which is the number the
    * tool was silently not computing. */
-  const root = featureFixture([{ key: 'A47', type: 'road' }]);
+  const root = featureFixture([{ key: 'A47', type: 'road', style: { stroke: '#e6a532' } }]);
   const r = run(root, '--route', '9');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /#E69F00/);
@@ -217,6 +219,19 @@ test('a drawn ROAD is in the pool, so the hue that IS the road stops being offer
   const order = [...full.stdout.matchAll(/^ {2}(#[0-9A-F]{6}) {2}worst/gm)].map((m) => m[1]);
   assert.strictEqual(order.length, 26);
   assert.strictEqual(order.indexOf('#E69F00'), 23);
+});
+
+test('a road at the type DEFAULT is cased grey furniture, and frees the amber it used to take', () => {
+  /* The road's default ink moved from a solid #e6a532 band to a grey casing round a
+   * white core (2026-12-02), because Peter read Wokingham's A321 and A329 as bus
+   * routes. Grey is near-neutral, so the road leaves the pool, says so, and #E69F00
+   * is a live answer again: the control above, with the road drawn. */
+  const root = featureFixture([{ key: 'A47', type: 'road' }]);
+  const r = run(root, '--route', '9');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /no drawn linear feature/);
+  assert.match(r.stdout, /skipped as near-neutral furniture: A47 #8c8c8c/);
+  assert.match(r.stdout, /#E69F00 {2}worst dE 76\.7 {2}vs 2 #228833/);
 });
 
 test('the summary line says linear FEATURES, not watercourses', () => {
@@ -285,7 +300,7 @@ test('the legacy river fallback fires on NO features block, and not merely on a 
 
   // A features block that happens to be dry: no phantom river, and the road is in.
   fs.writeFileSync(path.join(s3, 'routes.json'), JSON.stringify({
-    routeOrder: ['1'], palette: { 1: '#CE1111' }, features: [{ key: 'A47', type: 'road' }],
+    routeOrder: ['1'], palette: { 1: '#CE1111' }, features: [{ key: 'A47', type: 'road', style: { stroke: '#e6a532' } }],
   }));
   fs.writeFileSync(path.join(s2, 'features_geo.json'), JSON.stringify({ A47: [[[52.5, 0.1], [52.6, 0.2]]] }));
   const withRoad = run(root, '--route', '9', '--stage');

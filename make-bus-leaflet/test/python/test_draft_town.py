@@ -1831,6 +1831,15 @@ class TheFrameHoldsTheHubAndTheRiver(unittest.TestCase):
         self.assertEqual(dt.frame_include({}, self.LL, self.A, feats, geo, 1.2), [[52.325, -0.18]])
         self.assertEqual(dt.frame_include({}, self.LL, self.A, feats, geo, 0.3), [])
 
+    def test_a_busier_stop_in_the_next_town_is_not_the_hub(self):
+        # Isham (the c16-first sample): its busiest in-reach stop is in Burton Latimer, and
+        # framing it packed Burton Latimer's badges against the sheet's edge.
+        intown = {"1": ["hub", "anchor"], "2": ["hub"], "3": ["hub"]}
+        elsewhere = lambda a: False if a == "hub" else True
+        self.assertEqual(dt.frame_include(intown, self.LL, self.A, [], {}, 1.2, in_town=elsewhere), [])
+        # NaPTAN not knowing the stop keeps it, as before the test existed
+        self.assertEqual(len(dt.frame_include(intown, self.LL, self.A, [], {}, 1.2, in_town=lambda a: None)), 4)
+
 
 class AMergedVariantIsNamedOnItsLeadsRow(unittest.TestCase):
     """plan C16 item 10, engine 1.2: panel_subtitle()'s `also`."""

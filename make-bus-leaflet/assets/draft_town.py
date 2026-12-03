@@ -1606,7 +1606,7 @@ def town_reach_km(radius_km, serve_km=None):
 HUB_HALF_KM = 0.35   # ground kept either side of the busiest stop (plan C16 item 7)
 
 
-def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km):
+def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km, in_town=None):
     """internalRoads.fitAround.include for a drafted town -> [[lat, lon]] (plan C16 item 7).
 
     fitAround fits the frame to every drawn stop within reach of the anchor and a square
@@ -1618,7 +1618,12 @@ def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km):
 
     - a square HUB_HALF_KM either side of the HUB, the in-reach stop served by the most
       drawn routes (ties to the one nearest the anchor). Where the hub is the anchor the
-      anchor's own square already does this, and nothing is added;
+      anchor's own square already does this, and nothing is added. The hub must be the
+      town's own stop: `in_town(atco)` False rules a stop out (None, NaPTAN not knowing,
+      keeps it). Isham's busiest in-reach stop is in Burton Latimer, 1.16 km off, and
+      framing it packed Burton Latimer's badges against the edge (T6 edge-crowd, the
+      c16-first sample); Huntingdon's bus station, 1.03 km from an anchor NaPTAN calls
+      Newtown, is in Huntingdon and stays;
     - for each water feature the sheet draws, the point of its line nearest the anchor,
       so the river or canal a reader steers by is on the sheet and not just past its edge.
     """
@@ -1630,7 +1635,8 @@ def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km):
     out = []
     near = [(len(rs), -km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]), a)
             for a, rs in served.items()
-            if km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]) <= reach_km]
+            if km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]) <= reach_km
+            and (in_town is None or in_town(a) is not False)]
     if near:
         _, neg_d, hub = max(near)
         if -neg_d > 0.05:
@@ -2597,7 +2603,9 @@ def main():
     draft["internalRoads"] = internal_roads_block(termini, merged_away, reach)
     # Plan C16 item 7: the hub and the river are in the frame, not on or past its edge.
     include = frame_include(json.load(open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8")),
-                            ll, anchor_ll, draft.get("features"), features_geo, reach)
+                            ll, anchor_ll, draft.get("features"), features_geo, reach,
+                            in_town=lambda s: (namer.in_town(s, a.town) or namer.of_town(s, a.town))
+                            if a.town and namer.locality(s)[0] else None)
     if include:
         draft["internalRoads"]["fitAround"]["include"] = include
     if families:

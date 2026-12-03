@@ -77,7 +77,9 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # same pull request as any change after a release, and tag the merge. PUBLIC_HOST and
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
-ENGINE_RELEASE = "1.1"     # 1.1: the hand maps' house style (plan C15): chequer railway, a colour
+PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
+ENGINE_RELEASE = "1.2"    # 1.2: framing on the hub and river, rivers before roads, the station first, the
+                           # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
 
@@ -1601,6 +1603,60 @@ def town_reach_km(radius_km, serve_km=None):
     return round(serve_km if serve_km is not None else radius_km * 0.75, 3)
 
 
+HUB_HALF_KM = 0.35   # ground kept either side of the busiest stop (plan C16 item 7)
+
+
+def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km, in_town=None):
+    """internalRoads.fitAround.include for a drafted town -> [[lat, lon]] (plan C16 item 7).
+
+    fitAround fits the frame to every drawn stop within reach of the anchor and a square
+    round the anchor. On Huntingdon's first public sheet that put the bus station, where
+    every route meets, on the bottom edge with its badges piled against the footer, and
+    cut off the River Great Ouse 300 m beyond it, which the hand-built map draws along its
+    foot. Two things are added, both only inside the town's reach, so the frame never
+    grows past what the town already is:
+
+    - a square HUB_HALF_KM either side of the HUB, the in-reach stop served by the most
+      drawn routes (ties to the one nearest the anchor). Where the hub is the anchor the
+      anchor's own square already does this, and nothing is added. The hub must be the
+      town's own stop: `in_town(atco)` False rules a stop out (None, NaPTAN not knowing,
+      keeps it). Isham's busiest in-reach stop is in Burton Latimer, 1.16 km off, and
+      framing it packed Burton Latimer's badges against the edge (T6 edge-crowd, the
+      c16-first sample); Huntingdon's bus station, 1.03 km from an anchor NaPTAN calls
+      Newtown, is in Huntingdon and stays;
+    - for each water feature the sheet draws, the point of its line nearest the anchor,
+      so the river or canal a reader steers by is on the sheet and not just past its edge.
+    """
+    served = {}
+    for r, atcos in (intown or {}).items():
+        for a in atcos or []:
+            if a in ll:
+                served.setdefault(a, set()).add(r)
+    out = []
+    near = [(len(rs), -km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]), a)
+            for a, rs in served.items()
+            if km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]) <= reach_km
+            and (in_town is None or in_town(a) is not False)]
+    if near:
+        _, neg_d, hub = max(near)
+        if -neg_d > 0.05:
+            la, lo = ll[hub]
+            dla, dlo = HUB_HALF_KM / 111.32, HUB_HALF_KM / (111.32 * math.cos(math.radians(la)))
+            out += [[la - dla, lo - dlo], [la - dla, lo + dlo], [la + dla, lo - dlo], [la + dla, lo + dlo]]
+    for f in features or []:
+        if f.get("type") not in WATER_TYPES:
+            continue
+        best = None
+        for seg in features_geo.get(f.get("key"), []):
+            for p in seg:
+                d = km_between(anchor_ll[0], anchor_ll[1], p[0], p[1])
+                if best is None or d < best[0]:
+                    best = (d, p)
+        if best and best[0] <= reach_km:
+            out.append([best[1][0], best[1][1]])
+    return [[round(p[0], 6), round(p[1], 6)] for p in out]
+
+
 def frame_the_town(draft):
     """design.keyDrawnOnly and design.landmarkRule, the drafter's two sheet defaults.
 
@@ -1626,6 +1682,13 @@ def frame_the_town(draft):
     # design.landmarkRule (plan T5): candidates, scores and a per-sheet budget replace
     # every landmark decision; landmark_rule.js says how.
     draft["design"].setdefault("landmarkRule", True)
+    # design.exitInFrame (engine 1.2, plan C16): a "to X" caption stays inside the map
+    # frame. Soham's "to Cambridge" ran 1.5 mm past it once the QR footer made the map
+    # taller, and T6's text-clipped refused the sheet.
+    draft["design"].setdefault("exitInFrame", True)
+    # design.roadNamesInFrame (engine 1.2): the same for a road name. New Alresford's
+    # "Bighton Road" sat on the frame's top edge once the frame held the river.
+    draft["design"].setdefault("roadNamesInFrame", True)
     return draft
 
 
@@ -1759,14 +1822,16 @@ def text_mm(text, size):
     return sum(_ARIAL.get(ch, 0.556) for ch in str(text)) * size
 
 
-def panel_subtitle(days, places, phrase):
+def panel_subtitle(days, places, phrase, also=""):
     """internalDesc's second line, "Mon–Sat · via X & Y · daytime only", in the hand maps' form,
     and no longer than its column (SUB_BUDGET_MM). The panel shrinks a long subtitle only to the
     2.4 mm print floor, and Huntingdon's 9 ran 3.5 mm off the page at three parts, so the second
-    place goes first, then the via; the frequency phrase stays (rule 3: a limited line says why)."""
+    place goes first, then the via; the frequency phrase stays (rule 3: a limited line says why).
+    `also` ("ZIP3 runs the same way", plan C16 item 10) stays too: it is the only place on the
+    sheet a merged variant's number appears."""
     for n in range(len(places or []), -1, -1):
         via = ("via " + " & ".join(places[:n])) if n else ""
-        text = " · ".join(x for x in (days, via, phrase) if x)
+        text = " · ".join(x for x in (days, via, phrase, also) if x)
         if n == 0 or text_mm(text, SUB_SIZE_MM) <= SUB_BUDGET_MM:
             return text
     return text
@@ -2537,8 +2602,15 @@ def main():
     # internalRoads: THE standard drawing model -- all 7 built towns use it. Gates
     # route badges, "to X" terminus arrows, road names/labels, the north arrow, the
     # version stamp and the focus compression (see gen_internal.js `IR`).
-    draft["internalRoads"] = internal_roads_block(termini, merged_away,
-                                                  town_reach_km(a.radius_km, a.serve_km))
+    reach = town_reach_km(a.radius_km, a.serve_km)
+    draft["internalRoads"] = internal_roads_block(termini, merged_away, reach)
+    # Plan C16 item 7: the hub and the river are in the frame, not on or past its edge.
+    include = frame_include(json.load(open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8")),
+                            ll, anchor_ll, draft.get("features"), features_geo, reach,
+                            in_town=lambda s: (namer.in_town(s, a.town) or namer.of_town(s, a.town))
+                            if a.town and namer.locality(s)[0] else None)
+    if include:
+        draft["internalRoads"]["fitAround"]["include"] = include
     if families:
         draft["internalCorridors"] = families
     if not draft.get("features"):
@@ -2555,6 +2627,20 @@ def main():
         via_of[r] = describe_via(r, a.town, externals, lead_of)
         draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of),
                                     panel_subtitle(f.get("days", ""), via_of[r], "")]
+    # THE SHARED-ROAD PANEL ROW (plan C16 item 10, engine 1.2). A merged variant is drawn as its
+    # lead's line and nowhere else -- no line, no badge of its own -- and the merge took its panel
+    # row too, so Chatteris' ZIP3 appeared nowhere on either the map or the panel, and a reader
+    # holding a ZIP3 timetable could not tell it runs here. Its lead's row now names it. Not the
+    # hand maps' design.panelCorridors badge stack: that stacks badges the map also draws, and a
+    # draft's map does not draw the member, which T6's panel-undrawn check refused on the first
+    # try. "The same way" is what the merge established (variant_families: the same matched path
+    # to the same place), so it is a fact, not a guess.
+    also_of = {lead: f"{' & '.join(sorted(members))} {'runs' if len(members) == 1 else 'run'} the same way"
+               for lead, members in families.items() if members}
+    for lead, also in also_of.items():
+        if lead in draft.get("internalDesc", {}):
+            draft["internalDesc"][lead][1] = panel_subtitle(facts_by_route.get(lead, {}).get("days", ""),
+                                                            via_of.get(lead), "", also)
     # Journey times, from the two stops each spoke is drawn between (arm_minutes).
     times_left = []
     con = sqlite3.connect(a.db); cur = con.cursor()
@@ -2592,6 +2678,16 @@ def main():
     # ...and what it is for the public: generated, dated, not checked by a person, with the
     # licence and the town's page (page.js publicSheet). `stage.js stamps` adds the date.
     draft["publicSheet"] = {"page": public_page(a.page_name or a.town), "release": ENGINE_RELEASE}
+    # THE QR CODE (plan C16 item 11, engine 1.2): a sheet pinned up in a shelter is read by
+    # someone with a phone, and the address alone asks them to type it. footer.js has drawn a
+    # code from design.sheetUrl since August (14 mm, the hand maps' size); the drafter now points
+    # it at the town's page, and page.js then drops the address from the date line, where the
+    # code's own address line says it instead.
+    draft.setdefault("design", {})["sheetUrl"] = draft["publicSheet"]["page"]
+    draft["design"]["sheetUrlLabel"] = PUBLIC_URL_LABEL
+    # fitUrl: a long address shrinks rather than push a word of the notes onto a line of its
+    # own, as "busmaps.uk/st-ives-huntingdonshire" did to St Ives' date line.
+    draft["design"]["sheetQr"] = {"mm": 14, "fitUrl": True}
     draft["_bootstrap"] = ("Tier-2 auto-draft (process-efficiency-plan item 8, "
                            + date.today().isoformat() + "): unattended, unreviewed. See "
                            "DRAFT-REVIEW.md before treating this as a real leaflet.")
@@ -2635,7 +2731,7 @@ def main():
             if r in draft.get("internalDesc", {}):
                 draft["internalDesc"][r] = [draft["internalDesc"][r][0],
                                             panel_subtitle(facts_by_route.get(r, {}).get("days", ""),
-                                                           via_of.get(r), w)]
+                                                           via_of.get(r), w, also_of.get(r, ""))]
         json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     json.dump(colour_entry, open(os.path.join(s3, "colours.json"), "w", encoding="utf-8"),
               indent=1, ensure_ascii=False)

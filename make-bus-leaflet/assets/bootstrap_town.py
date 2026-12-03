@@ -483,7 +483,12 @@ def overpass_features(bbox):
       way["waterway"="canal"]({box});
       way["railway"="rail"][!"service"]({box});
       way["highway"~"^(trunk|primary)$"]["ref"]({box});
-    );out tags 60;"""
+    );out geom;"""
+    # No element cap and geometry out (plan C16 item 8, engine 1.2). `out tags 60` kept
+    # the sixty lowest-numbered ways -- the order Overpass and osm_local.py both answer
+    # in -- so in a town of many short road ways a river could simply not be in the
+    # answer: Huntingdon's candidates had no River Great Ouse. The geometry lets water
+    # be ranked by how much of it is in the box rather than by how many ways it is cut into.
     # OA-339: two tries lost seven towns in eight on a bad afternoon; the shared
     # helper retries across three hosts. The refusal stays a refusal, not a raise:
     # this list is a SUGGESTION for a reviewer, and osm_note says it could not look.
@@ -497,10 +502,47 @@ def overpass_features(bbox):
         elif t.get("railway")=="rail": k,typ,lab=("railway","railway",t.get("name","Railway"))
         elif t.get("highway") in ("trunk","primary"): k,typ,lab=(t.get("ref","road").replace(" ","").lower(),"road",t.get("ref","A-road"))
         else: continue
-        feats.setdefault((typ,lab),{"key":k,"type":typ,"label":lab,"n":0})
+        feats.setdefault((typ,lab),{"key":k,"type":typ,"label":lab,"n":0,"km":0.0})
         feats[(typ,lab)]["n"]+=1
+        g=[p for p in el.get("geometry") or [] if p]
+        for a_,b_ in zip(g,g[1:]):
+            if all(s<=p["lat"]<=n and w<=p["lon"]<=e for p in (a_,b_)):
+                feats[(typ,lab)]["km"]+=_km(a_["lat"],a_["lon"],b_["lat"],b_["lon"])
+    for f in feats.values(): f["km"]=round(f["km"],2)
     ranked=sorted(feats.values(),key=lambda f:-f["n"])
-    return ranked[:6], True
+    return ranked, True
+
+WATER_MIN_KM = 0.5   # plan C16 item 8: water a reader would see
+
+def pick_features(ranked, n=3):
+    """The linear features a draft draws, chosen by KIND before count -> list (plan C16 item 8).
+
+    Ranked by number of OpenStreetMap ways alone, roads and railways won every slot: both are
+    cut into many short ways and a river into few, so Huntingdon's draft drew the railway and
+    two A-roads and not the River Great Ouse, which the hand-built map draws along its foot.
+    A reader steers by water and rail; a main road is drawn and signed by the road skeleton
+    in any case (engine 1.0.2). So: the largest water feature, then every railway candidate
+    (distinct_feature_keys() in draft_town.py draws every running line under the first and
+    names each named one), then roads by count, to n. Where a
+    named line exists the unnamed "Railway" is dropped: the first railway's query already
+    draws every running line in the box, so the generic entry added only a slot and no name."""
+    # water by length in the box, a named river or canal before an unnamed one ("River"
+    # matches no way when queried by name, and draft_town.py drops it): Alconbury Brook's
+    # two short ways are not the River Great Ouse
+    # -- and only water a reader would see: half a kilometre in the box. ONE water feature: a
+    # second gave Binnimoor Drain, Twenty Foot Drain and Whittlesey Dyke as scraps at the sheet's
+    # edge on the twelve towns, and took the slot that drew Chatteris' A142 ring road. A
+    # candidate with no geometry (km absent) is not held to the floor, as before 1.2.
+    water=sorted([f for f in ranked if f["type"] in ("river","canal") and f.get("km",WATER_MIN_KM)>=WATER_MIN_KM],
+                 key=lambda f:(f["label"] in ("River","Canal"),-f.get("km",0),-f["n"]))
+    rails=[f for f in ranked if f["type"]=="railway"]
+    roads=[f for f in ranked if f["type"]=="road"]
+    # a NAMED railway is a line's name only when there is some of it: OpenStreetMap also names
+    # a bridge's way ("Brampton Lane Bridge", 60 m of the East Coast Main Line at Huntingdon)
+    rails=[f for f in rails if f["label"]!="Railway" and f.get("km",WATER_MIN_KM)>=WATER_MIN_KM] or rails[:1]
+    out=water[:1]+rails
+    out+=roads[:max(0,n-len(out))]
+    return out[:n]
 
 def main():
     ap=argparse.ArgumentParser()
@@ -653,7 +695,7 @@ def main():
                         "labelPos":"auto"},
                        **({} if f["type"]=="road" else
                           {"labelColor":FEATURE_LABEL_COLOUR.get(f["type"],"#555555")}))
-                  for f in feats[:3]],
+                  for f in pick_features(feats)],
       "external":ext,
       # A5 -- WHAT WAS DROPPED, carried forward so draft_town.py can put it in the
       # S1 record's `notOnLeaflet[]`, which is where this estate says "we know about
@@ -705,7 +747,7 @@ def main():
     for e in ext:
         R.append(f"- {e['route']} -> {e['label']}  bearing≈{e['bearing']}°  ({e['_far_km']} km out)")
     R.append(f"\n## Candidate linear features (OSM) -- pick 1-3 and lock")
-    for f in feats: R.append(f"- {f['type']}: {f['label']}  (key `{f['key']}`, {f['n']} ways)")
+    for f in feats[:8]: R.append(f"- {f['type']}: {f['label']}  (key `{f['key']}`, {f['n']} ways{', %s km in the box' % f['km'] if f.get('km') else ''})")
     if not feats: R.append(osm_note(osm_state))
     R.append(f"\n## town_prefixes.json entry to add\n```json\n{json.dumps(tp_entry,indent=1,ensure_ascii=False)}\n```")
     R.append(f"\n## Next\n1. Review services vs bustimes (catch community/DRT).  2. Lock palette (river clash!).  "

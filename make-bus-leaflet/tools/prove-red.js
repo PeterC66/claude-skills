@@ -357,7 +357,7 @@ const MUTATIONS = [
 
   { suite: 'fit_set.test.js', file: 'fit_set.js',
     what: 'the anchor and its square are left out of the fit, so the bus station can land on the footer line (Folkestone) or under the panel (Nailsworth)',
-    find: "  const around = FA ? [anchor, ...anchorSquare(anchor, FA.minHalfKm != null ? FA.minHalfKm : 0.5)] : [];",
+    find: "  const around = FA ? [anchor, ...anchorSquare(anchor, FA.minHalfKm != null ? FA.minHalfKm : 0.5), ...inc] : [];",
     to: "  const around = [];" },
 
   { suite: 'fit_set.test.js', file: 'fit_set.js',
@@ -1259,6 +1259,10 @@ const MUTATIONS = [
   { suite: 'footer.test.js', file: 'footer.js',
     what: 'the note wraps to the full band again, under the right-hand block',
     find: 'const NOTE_GUTTER = 6;', to: 'const NOTE_GUTTER = -80;' },
+
+  { suite: 'footer.test.js', file: 'footer.js',
+    what: 'design.sheetQr.fitUrl is ignored, so a long town page pushes a word of the public date line onto a line of its own (St Ives, engine 1.2)',
+    find: '  if (FM && box && qr && qr.fitUrl) {', to: '  if (false) {' },
 
   { suite: 'geometry.test.js', file: 'quality_metrics.js',
     what: 'middle-anchored text is measured from its left edge',
@@ -2970,6 +2974,11 @@ const MUTATIONS = [
     find: ":LAB&&DESIGN.exitInFrame?{bounds:{x0:MX0, y0:MY0, x1:MX1, y1:MY1}}:{}),",
     to: ":LAB&&false?{bounds:{x0:MX0, y0:MY0, x1:MX1, y1:MY1}}:{})," },
 
+  { suite: 'exit_in_frame.test.js', file: 'gen_internal.js',
+    what: 'the labeller-less placer forgets design.exitInFrame, and Soham\'s "to Cambridge" runs 1.5 mm past the frame again (engine 1.2)',
+    find: "const passes = DESIGN.exitInFrame ? [bb=>bb[0]<MX0 || bb[2]>MX1 || bb[1]<MY0 || bb[3]>MY1, null] : [null];",
+    to: "const passes = DESIGN.exitInFrame ? [null, null] : [null];" },
+
   // design.exitAvoidsInk (buses-data OA-561): the key is read but the ceiling is never handed to the caption, and Ely Co-op's "to Chatteris" prints across the ribbon again.
   { suite: 'exit_avoids_ink.test.js', file: 'gen_internal.js',
     what: 'design.exitAvoidsInk stops giving the exit caption a ceiling on route ink, and a caption can again print across a ribbon',
@@ -3568,6 +3577,11 @@ const MUTATIONS = [
     what: 'a bare localLoops string loses its "local circular" caption and prints a badge with nothing beside it',
     find: "    const t = l.label || 'local circular';",
     to: "    const t = l.label || '';" },
+
+  { suite: 'road_labels.test.js', file: 'road_labels.js',
+    what: 'design.roadNamesInFrame is ignored, so New Alresford\'s "Bighton Road" sits on the frame\'s top edge again (engine 1.2)',
+    find: '      if(nameBox && (b[0]<nameBox[0] || b[1]<nameBox[1] || b[2]>nameBox[2] || b[3]>nameBox[3]))continue;\n',
+    to: '' },
 
   { suite: 'road_labels.test.js', file: 'road_labels.js',
     what: 'roadLabelExclude does nothing, so every village\'s High Street prints once at their combined centroid',

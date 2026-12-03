@@ -1494,6 +1494,11 @@ MUTATIONS = [
      "find": '        loc, parent = self.locality(stop_id)\n        if loc:\n',
      "to": '        loc, parent = self.locality(stop_id)\n        if False:\n'},
 
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the frame's hub may be the next town's stop again, so Isham's sheet frames Burton Latimer and is refused for edge-crowd (engine 1.2, the c16-first sample)",
+     "find": '            and (in_town is None or in_town(a) is not False)]\n',
+     "to": '            ]\n'},
+
     # THE END OF A ROUTE IS ITS TOWN (buses-data plan T3a): the national register
     # names a city stop by its suburb, and these are the lines that lift it.
     {"suite": "test_draft_town.py", "file": "draft_town.py",
@@ -1808,9 +1813,9 @@ MUTATIONS = [
      "to": '            if not far or d<far[0]: far=(d,nm,float(la),float(lo))'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
-     "what": "more than six candidate features are reported, so the draft's `features[]` takes three from an unranked tail rather than from the top of the ranking",
-     "find": '    return ranked[:6], True',
-     "to": '    return ranked, True'},
+     "what": "the water feature is left out of the pick again, so Huntingdon's draft draws the railway and two A-roads and not the River Great Ouse (engine 1.2, plan C16 item 8; this replaces the six-candidate cap, which 1.2 removed so the river is never cut off the list)",
+     "find": '    out=water[:1]+rails',
+     "to": '    out=rails'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a colour in LIGHT names no colour the palette can assign, so that route prints white badge text on a pale badge and nothing anywhere objects",
@@ -1827,8 +1832,8 @@ MUTATIONS = [
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a successful Overpass read reports as unreachable, which is the same conflation pointing the other way -- every town would carry the COULD NOT LOOK sentence and the reviewer would stop reading it",
-     "find": '    return ranked[:6], True',
-     "to": '    return ranked[:6], False'},
+     "find": '    return ranked, True',
+     "to": '    return ranked, False'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the refusal loses its own sentence and falls through to the absence's, which is `- (none found / skipped)` restored in everything but wording",

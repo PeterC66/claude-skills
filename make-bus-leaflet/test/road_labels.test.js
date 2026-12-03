@@ -20,7 +20,7 @@ const { roadLabels } = load('road_labels.js');
 const FONT = load('font_metrics.js');
 
 // A 0..200 square frame, no coreBox, and a box register shaped like label_placer's.
-function world(IR, SKEL, ways = []) {
+function world(IR, SKEL, ways = [], extra = {}) {
   const boxes = [];
   const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   const overlaps = (b) => boxes.some((r) => hit(b, r));
@@ -31,6 +31,7 @@ function world(IR, SKEL, ways = []) {
     inCore: () => false,
     reserve: (...b) => boxes.push(b),
     esc: (s) => s,
+    ...extra,
   };
   return { boxes, overlaps, ...roadLabels(deps) };
 }
@@ -88,4 +89,20 @@ test('gen_internal pins before the badge pass, only when the key is set, and pai
   const block = src.indexOf('// ---- road-name labels ----');
   assert.ok(pin > 0 && pin < badges && badges < block, `pin ${pin}, badges ${badges}, road-label block ${block}`);
   assert.match(src.slice(block), /let r=ROAD_PINNED\.get\(n\); const pinned=!!\(r&&r\.ok\);\s*if\(!pinned\) r=placeRoadName\(n,a,ren\);\s*if\(r\.ok\) out\(r\.svg\);/);
+});
+
+// design.roadNamesInFrame (engine 1.2, buses-data plan C16): New Alresford's "Bighton Road" ran
+// along the top of the frame, its centre inside and its letters 1.7 mm above (T6 text-clipped).
+const EDGE = [{ name: 'Bighton Road', p: [100, 0.5], q: [140, 0.5] }];
+
+test('a road name whose centre is in the frame and whose letters are not: placed without the key', () => {
+  const w = world({}, EDGE); const { agg, ren } = w.roadNameAgg();
+  assert.strictEqual(w.placeRoadName('Bighton Road', agg['Bighton Road'], ren).ok, true);
+});
+
+test('with roadNamesInFrame the same name is refused, and reported in frame but blocked', () => {
+  const w = world({}, EDGE, [], { nameBox: [0, 0, 200, 200] }); const { agg, ren } = w.roadNameAgg();
+  const r = w.placeRoadName('Bighton Road', agg['Bighton Road'], ren);
+  assert.deepStrictEqual([r.ok, r.anyInFrame], [false, true]);
+  assert.strictEqual(w.boxes.length, 0, 'a refused name reserved its box');
 });

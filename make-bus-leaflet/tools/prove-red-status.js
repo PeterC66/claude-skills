@@ -164,7 +164,7 @@ function copyDir(from, to) {
  * gate that does not work, when what had actually happened is that the estate got
  * better underneath it. A fixture built out of whatever the estate happens to look
  * like today tests the estate, not the code. This one now MAKES the place short. */
-function scratchTree({ town = DONOR, engine = null, lock = null, withPlace = null, stripKeys = false, withTownPlace = null, mutateSchematic = false, ageIndex = null, portalFixture = null, feedInfo = null, badFamily = null, staleS6 = false, mutateInternal = false, brokenDocChore = false }) {
+function scratchTree({ town = DONOR, engine = null, lock = null, withPlace = null, stripKeys = false, withTownPlace = null, mutateSchematic = false, ageIndex = null, portalFixture = null, feedInfo = null, badFamily = null, staleS6 = false, mutateInternal = false, brokenDocChore = false, freeze = null, builtAt = null, ledgerFloor = false }) {
   const root = scratchDir('prove-red-status-');
   const dst = path.join(root, 'Areas', town);
   const src = path.join(DONOR_ROOT, 'Areas', DONOR);
@@ -309,6 +309,24 @@ function scratchTree({ town = DONOR, engine = null, lock = null, withPlace = nul
       rj.internalCorridors = { [keys[0]]: { routes: [keys[1]], style: badFamily } };
       fs.writeFileSync(rjPath, JSON.stringify(rj, null, 2));
     }
+  }
+  /* THE ESTATE FREEZE (estate_freeze_board.js). `freeze` is the RAW text of
+   * estate-freeze.json, so an unparseable one can be written as easily as a good
+   * one; `builtAt` re-dates the town's tracked build-meta.json; `ledgerFloor`
+   * writes a quality ledger whose label floor no sheet can meet, so every sheet
+   * REGRESSES without any sheet being touched -- which is exactly what a moved
+   * scorer does to a frozen map. */
+  if (freeze !== null) fs.writeFileSync(path.join(root, 'estate-freeze.json'), freeze);
+  if (builtAt) {
+    const bm = path.join(dst, 'ci-reference', 'build-meta.json');
+    fs.writeFileSync(bm, JSON.stringify({ ...JSON.parse(fs.readFileSync(bm, 'utf8')), builtAt }, null, 2));
+  }
+  if (ledgerFloor) {
+    const q = require('../assets/quality_gate');
+    const sheets = {};
+    for (const f of q.findSheets(root)) sheets[q.sheetKey(f)] = { labels: 1e6, hard: 1e6, soft: 0, drop: null };
+    fs.mkdirSync(path.join(root, 'Development Docs'), { recursive: true });
+    fs.writeFileSync(path.join(root, q.LEDGER_NAME), JSON.stringify({ recorded: null, sheets }, null, 2));
   }
   // LAST, so it sees every boarding index the tree ended up with, from whichever
   // branch above put it there (OA-210).
@@ -880,6 +898,51 @@ const CASES = [
     staleNamed: true,
     what: 'keyed to the hash too, so a rebuilt Ramsey is named as stale like any other town (and green, since OA-396)',
   },
+  /* THE ESTATE FREEZE (buses-data Decision 2, 2026-11-29; estate_freeze_board.js).
+   * One fixture -- a town built 2026-10-01 whose every sheet REGRESSES against an
+   * impossible label floor -- and four freeze files. Only the first may be green,
+   * and it must NAME what it held back, so "green" cannot mean "never looked". */
+  {
+    label: 'FREEZE a frozen map that regresses is REPORTED, and the board stays green',
+    make: { freeze: '{"since":"2026-11-29"}', builtAt: '2026-10-01T00:00:00Z', ledgerFloor: true },
+    quality: true,
+    expect: 0,
+    also: (json) => {
+      const ef = json.estateFreeze;
+      if (!ef || !ef.on) return 'the board did not read the freeze';
+      if (!(json.quality || []).length || !json.quality.every(r => r.status === 'FROZEN')) return 'a sheet is not FROZEN: ' + (json.quality || []).map(r => r.key + '=' + r.status).join(', ');
+      if (ef.notRaised.length !== json.quality.length) return 'held back ' + ef.notRaised.length + ' but froze ' + json.quality.length + ' -- held back without saying so';
+      return null;
+    },
+    what: 'the remedy (a rebuild) is forbidden, and only the scorer moved',
+  },
+  {
+    label: 'FREEZE mutation: the same regression with NO freeze file goes RED',
+    make: { builtAt: '2026-10-01T00:00:00Z', ledgerFloor: true },
+    quality: true,
+    expect: 1,
+    cause: 'quality',
+    also: (json) => (json.quality || []).some(r => r.status === 'REGRESSED') ? null : 'red, but no sheet REGRESSED',
+    what: 'proves the fixture regresses at all, so the green above is the freeze and nothing else',
+  },
+  {
+    label: 'FREEZE an UNPARSEABLE freeze file freezes nothing, and the board goes red',
+    make: { freeze: '{ not json', builtAt: '2026-10-01T00:00:00Z', ledgerFloor: true },
+    quality: true,
+    expect: 1,
+    cause: 'quality',
+    also: (json) => (json.estateFreeze && !json.estateFreeze.on && json.estateFreeze.warning) ? null : 'the board did not say the freeze was unreadable',
+    what: 'a broken declaration must make the red list longer, never shorter',
+  },
+  {
+    label: 'FREEZE a map BUILT AFTER the freeze date is not frozen, and goes red',
+    make: { freeze: '{"since":"2026-09-01"}', builtAt: '2026-10-01T00:00:00Z', ledgerFloor: true },
+    quality: true,
+    expect: 1,
+    cause: 'quality',
+    also: (json) => (json.estateFreeze && json.estateFreeze.on && !json.estateFreeze.notRaised.length) ? null : 'it held back a map built after the freeze',
+    what: 'the freeze covers the existing estate, not every map for ever',
+  },
 ];
 
 /* ---- PREFLIGHT: is the ROOM green before any case runs? (OA-200) -----------
@@ -996,5 +1059,5 @@ if (failed) {
   console.error('\n' + failed + ' of ' + CASES.length + ' cases did not behave as claimed - the board\'s exit code is not what status.js says it is.');
   process.exitCode = 1;
 } else {
-  console.log('\nall ' + CASES.length + ' cases behaved as claimed: a stale engine stamp and a stale S6 report are each REPORTED and green while the same fixture reddens a copy of the board with the old rule put back, a town sheet that no longer reproduces goes red, an injected exception is exactly one town-and-hash pair wide, the OA-057 completeness column is gated, and the OA-170 place-schematic column is gated -- each red case red for its own fault, and naming no stale town unless the case says so.');
+  console.log('\nall ' + CASES.length + ' cases behaved as claimed: a stale engine stamp and a stale S6 report are each REPORTED and green while the same fixture reddens a copy of the board with the old rule put back, a town sheet that no longer reproduces goes red, an injected exception is exactly one town-and-hash pair wide, the OA-057 completeness column is gated, the OA-170 place-schematic column is gated, and a regression on a frozen map is held back only while a readable freeze covers its build date -- each red case red for its own fault, and naming no stale town unless the case says so.');
 }

@@ -49,7 +49,7 @@ function faultsOf(c) {
   for (const r of c.qualityRows || []) if (r.status === 'REGRESSED') f.push({ section: 'Quality ratchet', what: nm(r) + ' REGRESSED' });
   const s6 = c.s6Claims;
   if (s6 && s6Claims.isRed(s6)) {
-    const owed = s6.error === null && s6.verdict ? s6Claims.owedOverdue(s6.verdict, s6.today) : [];
+    const owed = s6.error === null && s6.verdict ? s6Claims.owedOverdue(s6.verdict, s6.today, s6.frozen || null) : [];
     if (s6.error !== null) f.push({ section: 'S6 claims', what: 'the checker could not run: ' + s6.error });
     for (const o of owed) f.push({ section: 'S6 claims', what: 'decided fact ' + o.id + ' (' + o.map + ') still waiting for a rebuild, due ' + o.due });
     if (s6.error === null && !owed.length) f.push({ section: 'S6 claims', what: 'the claims register is red' });

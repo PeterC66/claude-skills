@@ -69,10 +69,10 @@ function nothingToGate(v) {
  * never disagree about what a red is — and adds the one red the checker may not
  * take, because it reads the clock: a decided fact past its limit (below).
  */
-function isRed({ verdict, error, today = todayIso() }) {
+function isRed({ verdict, error, today = todayIso(), frozen = null }) {
   if (error !== null) return true;
   if (!verdict || nothingToGate(verdict)) return false;
-  return !!verdict.red || owedOverdue(verdict, today).length > 0;
+  return !!verdict.red || owedOverdue(verdict, today, frozen).length > 0;
 }
 
 /*
@@ -104,14 +104,16 @@ function owedClock(verdict) {
     return { ...o, clockFrom: from, due: addDays(from, OWED_LIMIT_DAYS) };
   });
 }
-function owedOverdue(verdict, today = todayIso()) { return owedClock(verdict).filter(o => today > o.due); }
+// `frozen` (a Set of map names, estate_freeze_board.js): a pair on a frozen map is never
+// overdue, because its remedy is a rebuild the estate freeze forbids. It is still printed.
+function owedOverdue(verdict, today = todayIso(), frozen = null) { return owedClock(verdict).filter(o => today > o.due && !(frozen && frozen.has(o.map))); }
 
 /**
  * Print the section. Printed whether or not anything is wrong, because the count
  * of QUEUED claims is the queue Peter works, and a section that appears only when
  * red is one nobody learns to read.
  */
-function printSection({ verdict, error, today = todayIso() }, log = console.log) {
+function printSection({ verdict, error, today = todayIso(), frozen = null }, log = console.log) {
   log('\n=== S6 claims (service-facts.json, tools/check-s6-claims.mjs) ===');
   if (error) {
     log('  NOT MEASURED: ' + error);
@@ -179,14 +181,15 @@ function printSection({ verdict, error, today = todayIso() }, log = console.log)
     if (declWaiting.length) parts.push('still DECLARED OFF, with no probe read off a sheet: ' + declWaiting.map(o => o.id + ' (' + o.map + ')').join(', ') + ' — that counts declarations, not ink: read each entry\'s own note before rebuilding, because one that opens DELIVERED is already printed and a rebuild would print it twice');
     log('  decided includes: ' + waiting.length + ' of ' + owed.length + ' waiting, ' + bySheet + ' read off the shipped sheets' + (parts.length ? '. ' + parts.join('; ') + '.' : ' — every one is paid.'));
     const clock = owedClock(v);
-    const late = clock.filter(o => today > o.due);
-    if (clock.length) log('  limit (' + OWED_LIMIT_DAYS + ' days, OA-484): ' + clock.map(o => o.id + ' (' + o.map + ') ' + (today > o.due ? 'OVERDUE, was due by ' : 'due by ') + o.due).join(', '));
+    const isFrozen = o => !!(frozen && frozen.has(o.map));
+    const late = clock.filter(o => today > o.due && !isFrozen(o));
+    if (clock.length) log('  limit (' + OWED_LIMIT_DAYS + ' days, OA-484): ' + clock.map(o => o.id + ' (' + o.map + ') ' + (today > o.due ? (isFrozen(o) ? 'FROZEN (not red), was due by ' : 'OVERDUE, was due by ') : 'due by ') + o.due).join(', '));
     for (const o of late) log('  RED ' + o.id + ': ' + o.map + ' has waited past ' + o.due + ' to print ' + o.route + ', decided ' + (o.decidedOn || 'on no recorded date')
       + '. Rebuild the map so the sheet carries it' + (o.basis === 'sheet' ? '.' : ', or give the entry a `probe` if the line is already printed.'));
   }
   if (v.register && Array.isArray(v.register.unprinted)) for (const u of v.register.unprinted) log('  RED ' + u.text);
   if (v.red) log('  RED — a claim with no home, or a decision no sheet has learned. Run tools/check-s6-claims.mjs from the buses root for the remedy on each row.');
-  else if (owedOverdue(v, today).length) log('  RED — a decided fact has waited past its limit for the rebuild that prints it.');
+  else if (owedOverdue(v, today, frozen).length) log('  RED — a decided fact has waited past its limit for the rebuild that prints it.');
   else log('  every claim has a home, and the register contradicts no map.');
 }
 

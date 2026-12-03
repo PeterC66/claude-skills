@@ -1150,6 +1150,7 @@ function driftSourceLine(source) {
 // ---- run ---------------------------------------------------------------
 const towns = findTowns(BUSES);
 const places = findPlaces(towns, BUSES);
+const freezeB = require('./estate_freeze_board'), FREEZE = freezeB.readFreeze(BUSES), FROZEN = freezeB.frozenNames(FREEZE, towns.concat(places)), freezeHeld = [];   // the estate freeze: a fault only a frozen rebuild or S6 can clear is a chore (estate_freeze_board.js)
 const townRows = towns.map(gateTown);
 const placeRows = places.map(gatePlace);
 const portalFixtureRows = gatePortalFixture();
@@ -1172,7 +1173,7 @@ let qualityError = null;
 if (!NO_QUALITY) {
   try {
     const q = quality.run(BUSES);
-    qualityRows = q.rows;
+    qualityRows = q.rows; freezeHeld.push(...freezeB.applyToQuality(qualityRows, FREEZE));
     // Distance to target (technical-audit_2026-08-25 N11). Reported here and
     // never folded into `bad` below: this board fails on regression, and a
     // target that reddens the board on the day it is written gets muted.
@@ -1182,7 +1183,7 @@ if (!NO_QUALITY) {
 // S6 claims (buses-data OA-273): every service claim on every latest S6 report has a
 // home, and service-facts.json contradicts no map. The whole argument is in
 // s6_claims.js, with --owed-today; this board runs the coverage half because only this laptop can.
-const s6Claims = { ...require('./s6_claims.js').measure(BUSES), ...(typeof args['owed-today'] === 'string' ? { today: args['owed-today'] } : {}) };
+const s6Claims = { ...require('./s6_claims.js').measure(BUSES), frozen: FROZEN, ...(typeof args['owed-today'] === 'string' ? { today: args['owed-today'] } : {}) };
 // Sheets belonging to one town/place, so a row can sit beside its byte-gate row.
 const qualityFor = (name) => qualityRows.filter(r => r.key.startsWith(name + ' · '));
 const qualityCell = (name) => {
@@ -1190,6 +1191,7 @@ const qualityCell = (name) => {
   if (!rs.length) return '-';
   const bad = rs.filter(r => r.status === 'REGRESSED');
   if (bad.length) return 'REGRESSED';
+  if (rs.some(r => r.status === 'FROZEN')) return 'frozen';
   if (rs.some(r => r.status === 'NEW')) return 'unrecorded';
   return rs.some(r => r.status === 'BETTER') ? 'better' : 'ok';
 };
@@ -1395,10 +1397,11 @@ function commitBad(c) {
 async function main() {
   const deploy = await deploymentRow({ portal: PORTAL, liveUrl: LIVE_URL, noLive: NO_LIVE, noFetch: NO_FETCH, graceHours: DEPLOY_GRACE_HOURS });
   const listing = await require('./portal_listing.js').read({ liveUrl: LIVE_URL, noLive: NO_LIVE }), s6Limit = await require('./s6_stale_limit.js').measure({ towns: townRows, places: placeRows, given: listing, today: args['owed-today'] });   // OA-484 item 2; OA-607: one listing, asked once
+  freezeHeld.push(...freezeB.applyToS6Limit(s6Limit, FROZEN), ...freezeB.heldOwed(s6Claims, FROZEN));
   const commit = commitmentRows();
   const procSize = require('./process_size').processSize({ buses: BUSES, skills: SKILLS_ROOT, portal: PORTAL }), portalDeps = require('./portal_deps').read(PORTAL), shadow = require('./shadow_count').read(BUSES, CURRENT_ENGINE), docChores = require('./doc_chores').ask({ buses: BUSES, skills: SKILLS_ROOT }), engineLag = (() => { try { return require('./engine_lag').measureTree(BUSES, { skillsRoot: SKILLS_ROOT, listing }); } catch (e) { return { error: e.message }; } })();   // chores, never in `bad` (OA-488, OA-485, OA-597, OA-567)
   if (AS_JSON || JSON_OUT) {
-    const payload = JSON.stringify({ towns: townRows, places: placeRows, portalFixtures: portalFixtureRows, portalDrift: driftRows, portalDriftSource: drift.source, portalFixtureVendoring: fixtureVendoring, quality: qualityRows, qualityTargets, qualityError, engineStale: engineStaleRows.map(r => ({ town: r.name, engine: r.engine, engineCommit: r.engineCommit || null })), placeEngineStale: placeEngineStaleRows.map(r => ({ place: r.name, town: r.town, engine: r.engine, engineCommit: r.engineCommit || null })), ownEngineUncheckable: uncheckableRows.map(r => ({ map: r.name, engine: r.engine, why: r.ownEngineUncheckable })), engineStaleAllowed: ENGINE_STALE_ALLOWED, deployment: deploy, commitments: commit, s6Claims: s6Claims.verdict, s6ClaimsError: s6Claims.error, s6ClaimsOverdue: require('./s6_claims.js').owedOverdue(s6Claims.verdict, s6Claims.today).map(o => ({ id: o.id, map: o.map, route: o.route, decidedOn: o.decidedOn, due: o.due })), s6Limit, processSize: procSize, portalDeps, shadowRebuild: shadow, docChores: docChores }, null, 2);
+    const payload = JSON.stringify({ towns: townRows, places: placeRows, portalFixtures: portalFixtureRows, portalDrift: driftRows, portalDriftSource: drift.source, portalFixtureVendoring: fixtureVendoring, quality: qualityRows, qualityTargets, qualityError, engineStale: engineStaleRows.map(r => ({ town: r.name, engine: r.engine, engineCommit: r.engineCommit || null })), placeEngineStale: placeEngineStaleRows.map(r => ({ place: r.name, town: r.town, engine: r.engine, engineCommit: r.engineCommit || null })), ownEngineUncheckable: uncheckableRows.map(r => ({ map: r.name, engine: r.engine, why: r.ownEngineUncheckable })), engineStaleAllowed: ENGINE_STALE_ALLOWED, deployment: deploy, commitments: commit, s6Claims: s6Claims.verdict, s6ClaimsError: s6Claims.error, s6ClaimsOverdue: require('./s6_claims.js').owedOverdue(s6Claims.verdict, s6Claims.today, FROZEN).map(o => ({ id: o.id, map: o.map, route: o.route, decidedOn: o.decidedOn, due: o.due })), s6Limit, estateFreeze: { on: FREEZE.on, since: FREEZE.since || null, warning: FREEZE.warning || null, notRaised: freezeHeld }, processSize: procSize, portalDeps, shadowRebuild: shadow, docChores: docChores }, null, 2);
     // `--json-out` writes the payload and FALLS THROUGH to the board below, so
     // one walk feeds both the artifact and the step summary. `--json` prints and
     // stops, which is what it has always done and what every other caller passes.
@@ -1473,7 +1476,7 @@ async function main() {
     + '  -- red because nothing could look, which is not a regression and must not be quieter than one.');
   // A stale S6 is a chore (OA-396) until a PUBLISHED map has carried it past its
   // limit (OA-484); the line, the limit and the reason are in s6_stale_limit.js.
-  require('./s6_stale_limit.js').printSection(s6Limit, townRows, placeRows);
+  require('./s6_stale_limit.js').printSection(s6Limit, townRows, placeRows); freezeB.lines(FREEZE, freezeHeld).forEach(l => console.log(l));
   // OA-188 — named in full, because the cell can only hold a word. A drift that a
   // DIFF verdict is masking is printed here too: the sheet has two problems and
   // the cell can only say one of them.

@@ -1,6 +1,6 @@
 {
   "note": "Ceilings on the top-to-bottom generator scripts and the two tools that grew with them. Written by tools/line-ratchet.js --accept; read by the same tool in CI. A file may not exceed its ceiling; raising one is a reviewed change committed WITH the growth it accepts. Why: buses-data OA-224 Tier 2.1 -- gen_internal.js went 2,550 -> 3,293 lines in the five days after the refactor that cut it, because the module-first rule (OA-001) had no instrument. From 2026-09-04 a RAISE must say why: --accept refuses a file over its ceiling without --note \"<path>=<text>\" (or --note-file), and appends that text as a dated paragraph to the optional \"notes\" block below, keyed by the same path as \"files\". The tool writes the note; never type one into this file by hand, which is how the quality ledger came to have five commits that each rewrote 460 of its 468 lines. Ratcheting DOWN needs no note.",
-  "recorded": "2026-12-02",
+  "recorded": "2026-12-03",
   "files": {
     "../bus-work/assets/worklist.mjs": 1649,
     "../make-place-bus-leaflet/assets/gen_external_places.js": 1153,
@@ -12,7 +12,7 @@
     "assets/poi_select.js": 1052,
     "assets/quality_metrics.js": 1892,
     "assets/schematize_internal.js": 815,
-    "assets/services_panel.js": 862,
+    "assets/services_panel.js": 869,
     "assets/stage.js": 1146,
     "assets/status.js": 1661,
     "assets/verify_report.js": 1723
@@ -29,6 +29,6 @@
     "assets/stage.js": "2026-09-28, new to the ledger, not a raise. The fifth codebase review (R2 N44) measured this file growing 38% in fourteen days, 836 to 1,156 lines, with no entry here to see it. It is the stage boundary every map build goes through, and outside every engine-hash closure, so growth is paid for by cutting prose or moving logic into a module (the OA-001 rule), not by a rebuild\n\n2026-10-04, five lines: the attach/detach dispatch and its usage entry; the logic is in attach_links.js (buses-data OA-552)\n\n2026-10-23, buses-data 60358500: the S6 stale-S4 guard lives in s6_stale_s4.js; stage.js carries only its usage line and the one line that calls it and records staleS4, placed after `const rec` so prove-red-stage-commit.js's cut cannot strand it",
     "assets/labeller.js": "2026-10-11, new to the ledger, not a raise. The sixth codebase review (R1 N45) measured it 768 -> 902 lines (+17%) since the fifth with no ceiling to see it; it is now larger than schematize_internal.js. In the town engine-hash closure, so a trim here is only ever made inside a change already moving the hash; growth is paid for by moving logic into a module (OA-001)",
     "assets/poi_select.js": "2026-10-11, new to the ledger, not a raise. The sixth codebase review (R1 N45) measured the fastest growth in the engine here, 824 -> 1050 lines (+27%) since the fifth, with no ceiling. In the town engine-hash closure, so the same rule as labeller.js: pay for growth with a module, trim prose only inside a hash move\n\n2026-11-30, buses-data plan T5, +2: an optional admit() on placeOptInSymbols and seatStrandedSymbols, through which design.landmarkRule's budget refuses a symbol before it is placed; absent, both loops run as before",
-    "assets/services_panel.js": "2026-10-11, new to the ledger, not a raise. The sixth codebase review (R1 N45): 808 -> 824 lines since the fifth, and on no ceiling while every generator it feeds is. In the town engine-hash closure; the same rule as the two above\n\n2026-11-30, buses-data plan, third sample (30 Nov 2026): titleFit for a panel title that ran off the trim (Spennymoor) and a line wholly outside the frame counted as not drawn (Siddick's 30); both belong to the panel's own row logic\n\n2026-11-30, buses-data plan T5, +4: the Key heading is printed only when the Key has a row, after Nettleton's draft printed Key over nothing; the rows are computed before the heading, which moves no mark"
+    "assets/services_panel.js": "2026-10-11, new to the ledger, not a raise. The sixth codebase review (R1 N45): 808 -> 824 lines since the fifth, and on no ceiling while every generator it feeds is. In the town engine-hash closure; the same rule as the two above\n\n2026-11-30, buses-data plan, third sample (30 Nov 2026): titleFit for a panel title that ran off the trim (Spennymoor) and a line wholly outside the frame counted as not drawn (Siddick's 30); both belong to the panel's own row logic\n\n2026-11-30, buses-data plan T5, +4: the Key heading is printed only when the Key has a row, after Nettleton's draft printed Key over nothing; the rows are computed before the heading, which moves no mark\n\n2026-12-03, engine 1.1 (buses-data plan C15): subtitleViaOptional, seven lines inside the two note fitters it changes; a module of its own would be one function called from two places in this file"
   }
 }

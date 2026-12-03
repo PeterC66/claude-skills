@@ -34,7 +34,8 @@ Four steps, each a sub-command:
             the outcomes of the builds now published, place by place: publish, unchanged, none (no
             sheets before or now), or HOLD -- keep the published sheets and open an issue -- when a
             place that drew sheets now stops RED, draws none, or draws fewer than half the routes
-            it drew. Writes gate.json with each decision and, for a hold, the issue's title and
+            it drew, or (plan C15) gives a published route another colour when the colour register
+            given by --register does not say so. Writes gate.json with each decision and, for a hold, the issue's title and
             body. A held place is published only by `--release "<place>=<why>"`, by name and with a
             reason. Exit 0 when nothing is held, 1 when something is, 3 when --outcomes is empty.
 
@@ -43,12 +44,14 @@ Run from any folder. Every <...> is a path you choose; there are no other placeh
   python -I sample_build.py run --sample <sample.csv> --engine <engine assets> --root <build root>
          --db <bus.sqlite> --naptan <naptan.sqlite> --ipn <ipn.csv> --osm-db <osm index.sqlite>
          [--offline] [--dead-proxy] [--only "Name,Name"] [--resume]
+         [--colours <colours.json>] [--feed-lacks <feed-lacks.json>]
   python -I sample_build.py classify --sample <sample.csv> --root <build root> [--runs <runs json>]
          [--out <outcomes.json>]
   python -I sample_build.py judge --outcomes <outcomes.json> --verdicts <verdicts.json>
          --prev-outcomes <judged root's outcomes.json> [--out <judged outcomes.json>]
   python -I sample_build.py gate --published <published outcomes.json> --outcomes <outcomes.json>
-         [--min-share 0.5] [--release "<place>=<why the change is real>"]... [--out <gate.json>]
+         [--register <colours.json>] [--min-share 0.5] [--release "<place>=<why the change is real>"]...
+         [--out <gate.json>]
 
   <sample.csv>       a drawn sample: name, district, lat, lon, routes_1.0km, routes_1.0km_list
   <engine assets>    the make-bus-leaflet/assets folder of the engine commit to run (a worktree
@@ -61,6 +64,15 @@ Run from any folder. Every <...> is a path you choose; there are no other placeh
   --offline          passed to draft_town.py: no host is reached
   --dead-proxy       point HTTP(S)_PROXY at the discard port 127.0.0.1:9 with NODE_USE_ENV_PROXY=1,
                      so any request a build still makes fails instead of leaving the laptop
+  <colours.json>     the colour register, one entry per place keyed by its name as the CSV spells it
+                     (busmaps state/colours.json; colour_register.py says what an entry holds). `run`
+                     passes it to each draft, which writes the place's new entry to its S3 run;
+                     `classify` reads that back as the outcome's `register`, beside `colours`, the
+                     colours drawn; `gate --register` is the register as committed BEFORE the run, so a
+                     colour a person edited into it is a recolouring and any other change is held
+  <feed-lacks.json>  busmaps towns/feed-lacks.json: the buses the feed lacks, per place, as buses-data's
+                     service-facts register words them for a sheet; each draft prints its place's
+                     in a map note
 
 `run` refuses (exit 2) before building anything when node cannot load the renderer's modules
 from the engine folder: a pinned engine worktree has none of its own, so run `npm ci` in its
@@ -81,6 +93,11 @@ import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
+
+# `python -I` (how this driver is run) leaves the script's own folder off the path, so the one
+# engine module this imports is named by its folder.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import colour_register  # noqa: E402
 
 CENTRE_RE = re.compile(r"^CENTRE (\{.*\})\s*$", re.M)
 
@@ -169,6 +186,11 @@ def input_record(a):
         "osm": {"path": os.path.abspath(a.osm_db), "osmBase": osm.get("osm_base") or None,
                 "source": osm.get("source"), "built": osm.get("built")},
         "engine": engine_identity(a.engine),
+        # plan C15: what the drafts read beyond the data. Not in IDENTITY: a register is written by
+        # every run, and a build without one is still a build.
+        **{k: {"path": os.path.abspath(p), "sha256": sha256_file(p)}
+           for k, p in (("colours", getattr(a, "colours", None)), ("feedLacks", getattr(a, "feed_lacks", None)))
+           if p and os.path.isfile(p)},
     }
 
 
@@ -272,6 +294,9 @@ def cmd_run(a):
                "--page-name", r["name"]]   # the full name makes the sheet's page address (engine 1.0.1)
         if a.offline:
             cmd.append("--offline")
+        for flag, path in (("--colours", a.colours), ("--feed-lacks", a.feed_lacks)):
+            if path:
+                cmd += [flag, os.path.abspath(path)]
         log = os.path.join(a.root, "logs", f"{town}.log")
         t0 = time.time()
         with open(log, "w", encoding="utf-8") as fh:
@@ -341,6 +366,8 @@ def classify_place(root, row, run):
     lost = re.findall(r"  LOST (\S+) \(([^)]*)\): .*?; (ends \d+|.*?)[;,]", log)
     if "REFUSED (services census)" in log:
         kind = "census"
+    elif "REFUSED (colours)" in log:
+        kind = "colours"
     elif "STOPPED (RED)" in log:
         kind = "RED"
     elif "REFUSED (T6 checks)" in log:
@@ -352,12 +379,17 @@ def classify_place(root, row, run):
     kept = []
     for f in sorted(glob.glob(os.path.join(root, "Areas", town, "S1-services", "*", "routes.draft.json")))[-1:]:
         kept = load_json(f, {}).get("routeOrder") or []
+    # plan C15: the colours the newest config draws, and the register entry it wrote beside it
+    colours, register = {}, None
+    for d in sorted(glob.glob(os.path.join(root, "Areas", town, "S3-config", "*", "")))[-1:]:
+        colours = (load_json(os.path.join(d, "routes.json"), {}) or {}).get("palette") or {}
+        register = load_json(os.path.join(d, "colours.json"))
     return dict(base, kind=kind, exit=run["exit"], secs=run["seconds"],
                 centre=(run.get("centre") or {}).get("source"), kept=kept,
                 missing=[c for c in base["count"] if c not in kept],
                 t6=[f"{v} ({w})" if w else v for v, w in t6], sanityHard=san,
                 lost=[f"{x} ({y})" for x, y, _ in lost], tail=run["tail"][-300:] if kind == "other" else "",
-                sheets=sheet_hashes(root, town))
+                sheets=sheet_hashes(root, town), colours=colours, register=register)
 
 
 def cmd_classify(a):
@@ -435,7 +467,7 @@ def cmd_judge(a):
 MIN_SHARE = 0.5
 
 
-def gate_place(prev, cur, min_share):
+def gate_place(prev, cur, min_share, register_entry=None):
     """One town's decision: publish / unchanged / hold / none, with the reason."""
     was = bool(prev) and prev.get("kind") == "S5"
     now = cur.get("kind") == "S5"
@@ -451,7 +483,16 @@ def gate_place(prev, cur, min_share):
         return "hold", f"routes fell from {n0} to {n1} (lost {', '.join(lost)})"
     if prev.get("sheets") and prev.get("sheets") == cur.get("sheets"):
         return "unchanged", "same sheets"
-    return "publish", f"redrawn, {n0} routes before and {n1} now"
+    # plan C15 item 2: a route keeps its colour, and only a person changes it, by editing the
+    # register. A published route drawn in another colour that the register does not give it is an
+    # engine or data fault, and a reader who knew the old colour would be misled, so it is held.
+    edited, unexplained = colour_register.changed_colours(prev.get("colours"), cur.get("colours"),
+                                                          register_entry)
+    if unexplained:
+        return "hold", "colours changed without an edit to the colour register (" + ", ".join(
+            f"{r} {a} to {b}" for r, a, b in unexplained) + ")"
+    return "publish", f"redrawn, {n0} routes before and {n1} now" + (
+        "; recoloured by the register: " + ", ".join(f"{r} {a} to {b}" for r, a, b in edited) if edited else "")
 
 
 def issue_for(name, prev, cur, why):
@@ -486,6 +527,12 @@ def cmd_gate(a):
             print(f"{flag} {path!r} is not a file", file=sys.stderr)
             return 2
     prev, cur = load_json(a.published), load_json(a.outcomes)
+    register = {}
+    if a.register:
+        if not os.path.isfile(a.register):
+            print(f"--register {a.register!r} is not a file", file=sys.stderr)
+            return 2
+        register = load_json(a.register, {}) or {}
     for flag, doc in (("--published", prev), ("--outcomes", cur)):
         if not isinstance(doc, dict):
             print(f"{flag}: not an outcomes file (classify's output)", file=sys.stderr)
@@ -501,7 +548,7 @@ def cmd_gate(a):
     decisions, held = {}, []
     for name, c in cur.items():
         p = prev.get(name)
-        decision, why = gate_place(p, c, a.min_share)
+        decision, why = gate_place(p, c, a.min_share, register.get(name))
         d = {"decision": decision, "why": why}
         if decision == "hold" and name in releases:
             d.update(decision="publish" if c.get("kind") == "S5" else "none", released=releases[name])
@@ -514,6 +561,7 @@ def cmd_gate(a):
         print(f"WARNING --release named {', '.join(unused)}, which the gate did not hold", file=sys.stderr)
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.outcomes)), "gate.json")
     dump_json({"_gate": {"published": os.path.abspath(a.published), "outcomes": os.path.abspath(a.outcomes),
+                         "register": os.path.abspath(a.register) if a.register else None,
                          "minShare": a.min_share}, **decisions}, out)
     tally = Counter(d["decision"] for d in decisions.values())
     print(f"{len(decisions)} places gated -> {out}: " +
@@ -539,7 +587,8 @@ def print_table(o):
         s5 = c["S5"]
         print(f"{b:4} places {c['places']:2} S5 {s5:2} usable {c['usable']:2} "
               f"({round(100 * c['usable'] / s5) if s5 else 0}%) faults {c['faults']:2} false {c['false']} "
-              f"centre {c['centre']} census {c['census']} T6 {c['T6']} sanity {c['sanity']} RED {c['RED']} other {c['other']}")
+              f"centre {c['centre']} census {c['census']} T6 {c['T6']} sanity {c['sanity']} RED {c['RED']} "
+              f"colours {c['colours']} other {c['other']}")
 
 
 def main(argv=None):
@@ -557,6 +606,8 @@ def main(argv=None):
     r.add_argument("--dead-proxy", action="store_true")
     r.add_argument("--only", default="")
     r.add_argument("--resume", action="store_true", help="skip places already in <root>/runs.json")
+    r.add_argument("--colours", default=None, help="the colour register (plan C15), passed to each draft")
+    r.add_argument("--feed-lacks", default=None, help="the buses the feed lacks, per place (plan C15)")
     c = sub.add_parser("classify")
     c.add_argument("--sample", required=True)
     c.add_argument("--root", required=True)
@@ -571,6 +622,9 @@ def main(argv=None):
     g.add_argument("--published", required=True, help="the outcomes.json of the builds now published")
     g.add_argument("--outcomes", required=True, help="this rebuild's outcomes.json (classify's output)")
     g.add_argument("--min-share", type=float, default=MIN_SHARE)
+    g.add_argument("--register", default=None,
+                   help="the colour register as committed before this run (plan C15); without it any "
+                        "change to a published route's colour is held")
     g.add_argument("--release", action="append", default=[], metavar="PLACE=WHY",
                    help="publish a held place anyway; repeatable, and the reason is required")
     g.add_argument("--out", default=None, help="default gate.json beside --outcomes")

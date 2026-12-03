@@ -2310,6 +2310,58 @@ MUTATIONS = [
      "find": "    if not cur:\n        print(\"--outcomes holds no places",
      "to": "    if False:\n        print(\"--outcomes holds no places"},
 
+    # ---------------------------------------------------------------- plan C15: the house style
+    # The colour hold guards every published sheet's colours, so it is seen red before it is trusted.
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C15: a published route drawn in another colour, with no register edit, is published",
+     "find": "    if unexplained:\n        return \"hold\"",
+     "to": "    if False:\n        return \"hold\""},
+
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "C15: a register edit is not what explains a recolouring -- any change passes",
+     "find": "        (edited if (reg.get(r) or {}).get(\"colour\") == b else unexplained).append((r, a, b))",
+     "to": "        edited.append((r, a, b))"},
+
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "C15: a route does not keep its colour -- the register is ignored and every build starts afresh",
+     "find": "    active = {r: e[\"routes\"][r][\"colour\"] for r in lanes if r in e[\"routes\"]}",
+     "to": "    active = {}"},
+
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "C15: a thirteenth line is drawn, so two routes share a colour",
+     "find": "    if len(lanes) > len(PALETTE):",
+     "to": "    if False:"},
+
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "C15: a withdrawn route's colour is free at once",
+     "find": "        if c not in seen:\n            e[\"heldBack\"][c] = {",
+     "to": "        if False:\n            e[\"heldBack\"][c] = {"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "C15: a terminus name is printed where the line stops short of its place, mid-map",
+     "find": "        if km < STRAND_KM:\n            continue",
+     "to": "        if True:\n            continue"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "C15: a subtitle too long for its column is written whole and runs off the page",
+     "find": "        if n == 0 or text_mm(text, SUB_SIZE_MM) <= SUB_BUDGET_MM:",
+     "to": "        if True:"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "C15: the town spelt without its hyphens is a via place on its own sheet",
+     "find": '    return re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()',
+     "to": "    return str(name)"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "C15: part of the town's own name is a via place on its sheet (via Sunbury on Sunbury-on-Thames)",
+     "find": 'and f" {_place_key(p)} " not in tk:',
+     "to": "and True:"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "C15: a daily line registered only to Christmas is printed 'certain dates only'",
+     "find": "        if registered < n and registered >= 2 and wks >= registered - 1:",
+     "to": "        if False:"},
+
 ]
 
 

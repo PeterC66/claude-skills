@@ -102,3 +102,32 @@ test('the band is deterministic for the same arguments', () => {
   const args = { notes: [LONG_NOTE], version: '1.0', url: 'busmaps.uk/m/st-ives', sheetVersion: '2.1' };
   assert.strictEqual(footerBand(args), footerBand(args));
 });
+
+/* design.sheetQr.fitUrl (engine 1.2, buses-data plan C16). St Ives' public date line, beside
+ * a 14 mm code and its bare town page, lost "person." to a line of its own: the address
+ * block is wider than the line has room for. With the key the address gives way, from 1.25
+ * of the note size towards 1.0, and the line stays whole. */
+const DATE_LINE = 'Generated automatically on 3 December 2026 from the Bus Open Data Service '
+  + '(Open Government Licence v3.0) and OpenStreetMap. Not checked by a person.';
+const LONG_PAGE = 'busmaps.uk/st-ives-huntingdonshire';
+const urlSizeOf = (svg, url) => {
+  const m = svg.split('\n').find(l => l.includes('text-anchor="end">' + url + '<'));
+  assert.ok(m, 'the address was not drawn');
+  return +m.match(/font-size="([\d.]+)"/)[1];
+};
+
+test('fitUrl: a long address shrinks so the date line is not wrapped for it', () => {
+  const base = { notes: [DATE_LINE], version: '1.0', url: LONG_PAGE, urlLabel: '', size: 2.8, safe: 5 }; // gen_internal's PRINT_SAFE
+  const plain = footerBand({ ...base, qr: { mm: 14 } });
+  assert.ok(noteTexts(plain).length > 1, 'test premise: without fitUrl the long address wraps the date line');
+  const fit = footerBand({ ...base, qr: { mm: 14, fitUrl: true } });
+  assert.deepStrictEqual(noteTexts(fit), [DATE_LINE], 'with fitUrl the date line still wraps');
+  const us = urlSizeOf(fit, LONG_PAGE);
+  assert.ok(us < 3.5 && us >= 2.8, `the address is ${us} pt, outside 2.8 to 3.5`);
+  assert.strictEqual(+footerPlateTop({ ...base, qr: { mm: 14, fitUrl: true } }).toFixed(2), plateY(fit));
+});
+
+test('fitUrl changes nothing where the address already fits', () => {
+  const base = { notes: [DATE_LINE], version: '1.0', url: 'busmaps.uk/march', urlLabel: '', size: 2.8, safe: 5 };
+  assert.strictEqual(footerBand({ ...base, qr: { mm: 14, fitUrl: true } }), footerBand({ ...base, qr: { mm: 14 } }));
+});

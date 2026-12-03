@@ -2674,6 +2674,9 @@ def main():
     # code's own address line says it instead.
     draft.setdefault("design", {})["sheetUrl"] = draft["publicSheet"]["page"]
     draft["design"]["sheetUrlLabel"] = PUBLIC_URL_LABEL
+    # fitUrl: a long address shrinks rather than push a word of the notes onto a line of its
+    # own, as "busmaps.uk/st-ives-huntingdonshire" did to St Ives' date line.
+    draft["design"]["sheetQr"] = {"mm": 14, "fitUrl": True}
     draft["_bootstrap"] = ("Tier-2 auto-draft (process-efficiency-plan item 8, "
                            + date.today().isoformat() + "): unattended, unreviewed. See "
                            "DRAFT-REVIEW.md before treating this as a real leaflet.")

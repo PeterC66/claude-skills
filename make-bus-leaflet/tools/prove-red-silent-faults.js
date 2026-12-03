@@ -6,11 +6,15 @@
  * unattended", test T6: "each check is seen red on a known-bad sheet, then green on the
  * fixed one").
  *
- * The sheets are the trial's own builds, which are not in any repository: they live in
- * the scratch roots of buses-data's `.claude/worktrees/phase1-zero-touch` worktree
- * (`_phase1b/` the re-run of 28 November, `_phase1c/` T1, `_phase1f/` T3, `_phase1g/`
- * one box, `_phase1i/` T3a and #422). So this runs on the laptop that holds them and not
- * in CI; test/silent_faults.test.js proves the same checks on synthetic builds there.
+ * The sheets are the trial's own builds, which are not in any repository. They were
+ * built in the scratch roots of buses-data's `phase1-zero-touch` worktree (`_phase1b/`
+ * the re-run of 28 November, `_phase1c/` T1, `_phase1f/` T3, `_phase1g/` one box,
+ * `_phase1i/` T3a and #422, and the later samples' roots). On 3 December 2026 the 31
+ * builds named below were copied out, same layout, each root with the
+ * `_gtfs/naptan.sqlite` its checks place names with, to
+ * `C:/Buses/runs/silent-faults-fixtures`, so that the worktree could go. So this runs on
+ * the laptop that holds them and not in CI; test/silent_faults.test.js proves the same
+ * checks on synthetic builds there.
  *
  * Two faults were never fixed in the engine — Cirencester's 54 and X54 still have no
  * spoke, East Rainton's external sheet is still empty — so their green side is a clean
@@ -18,9 +22,11 @@
  *
  * Run from make-bus-leaflet (one optional argument):
  *     node tools/prove-red-silent-faults.js
- *     node tools/prove-red-silent-faults.js --trial "<the phase1-zero-touch worktree>"
- * `--trial` defaults to `<buses>/.claude/worktrees/phase1-zero-touch`, where <buses> is
- * resolved as every engine tool resolves it (--buses, BUSES_DIR, the laptop default).
+ *     node tools/prove-red-silent-faults.js --trial "<fixtures folder>"
+ * `--trial` defaults to `runs/silent-faults-fixtures` beside <buses>, the buses-data
+ * checkout resolved as every engine tool resolves it (--buses, BUSES_DIR, the laptop
+ * default), so `C:/Buses/runs/silent-faults-fixtures` on the laptop. A
+ * `<fixtures folder>` is any folder with the same layout.
  * Exit 0 every pair held, 1 one did not, 2 the trial folder or a named build is absent.
  */
 'use strict';
@@ -31,7 +37,7 @@ const { parseArgs, resolveBuses } = require('../assets/cli');
 
 const a = parseArgs(process.argv.slice(2));
 const TRIAL = typeof a.trial === 'string' ? a.trial
-  : path.join(resolveBuses({ buses: typeof a.buses === 'string' ? a.buses : undefined }), '.claude', 'worktrees', 'phase1-zero-touch');
+  : path.join(resolveBuses({ buses: typeof a.buses === 'string' ? a.buses : undefined }), '..', 'runs', 'silent-faults-fixtures');
 
 // [check, red build, green build, what the green side is]
 const PAIRS = [
@@ -83,7 +89,7 @@ const NOW_PASS = [
 ];
 
 if (!fs.existsSync(TRIAL)) {
-  console.error(`prove-red-silent-faults.js: no trial folder at ${TRIAL} — pass --trial "<the phase1-zero-touch worktree>"`);
+  console.error(`prove-red-silent-faults.js: no trial folder at ${TRIAL} — pass --trial "<fixtures folder>"`);
   process.exit(2);
 }
 /* `<…>/S4-generate/@latest` names the newest build in that folder. */

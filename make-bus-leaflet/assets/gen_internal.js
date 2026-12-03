@@ -2530,12 +2530,7 @@ if(IR && TRIM){
           return;
         }
         const rcands=[[rx1+3.7+CXW,ry+0.9,'start'],[rx0-3.7-CXW,ry+0.9,'end'],[bx,ry-4.4,'middle'],[bx,ry+5.4,'middle']];
-        // design.exitInFrame on the labeller-less path too (engine 1.2, buses-data plan C16):
-        // the legacy bound lets a caption run 2 mm past the frame's right edge, and T6's
-        // text-clipped refuses 1. Soham's "to Cambridge" took that slot by 1.5 mm once the
-        // QR footer made the map 4 mm taller. A first pass keeps the caption inside the
-        // frame; only if no slot fits there does the legacy pass run, so a destination is
-        // never dropped. Absent, only the legacy pass runs and every sheet is byte-identical.
+        // in-frame pass first, legacy pass behind it; why: test/exit_in_frame.test.js
         const passes = DESIGN.exitInFrame ? [bb=>bb[0]<MX0 || bb[2]>MX1 || bb[1]<MY0 || bb[3]>MY1, null] : [null]; // exitInFrame, labeller-less (C16)
         place: for(const strict of passes) for(const [lx,ly,anc] of rcands){
           const tb = anc==='start'?lx : anc==='end'?lx-w : lx-w/2;

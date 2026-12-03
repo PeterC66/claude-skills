@@ -1204,6 +1204,8 @@ class TheFrameIsTheTownByDistance(unittest.TestCase):
         # engine 1.2: Soham's "to Cambridge" ran past the frame once the QR footer came in
         self.assertIs(dt.frame_the_town({})["design"]["exitInFrame"], True)
         self.assertIs(dt.frame_the_town({"design": {"exitInFrame": False}})["design"]["exitInFrame"], False)
+        # and a road name: New Alresford's "Bighton Road" crossed the top edge
+        self.assertIs(dt.frame_the_town({})["design"]["roadNamesInFrame"], True)
 
     def test_a_drafted_exit_has_at_most_three_destination_rows(self):
         # East Farleigh (the fifth sample) stacked five down its west edge.

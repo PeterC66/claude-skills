@@ -3579,6 +3579,11 @@ const MUTATIONS = [
     to: "    const t = l.label || '';" },
 
   { suite: 'road_labels.test.js', file: 'road_labels.js',
+    what: 'design.roadNamesInFrame is ignored, so New Alresford\'s "Bighton Road" sits on the frame\'s top edge again (engine 1.2)',
+    find: '      if(nameBox && (b[0]<nameBox[0] || b[1]<nameBox[1] || b[2]>nameBox[2] || b[3]>nameBox[3]))continue;\n',
+    to: '' },
+
+  { suite: 'road_labels.test.js', file: 'road_labels.js',
     what: 'roadLabelExclude does nothing, so every village\'s High Street prints once at their combined centroid',
     find: "  for(const n of (IR.roadLabelExclude||[])) delete agg[n];",
     to: "" },

@@ -1686,6 +1686,9 @@ def frame_the_town(draft):
     # frame. Soham's "to Cambridge" ran 1.5 mm past it once the QR footer made the map
     # taller, and T6's text-clipped refused the sheet.
     draft["design"].setdefault("exitInFrame", True)
+    # design.roadNamesInFrame (engine 1.2): the same for a road name. New Alresford's
+    # "Bighton Road" sat on the frame's top edge once the frame held the river.
+    draft["design"].setdefault("roadNamesInFrame", True)
     return draft
 
 

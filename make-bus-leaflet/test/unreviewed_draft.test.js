@@ -106,6 +106,22 @@ for (const [gen, sheet] of [['gen_internal.js', 'internal'], ['gen_external_radi
   });
 }
 
+// plan C16 item 11, engine 1.2: the drafter points design.sheetUrl at the town's page, the
+// footer draws the QR code with the address beside it, and the date line stops repeating it.
+for (const [gen, sheet] of [['gen_internal.js', 'internal'], ['gen_external_radial.js', 'external']]) {
+  test(`${gen}: a public sheet with a QR code to its page says the address once, beside the code`, () => {
+    const svg = run(gen, sheet, d => {
+      d.unreviewedDraft = true; d.publicSheet = PUB;
+      d.design = { ...(d.design || {}), sheetUrl: PUB.page, sheetUrlLabel: '' };
+    });
+    assert.ok(svg.includes('>busmaps.uk/march<'), 'no address beside the code');
+    assert.ok(/<path d="M[^"]+" fill="#111111"\/>/.test(svg), 'no QR code drawn');
+    assert.ok(svg.includes('Spotted a mistake? Scan the code · '), 'the date line does not point at the code');
+    assert.strictEqual(svg.split('busmaps.uk/march').length - 1, 1, 'the address is printed twice');
+    assert.ok(svg.includes('Valid from ') && svg.includes(' · ' + PUBLIC_FEED_LACKS + '<'), 'the standing line went too');
+  });
+}
+
 test('stamps writes the public date from the run folder, and only where a public sheet was asked for', () => {
   const { stampSheetVersion, generatedDate } = require(path.join(ENGINE_DIR, 'sheet_stamps.js'));
   assert.strictEqual(generatedDate('v1.0_2026-12-01_1611'), '1 December 2026');

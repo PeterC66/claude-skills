@@ -1806,5 +1806,45 @@ class TheHouseStyle(unittest.TestCase):
         self.assertEqual(nb, {"A": {"B"}, "B": {"A"}, "C": set()})
 
 
+class TheFrameHoldsTheHubAndTheRiver(unittest.TestCase):
+    """plan C16 item 7, engine 1.2: frame_include()."""
+    A = [52.33, -0.18]                       # the anchor
+    LL = {"anchor": [52.33, -0.18], "hub": [52.322, -0.18], "far": [52.40, -0.18]}
+
+    def test_the_busiest_stop_gets_a_square_when_it_is_not_the_anchor(self):
+        intown = {"1": ["hub", "anchor"], "2": ["hub"], "3": ["hub", "far"]}
+        got = dt.frame_include(intown, self.LL, self.A, [], {}, 1.2)
+        self.assertEqual(len(got), 4)
+        lats = sorted({p[0] for p in got})
+        self.assertAlmostEqual((lats[0] + lats[1]) / 2, 52.322, places=5)
+
+    def test_a_busiest_stop_out_of_reach_or_at_the_anchor_adds_nothing(self):
+        self.assertEqual(dt.frame_include({"1": ["far"], "2": ["far"]}, self.LL, self.A, [], {}, 1.2), [])
+        self.assertEqual(dt.frame_include({"1": ["anchor"], "2": ["anchor"]}, self.LL, self.A, [], {}, 1.2), [])
+
+    def test_the_nearest_point_of_a_river_in_reach_is_held_and_a_road_is_not(self):
+        feats = [{"key": "river", "type": "river"}, {"key": "a1", "type": "road"}]
+        geo = {"river": [[[52.32, -0.20], [52.325, -0.18], [52.32, -0.16]]], "a1": [[[52.331, -0.18]]]}
+        self.assertEqual(dt.frame_include({}, self.LL, self.A, feats, geo, 1.2), [[52.325, -0.18]])
+        self.assertEqual(dt.frame_include({}, self.LL, self.A, feats, geo, 0.3), [])
+
+
+class AMergedVariantIsNamedOnItsLeadsRow(unittest.TestCase):
+    """plan C16 item 10, engine 1.2: panel_subtitle()'s `also`."""
+
+    def test_the_variant_is_named_after_the_frequency_phrase(self):
+        self.assertEqual(dt.panel_subtitle("Mon-Fri", [], "gaps of over two hours", "ZIP3 runs the same way"),
+                         "Mon-Fri · gaps of over two hours · ZIP3 runs the same way")
+
+    def test_the_vias_give_way_before_the_variant_does(self):
+        long = ["Somewhere Very Long Indeed", "And Another Long Place Name"]
+        got = dt.panel_subtitle("Mon-Sat", long, "gaps of over two hours", "301S & 301V run the same way")
+        self.assertTrue(got.endswith("301S & 301V run the same way"), got)
+        self.assertNotIn("And Another", got)
+
+    def test_without_a_variant_nothing_changes(self):
+        self.assertEqual(dt.panel_subtitle("Daily", ["Ely"], ""), "Daily · via Ely")
+
+
 if __name__ == "__main__":
     unittest.main()

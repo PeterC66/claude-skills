@@ -46,6 +46,20 @@ test('bands: a secondary school and a sports centre are high, a primary and a gy
   assert.strictEqual(band({ cat: 'park', name: 'Park' }, {}), 'low');
 });
 
+test('a railway station outranks anything else, even the biggest linked shop at the stop (plan C16 item 9)', () => {
+  assert.strictEqual(band({ cat: 'station', name: 'Huntingdon' }, {}), 'top');
+  const huge = { minlat: 52.0, maxlat: 52.1, minlon: 0.0, maxlon: 0.15 };   // far past 10 km²
+  const pois = [
+    { cat: 'shop', name: 'Superstore', ll: north(0), osm: 'node/1' },
+    { cat: 'station', name: 'Station', ll: north(WALK_M - 1), osm: 'node/2' },
+  ];
+  const r = landmarkRule({ pois, elements: [el(1, { wikidata: 'Q1' }, { bounds: huge }), el(2, {})], stopLL: [stop], today: '2026-12-03' });
+  assert.deepStrictEqual(r.kept.map(p => p.name), ['Station', 'Superstore']);
+  // and it is still subject to the walk limit, like every place
+  const far = landmarkRule({ pois: [{ cat: 'station', name: 'Far', ll: north(WALK_M + 50), osm: 'node/3' }], elements: [el(3, {})], stopLL: [stop], today: '2026-12-03' });
+  assert.strictEqual(far.leftOff[0].reason, 'far');
+});
+
 test('size counts only past 1,000 square metres and never above its weight', () => {
   assert.strictEqual(sizeScore(0), 0);
   assert.strictEqual(sizeScore(1000), 0);

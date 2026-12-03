@@ -626,12 +626,14 @@ class OverpassFeatures(unittest.TestCase):
         feats, _ = bt.overpass_features(self.BBOX)
         self.assertEqual(feats[0]["label"], "River Great Ouse")
 
-    def test_it_reports_at_most_six_candidates(self):
+    def test_it_returns_every_candidate_so_the_pick_can_see_a_river_ranked_low(self):
+        # engine 1.2 (plan C16 item 8): the six-candidate cap ran BEFORE the pick, so a
+        # river with few ways could be cut before anyone chose by kind.
         payload = self._ways(*[{"waterway": "river", "name": "River %d" % i} for i in range(9)])
         self._urlopen(lambda _n: _Resp(payload))
         feats, reached = bt.overpass_features(self.BBOX)
         self.assertTrue(reached)
-        self.assertEqual(len(feats), 6)
+        self.assertEqual(len(feats), 9)
 
     def test_the_second_host_is_tried_when_the_first_fails(self):
         def behaviour(n):
@@ -786,6 +788,37 @@ class Palette(unittest.TestCase):
         # Routes are assigned `TOL_BRIGHT[i % len]`, so a duplicated entry gives
         # two routes the same colour before the palette has even wrapped.
         self.assertEqual(len(bt.TOL_BRIGHT), len(set(bt.TOL_BRIGHT)))
+
+
+class PickFeatures(unittest.TestCase):
+    """plan C16 item 8: water and rail before roads, a named railway before the generic one."""
+
+    @staticmethod
+    def f(typ, label, n):
+        return {"key": label.lower(), "type": typ, "label": label, "n": n}
+
+    def test_huntingdon_draws_its_river_and_names_its_railway(self):
+        ranked = [self.f("railway", "Railway", 40), self.f("road", "A14", 30), self.f("road", "A141", 22),
+                  self.f("railway", "East Coast Main Line", 12), self.f("road", "A1307", 9),
+                  self.f("river", "River Great Ouse", 4)]
+        got = [x["label"] for x in bt.pick_features(ranked)]
+        self.assertEqual(got, ["River Great Ouse", "East Coast Main Line", "A14"])
+
+    def test_a_bridge_named_scrap_of_line_or_river_is_not_picked(self):
+        f = self.f
+        ranked = [dict(f("railway", "East Coast Main Line", 44), km=15.0), dict(f("river", "River", 11), km=0.8),
+                  dict(f("river", "River Great Ouse", 6), km=4.0), dict(f("river", "Alconbury Brook", 5), km=3.1),
+                  dict(f("railway", "Brampton Lane Bridge", 2), km=0.06), dict(f("river", "Old Mill Race", 1), km=0.33)]
+        self.assertEqual([x["label"] for x in bt.pick_features(ranked)],
+                         ["River Great Ouse", "East Coast Main Line"])
+
+    def test_without_water_or_rail_the_roads_fill_the_slots_by_count(self):
+        ranked = [self.f("road", "A1", 9), self.f("road", "A2", 5), self.f("road", "A3", 4), self.f("road", "A4", 1)]
+        self.assertEqual([x["label"] for x in bt.pick_features(ranked)], ["A1", "A2", "A3"])
+
+    def test_an_unnamed_railway_is_kept_when_it_is_the_only_one(self):
+        ranked = [self.f("road", "A1", 9), self.f("railway", "Railway", 5), self.f("canal", "Grand Union", 2)]
+        self.assertEqual([x["label"] for x in bt.pick_features(ranked)], ["Grand Union", "Railway", "A1"])
 
 
 if __name__ == "__main__":

@@ -617,6 +617,11 @@ const MUTATIONS = [
     to: "const AUTO_NAMED_CATS = ['shop','leisure','school','park','community','allotments','station'];" },
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: 'C15: a drafted row that cannot fit "not shown" keeps its via, and T6 refuses the town',
+    find: "    return bare === sub ? [sub] : [sub, bare];",
+    to: "    return [sub];" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the Key loses its pub row, so the sheet draws a symbol nothing on the page explains',
     find: "  if(pois.some(p=>p.cat==='pub')) key.push(['pub','Pub']);",
     to: "" },
@@ -1732,8 +1737,8 @@ const MUTATIONS = [
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the not-shown note loses its short fallback, so a row one word too long says nothing at all',
-    find: "    for(const note of [NOT_SHOWN_NOTE, NOT_SHOWN_SHORT]){",
-    to: "    for(const note of [NOT_SHOWN_NOTE]){" },
+    find: "    for(const s of subForms(sub)) for(const note of [NOT_SHOWN_NOTE, NOT_SHOWN_SHORT]){",
+    to: "    for(const s of subForms(sub)) for(const note of [NOT_SHOWN_NOTE]){" },
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'a one-point trim counts as drawn, so a service with no line on the map is badged in silence',

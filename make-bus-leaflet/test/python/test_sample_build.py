@@ -99,6 +99,22 @@ class TestClassify(Base):
         self.assertEqual(o["Census"]["missing"], ["1", "2", "3"])
         self.assertEqual(o["Faulty"]["band"], "6+")
 
+    def test_a_colour_refusal_and_the_colours_drawn_are_read(self):
+        # plan C15: "REFUSED (colours)" is its own kind, and the newest S3's palette and register
+        # entry ride on the outcome for the gate and for busmaps' state.
+        self.place("Saner", "Saner", 1, "REFUSED (colours) -- see x\n")
+        d = os.path.join(self.root, "Areas", "Drawn", "S3-config", "v1.0_2026-11-30_0900")
+        os.makedirs(d)
+        with open(os.path.join(d, "routes.json"), "w", encoding="utf-8") as fh:
+            json.dump({"palette": {"1": "#4477AA", "2": "#EE6677"}}, fh)
+        with open(os.path.join(d, "colours.json"), "w", encoding="utf-8") as fh:
+            json.dump({"palette": "busmaps-12", "routes": {"1": {"colour": "#4477AA"}}}, fh)
+        _, o = self.classify()
+        self.assertEqual(o["Saner"]["kind"], "colours")
+        self.assertEqual(o["Drawn (Somewhere)"]["colours"], {"1": "#4477AA", "2": "#EE6677"})
+        self.assertEqual(o["Drawn (Somewhere)"]["register"]["routes"]["1"]["colour"], "#4477AA")
+        self.assertEqual((o["Census"]["colours"], o["Census"]["register"]), ({}, None))
+
     def test_the_sheets_are_hashed_from_the_newest_s4_run(self):
         _, o = self.classify()
         import hashlib
@@ -322,6 +338,37 @@ class Gate(unittest.TestCase):
         self.assertEqual(g["A"]["decision"], "publish")
         self.assertEqual(g["A"]["released"], "the 2, 3 and 4 were withdrawn on 1 Dec")
         self.assertNotIn("issue", g["A"])
+
+    # plan C15 item 2: a published route keeps its colour unless the register was edited.
+    def coloured(self, colours, kept="12", sheets="a"):
+        return dict(outcome("S5", kept, {"internal.svg": sheets}), colours=colours)
+
+    def test_a_recolouring_the_register_does_not_explain_is_held(self):
+        pub = {"A": self.coloured({"1": "#4477AA", "2": "#EE6677"})}
+        new = {"A": self.coloured({"1": "#4477AA", "2": "#CCBB44"}, sheets="b")}
+        reg = os.path.join(self.tmp, "colours.json")
+        with open(reg, "w", encoding="utf-8") as fh:
+            json.dump({"A": {"routes": {"1": {"colour": "#4477AA"}, "2": {"colour": "#EE6677"}}}}, fh)
+        code, g, out = self.gate(pub, new, "--register", reg)
+        self.assertEqual((code, g["A"]["decision"]), (1, "hold"), out)
+        self.assertIn("2 #EE6677 to #CCBB44", g["A"]["why"])
+        code, g, _ = self.gate(pub, new)          # no register: nothing explains it either
+        self.assertEqual(g["A"]["decision"], "hold")
+
+    def test_a_recolouring_made_in_the_register_is_published(self):
+        pub = {"A": self.coloured({"1": "#4477AA", "2": "#EE6677"})}
+        new = {"A": self.coloured({"1": "#4477AA", "2": "#CCBB44"}, sheets="b")}
+        reg = os.path.join(self.tmp, "colours.json")
+        with open(reg, "w", encoding="utf-8") as fh:
+            json.dump({"A": {"routes": {"1": {"colour": "#4477AA"}, "2": {"colour": "#ccbb44"}}}}, fh)
+        code, g, out = self.gate(pub, new, "--register", reg)
+        self.assertEqual((code, g["A"]["decision"]), (0, "publish"), out)
+        self.assertIn("recoloured by the register: 2 #EE6677 to #CCBB44", g["A"]["why"])
+
+    def test_a_published_town_with_no_colours_recorded_is_not_held_for_them(self):
+        new = {"A": self.coloured({"1": "#332288", "2": "#CCBB44"}, sheets="b")}
+        code, g, _ = self.gate({"A": outcome("S5", "12")}, new)
+        self.assertEqual((code, g["A"]["decision"]), (0, "publish"))
 
     def test_an_empty_rebuild_is_not_a_pass(self):
         code, _, out = self.gate({"A": outcome("S5", "1")}, {})

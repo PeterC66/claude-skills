@@ -1694,5 +1694,117 @@ class ThePublicPageAddress(unittest.TestCase):
         self.assertRegex(dt.ENGINE_RELEASE, r"^\d+\.\d+(\.\d+)?$")
 
 
+class TheHouseStyle(unittest.TestCase):
+    """Plan C15 (3 Dec 2026): what the hand maps carry and a drafted sheet lacked."""
+
+    # item 3: the drawn direction, read off the drawn line, and no name stranded mid-map
+    DIRS = [{"stops": ["far", "a", "b", "c"]}, {"stops": ["c", "b", "a", "far"]}]
+
+    def test_the_drawn_direction_is_the_one_whose_stops_come_in_the_lines_order(self):
+        path = {"stopT": {"a": {"i": 10}, "b": {"i": 20}, "c": {"i": 30}}}
+        self.assertIs(dt.drawn_direction(self.DIRS, path), self.DIRS[0])
+        path = {"stopT": {"a": {"i": 30}, "b": {"i": 20}, "c": {"i": 10}}}
+        self.assertIs(dt.drawn_direction(self.DIRS, path), self.DIRS[1])
+        self.assertIsNone(dt.drawn_direction(self.DIRS, {"stopT": {"a": {"i": 1}}}))
+        self.assertIsNone(dt.drawn_direction(self.DIRS, None))
+
+    def test_a_name_far_from_an_on_sheet_end_moves_to_the_exit(self):
+        ll = {"far": [52.10, 0.0], "c": [52.00, 0.0]}
+        # the line leaves the sheet at its START and ends on it, 11 km short of "far"
+        path = {"pts": [[52.02, 0.0], [52.00, 0.0]], "contStart": True, "contEnd": False}
+        notes = []
+        out = dt.unstrand_ends({"end": "Far"}, path, {"start": "c", "end": "far"}, ll, notes)
+        self.assertEqual(out, {"start": "Far"})
+        self.assertIn("moved to the start", notes[0])
+
+    def test_a_name_at_an_end_that_reaches_its_place_stays(self):
+        ll = {"far": [52.001, 0.0]}
+        path = {"pts": [[52.02, 0.0], [52.0, 0.0]], "contStart": True, "contEnd": False}
+        self.assertEqual(dt.unstrand_ends({"start": "X", "end": "Far"}, path, {"start": "s", "end": "far"}, ll),
+                         {"start": "X", "end": "Far"})
+
+    def test_a_stranded_name_with_nowhere_to_go_is_left_off(self):
+        ll = {"far": [52.10, 0.0]}
+        path = {"pts": [[52.02, 0.0], [52.0, 0.0]], "contStart": False, "contEnd": False}
+        notes = []
+        self.assertEqual(dt.unstrand_ends({"end": "Far"}, path, {"start": "s", "end": "far"}, ll, notes), {})
+        self.assertIn("left off", notes[0])
+
+    # item 6: via X & Y, and a subtitle that fits its column
+    def test_via_names_the_first_two_places_past_the_town(self):
+        ext = [{"route": "66", "label": "St Neots", "stops": ["Huntingdon", "Brampton", "Buckden",
+                                                              "Diddington", "St Neots"]}]
+        self.assertEqual(dt.describe_via("66", "Huntingdon", ext), ["Brampton", "Buckden"])
+        self.assertEqual(dt.describe_via("9", "Huntingdon", ext), [])
+        self.assertEqual(dt.describe_via("66a", "Huntingdon", ext, {"66a": "66"}), ["Brampton", "Buckden"])
+
+    # item 5: a line the feed registers only to Christmas is not "certain dates only"
+    def test_a_line_short_of_weeks_only_by_its_registration_is_tiered_by_headways(self):
+        # Lower Shiplake on the C15 proving sample, as S1 measured it
+        doc = {"frequencyBasis": {"from": "2026-11-30", "weeksSampled": 12},
+               "services": {"28": {"weeksActive": 4, "validFrom": "20261127", "validTo": "20261224"},
+                            "F14": {"weeksActive": 3, "validFrom": "20261201", "validTo": "20270101"},
+                            "850": {"weeksActive": 12, "validFrom": "20261127", "validTo": "20270827"},
+                            "X": {"weeksActive": 2, "validFrom": "20261127", "validTo": "20270827"}}}
+        # S1 writes a LIST of services, each naming its route (the first cut read only a dict and
+        # threw on every real build); both shapes are read
+        as_list = {"frequencyBasis": doc["frequencyBasis"],
+                   "services": [dict(v, route=k) for k, v in doc["services"].items()]}
+        out, lifted = dt.horizon_services(as_list)
+        self.assertEqual(lifted, ["28"])
+        weeks = {x["route"]: x["weeksActive"] for x in out["services"]}
+        self.assertEqual(weeks, {"28": None, "F14": 3, "850": 12, "X": 2})
+        out, lifted = dt.horizon_services(doc)
+        self.assertEqual(lifted, ["28"])
+        self.assertIsNone(out["services"]["28"]["weeksActive"])
+        self.assertEqual(dt.horizon_services({"services": {}}), ({"services": {}}, []))
+
+    def test_via_never_names_the_town_spelt_another_way(self):
+        # the C15 proving sample: Shipston-on-Stour's sheet read "via Shipston on Stour" four times
+        ext = [{"route": "50", "label": "Chipping Norton",
+                "stops": ["Shipston on Stour", "Long Compton", "Chipping-Norton", "Chipping Norton"]}]
+        self.assertEqual(dt.describe_via("50", "Shipston-on-Stour", ext), ["Long Compton"])
+        # the C15 proving sample: "via Sunbury" on Sunbury-on-Thames; a longer name is another place
+        ext = [{"route": "235", "label": "Brentford",
+                "stops": ["Sunbury", "Feltham", "Hampton Court", "Brentford"]}]
+        self.assertEqual(dt.describe_via("235", "Sunbury-on-Thames", ext), ["Feltham", "Hampton Court"])
+        self.assertEqual(dt.describe_via("235", "Hampton", ext), ["Sunbury", "Feltham"])
+        ext = [{"route": "33", "label": "Hereford", "stops": ["Bridstow", "Winters Cross", "Hereford"]}]
+        self.assertEqual(dt.describe_via("33", "Wilton and Bridstow", ext), ["Winters Cross"])
+
+    def test_a_subtitle_too_long_for_its_column_loses_the_vias_before_the_phrase(self):
+        self.assertEqual(dt.panel_subtitle("Daily", ["Brampton", "Buckden"], ""), "Daily · via Brampton & Buckden")
+        long = dt.panel_subtitle("Mon & Fri", ["Godmanchester", "Hemingford Grey"], "morning and evening only")
+        self.assertTrue(long.endswith("morning and evening only"))
+        self.assertLessEqual(dt.text_mm(long, dt.SUB_SIZE_MM), dt.SUB_BUDGET_MM)
+        self.assertNotIn("Hemingford Grey", long)
+        self.assertEqual(dt.panel_subtitle("Mon-Sat", [], ""), "Mon-Sat")
+
+    # item 1: a vertex every 40 m, so parallel tracks bend together under the focus
+    def test_densify_puts_a_vertex_every_forty_metres_and_keeps_the_ends(self):
+        seg = [[52.0, 0.0], [52.01, 0.0]]                        # about 1.1 km
+        out = dt.densify(seg)
+        self.assertEqual((out[0], out[-1]), (seg[0], seg[1]))
+        gaps = [dt.km_between(a[0], a[1], b[0], b[1]) * 1000 for a, b in zip(out, out[1:])]
+        self.assertLessEqual(max(gaps), dt.DENSIFY_M)
+        self.assertEqual(dt.densify([[52.0, 0.0], [52.0001, 0.0]]), [[52.0, 0.0], [52.0001, 0.0]])
+
+    # item 4: the register's sheet lines as one searched note
+    def test_the_feed_lacks_note_is_one_searched_block(self):
+        n = dt.feed_lacks_notes([{"line": "Dial-a-Ride (FACT): 01354 661234"}, {"route": "x"}], "Ramsey")
+        self.assertEqual(len(n), 1)
+        self.assertEqual(n[0]["text"], "Also serving Ramsey, not on this map:")
+        self.assertEqual([p["text"] for p in n[0]["then"]], ["Dial-a-Ride (FACT): 01354 661234"])
+        self.assertFalse({"x", "y", "at"} & set(n[0]))           # no position: note_place.js finds one
+        self.assertEqual(dt.feed_lacks_notes(None, "Ramsey"), [])
+
+    # item 2: who shares roads with whom, for the register
+    def test_lines_sharing_road_cells_are_neighbours(self):
+        pts = lambda lat0: [[lat0 + i * 0.0005, 0.0] for i in range(40)]
+        paths = {"routes": {"A": {"pts": pts(52.0)}, "B": {"pts": pts(52.0)}, "C": {"pts": pts(53.0)}}}
+        nb = dt.lane_neighbours(paths, ["A", "B", "C"])
+        self.assertEqual(nb, {"A": {"B"}, "B": {"A"}, "C": set()})
+
+
 if __name__ == "__main__":
     unittest.main()

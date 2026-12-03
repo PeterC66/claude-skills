@@ -379,6 +379,18 @@ test('the not-shown note falls back to the short form, then keeps the subtitle',
   assert.ok(!/xxx|yyy/.test(nothing.svg), 'neither note is drawn when neither fits');
 });
 
+test('subtitleViaOptional: a drafted row loses its via, not its "not shown" (C15, Perranporth)', () => {
+  // 100.3 mm as written and 116.1 with the short note; 78.0 without the via and with the long one
+  const sub = 'Mon–Fri · via Perranzabuloe & Goonhavern Cross · morning and evening only';
+  const rows = { 1: ['1 Town–Village', sub], 2: ['2 T–S', ''], 3: ['3 T–H', ''] };
+  const drafted = run({ TRIM: {}, RJ: { subtitleViaOptional: true }, INTDESC: rows });
+  assert.match(drafted.svg, /Mon–Fri · morning and evening only · not shown on this map</);
+  assert.ok(!/no room to say so/.test(drafted.err));
+  const hand = run({ TRIM: {}, INTDESC: rows });
+  assert.match(hand.err, /panel: service 1 draws no line, but its row has no room to say so/);
+  assert.ok(hand.svg.includes('Goonhavern Cross'), 'a hand row keeps every word');
+});
+
 // ---------------------------------------------------------------------------
 // the minority workings the drawn line leaves out (buses-data OA-452 item 1)
 // ---------------------------------------------------------------------------

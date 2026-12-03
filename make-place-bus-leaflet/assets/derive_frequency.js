@@ -47,8 +47,16 @@
 //     node derive_frequency.js                report only, writes nothing
 //     node derive_frequency.js --write        merge into routes.json
 //     node derive_frequency.js --write --force overwrite a hand-set frequency map
+//     node derive_frequency.js --json          print {frequency, frequencyTiers, words}
+//                                             as JSON and nothing else; writes nothing
 // Reads routes.json and gtfs-services.json from the CURRENT directory (--dir to
-// point elsewhere). Never hits the network, never opens a database.
+// point elsewhere; --services <file> names the second outright). Never hits the
+// network, never opens a database.
+//
+// --json IS FOR draft_town.py (buses-data plan C15 item 5, 3 Dec 2026): a drafted
+// TOWN draws its lines by these tiers too, from its own S1, by this rule rather
+// than a third copy of it. `words` is each limited or sparse lane's phrase, which
+// the drafter prints in the Services panel (rule 3: every Limited lane says why).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -71,7 +79,8 @@ const { assertNoCollision } = (() => {
 function main() {
 
 const args = cli.parseArgs(process.argv.slice(2));
-const WRITE = args.write === true, FORCE = args.force === true;
+const WRITE = args.write === true, FORCE = args.force === true, JSON_OUT = args.json === true;
+const log = JSON_OUT ? () => {} : (...a) => console.log(...a);
 const DIR = path.resolve(typeof args.dir === 'string' ? args.dir : '.');
 
 // The settled styles, copied from measure_frequency_tiers_2026-08-17.py's TIER_STYLE
@@ -114,7 +123,8 @@ const rd = (f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
 let RJ, S1;
 try {
   RJ = rd('routes.json');
-  S1 = rd('gtfs-services.json');
+  S1 = typeof args.services === 'string'
+    ? JSON.parse(fs.readFileSync(path.resolve(args.services), 'utf8')) : rd('gtfs-services.json');
 } catch (e) {
   console.error('derive_frequency: ' + e.message);
   console.error('  needs routes.json and gtfs-services.json in ' + DIR);
@@ -199,12 +209,13 @@ assertNoCollision(byRoute, (S1.services || []), 'derive_frequency S1 services');
 
 const place = S1.town || RJ.placeShort || RJ.town || path.basename(DIR);
 const basis = S1.frequencyBasis || {};
-console.log('# Frequency-tier derivation — ' + place);
-console.log('  ' + lanes.length + ' drawn lane(s); S1 sampled ' + (basis.weeksSampled != null ? basis.weeksSampled : '?') +
+log('# Frequency-tier derivation — ' + place);
+log('  ' + lanes.length + ' drawn lane(s); S1 sampled ' + (basis.weeksSampled != null ? basis.weeksSampled : '?') +
   ' weeks' + (basis.from ? ' from ' + basis.from : '') + '\n');
-console.log('  lane    wks  day  head  worst  window          -> tier      (why)');
+log('  lane    wks  day  head  worst  window          -> tier      (why)');
 
 const freq = {};
+const words = {};
 const sparseWords = [];
 const skipped = [];
 const unmeasured = [];
@@ -226,8 +237,9 @@ for (const lane of lanes) {
   const w = word(r);
   if (t === 'limited' && SPARSE_WORDS.has(w)) { t = 'sparse'; sparseWords.push(w); }
   freq[lane] = t;
+  if (w && t !== 'frequent' && t !== 'all-day') words[lane] = w;
   const pad = (v, n) => String(v == null ? '-' : v).padStart(n);
-  console.log('  ' + lane.padEnd(7) + pad(r.wks, 3) + pad(r.day, 5) + pad(r.head, 6) + pad(r.worst, 7) +
+  log('  ' + lane.padEnd(7) + pad(r.wks, 3) + pad(r.day, 5) + pad(r.head, 6) + pad(r.worst, 7) +
     '  ' + (r.win[0] + '-' + r.win[1]).padEnd(14) + '-> ' + t.padEnd(9) + ' ' + (t === 'frequent' || t === 'all-day' ? '' : '(' + w + ')'));
 }
 
@@ -236,16 +248,16 @@ const tiers = {};
 for (const k of Object.keys(TIER_STYLE)) if (used.has(k)) tiers[k] = TIER_STYLE[k];
 if (tiers.sparse) tiers.sparse = { ...tiers.sparse, label: sparseLabel(sparseWords) };
 
-console.log('\n  ' + Object.keys(freq).length + ' of ' + lanes.length + ' drawn lane(s) tiered; classes used: ' +
+log('\n  ' + Object.keys(freq).length + ' of ' + lanes.length + ' drawn lane(s) tiered; classes used: ' +
   (Object.keys(tiers).join(', ') || 'none'));
 if (skipped.length) {
-  console.log('  ! not in GTFS, left UNCLASSIFIED (they keep the default 1.7 mm): ' + skipped.join(', '));
-  console.log('    Community and pre-book services are a judgement, not a default — set them by hand if wanted.');
+  log('  ! not in GTFS, left UNCLASSIFIED (they keep the default 1.7 mm): ' + skipped.join(', '));
+  log('    Community and pre-book services are a judgement, not a default — set them by hand if wanted.');
 }
 if (unmeasured.length) {
-  console.log('  ! S1 carries no frequency fields for these, left UNCLASSIFIED: ' + unmeasured.join(', '));
-  console.log('    Their gtfs-services.json predates ' + FREQ_FIELDS.join('/') + '.');
-  console.log('    Re-run this place\'s P1 against the current engine, then re-run this.');
+  log('  ! S1 carries no frequency fields for these, left UNCLASSIFIED: ' + unmeasured.join(', '));
+  log('    Their gtfs-services.json predates ' + FREQ_FIELDS.join('/') + '.');
+  log('    Re-run this place\'s P1 against the current engine, then re-run this.');
 }
 if (!Object.keys(freq).length) {
   console.error('\nderive_frequency: not one lane could be tiered' +
@@ -255,6 +267,10 @@ if (!Object.keys(freq).length) {
   process.exit(2);
 }
 
+if (JSON_OUT) {
+  process.stdout.write(JSON.stringify({ frequency: freq, frequencyTiers: tiers, words }) + '\n');
+  process.exit(0);
+}
 if (!WRITE) {
   console.log('\n  Report only. Re-run with --write to merge into routes.json.');
   process.exit(0);

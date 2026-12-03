@@ -58,10 +58,11 @@ Usage:
       [--district "<District>"] [--radius-km 1.6] [--buses-root "C:\\Buses\\buses-data"]
       [--db PATH] [--max-edge-km 2.5]
 """
-import argparse, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, time
+import argparse, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, tempfile, time
 import centre_check
+import colour_register
 import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
-from datetime import date
+from datetime import date, datetime, timedelta
 import gtfs_regions
 import index_guard
 import overpass_fetch
@@ -76,7 +77,8 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # same pull request as any change after a release, and tag the merge. PUBLIC_HOST and
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
-ENGINE_RELEASE = "1.0.2"   # 1.0.2: main roads cased grey and named with a road sign
+ENGINE_RELEASE = "1.1"     # 1.1: the hand maps' house style (plan C15): chequer railway, a colour
+                           # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
 
 
@@ -1480,7 +1482,7 @@ def _bearing(la1, lo1, la2, lo2):
     return (math.degrees(math.atan2(y, x)) + 360) % 360
 
 
-def termini_for_route(chain, ll, prefix, namer, town=None):
+def termini_for_route(chain, ll, prefix, namer, town=None, path=None, notes=None):
     """internalRoads.termini entry: the place each drawn tail heads towards.
 
     Under internalRoads a single-ended destination auto-routes to whichever
@@ -1499,7 +1501,9 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
     # the line came from another printed Washford's "to Taunton" at its Minehead end
     # (the fifth sample, 1 December).
     count = lambda d: sum(1 for a in d["stops"] if a in ll and inside(a))
-    drawn = dirs[0] if count(dirs[0]) >= 2 else max(dirs, key=count)
+    drawn = drawn_direction(dirs, path)
+    if drawn is None:
+        drawn = dirs[0] if count(dirs[0]) >= 2 else max(dirs, key=count)
     stops = [a for a in drawn["stops"] if a in ll]
     if len(stops) < 2:
         return None
@@ -1512,7 +1516,72 @@ def termini_for_route(chain, ll, prefix, namer, town=None):
             ends[key] = nm if ok else f"{nm} <check>"
     if len(set(ends.values())) == 1 and len(ends) == 2:
         ends.pop("start")                             # circular-ish: one label is enough
+    if path:
+        ends = unstrand_ends(ends, path, {"start": stops[0], "end": stops[-1]}, ll, notes)
     return ends or None
+
+
+def drawn_direction(dirs, path):
+    """The direction match_routes.js DREW, read off the line it drew -> dir or None.
+
+    termini_for_route() used to GUESS it (the first direction, unless that had fewer than
+    two stops in town), and the guess was wrong for three of Huntingdon's thirteen lines on
+    its first public sheet (2-3 December 2026): T1, X3 and 66 had their far place written on
+    the side whose line stops at the bus station, so sheetEndNames printed "Cambridge" and
+    "St Neots" in the middle of the town, and the real exits went uncaptioned (plan C15 item
+    3). routes_paths.json says where along the drawn line each stop fell (`stopT[atco].i`),
+    so the drawn direction is the one whose stops come in that order. None when the path
+    names fewer than two of any direction's stops, and the old guess stands.
+    """
+    st = (path or {}).get("stopT") or {}
+    best, best_score = None, None
+    for d in dirs:
+        idx = [st[a]["i"] for a in d.get("stops") or [] if a in st]
+        if len(idx) < 2:
+            continue
+        score = sum((b > a) - (b < a) for a, b in zip(idx, idx[1:]))
+        if best_score is None or score > best_score:
+            best, best_score = d, score
+    return best if best_score is not None and best_score > 0 else None
+
+
+STRAND_KM = 1.0   # an on-sheet line end this far short of the place it would name is not that place
+
+
+def unstrand_ends(ends, path, end_stop, ll, notes=None):
+    """A terminus name never sits mid-map (plan C15 item 3) -> ends.
+
+    A side whose drawn line ENDS on the sheet (routes_paths.json contStart/contEnd false)
+    prints its name beside the line's end (sheetEndNames). That is right when the line ends
+    at the place -- B's end at Hinchingbrooke Park -- and wrong when it ends STRAND_KM or more
+    short of it, because then the name labels some other street. Such a name moves to the
+    other side when that side leaves the frame and has none, and otherwise is dropped, with a
+    note for DRAFT-REVIEW.md: an unnamed end is a fact left out, a misplaced one is false.
+    """
+    pts = (path or {}).get("pts") or []
+    if not pts:
+        return ends
+    tip = {"start": pts[0], "end": pts[-1]}
+    cont = {"start": bool(path.get("contStart")), "end": bool(path.get("contEnd"))}
+    out = dict(ends)
+    for side in ("start", "end"):
+        name, stop = out.get(side), end_stop.get(side)
+        if not name or cont[side] or stop not in ll:
+            continue
+        km = km_between(tip[side][0], tip[side][1], ll[stop][0], ll[stop][1])
+        if km < STRAND_KM:
+            continue
+        other = "end" if side == "start" else "start"
+        out.pop(side)
+        if cont[other] and not out.get(other):
+            out[other] = name
+            why = f"moved to the {other}, where the line leaves the sheet"
+        else:
+            why = "left off"
+        if notes is not None:
+            notes.append(f"\"{name}\" was not printed where the line ends on the sheet, {km:.1f} km short of "
+                         f"it: {why}")
+    return out
 
 
 # THE FRAME (buses-data plan T3, 2026-11-29). How much of a place the internal sheet
@@ -1637,6 +1706,192 @@ def describe_route(route, town, externals, termini, lead_of=None):
     if not ends:
         return f"{town} Town Service"
     return f"{town} – {' / '.join(ends[:2])}"
+
+
+def on_spoke(e, r):
+    """Route r is on spoke e as its lead or as one of the badges stacked there."""
+    return r in [e["route"], *(e.get("routes") or [])]
+
+
+def _place_key(name):
+    """A place name compared without case or punctuation: NaPTAN spells the town Shipston on Stour
+    where the catalogue says Shipston-on-Stour, and "via Shipston on Stour" on Shipston's own sheet
+    names the town as a place the route passes through."""
+    return re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
+
+
+def describe_via(route, town, externals, lead_of=None, n=2):
+    """The places for the Services panel's "via X & Y" -> [str], [] when none (plan C15 item 6).
+
+    The first n places the route's own spoke passes after leaving the town, in calling order,
+    which is how a timetable describes a road ("via Godmanchester & Buckden"). The spoke's
+    `stops` end at its destination, so the destination itself and the town are left out.
+    """
+    key = route
+    if lead_of and not any(on_spoke(e, route) for e in externals):
+        key = lead_of.get(route, route)
+    for e in sorted(externals, key=lambda e: e["route"] != key):
+        if not on_spoke(e, key):
+            continue
+        places, seen, tk = [], {_place_key(town), _place_key(e["label"])}, f" {_place_key(town)} "
+        for p in e.get("stops") or []:
+            # nor the town by part of its name: "via Sunbury" on Sunbury-on-Thames' sheet, "via
+            # Bridstow" on Wilton and Bridstow's
+            if p and "<" not in p and _place_key(p) not in seen and f" {_place_key(p)} " not in tk:
+                seen.add(_place_key(p))
+                places.append(p)
+        if places:
+            return places[:n]
+    return []
+
+
+_ARIAL = None
+SUB_SIZE_MM = 2.8        # services_panel.js's subtitle size on a drafted sheet
+SUB_BUDGET_MM = 72       # what a drafted panel's single column gives a subtitle at that size
+
+
+def text_mm(text, size):
+    """Arial width in mm, from the engine's own baked metrics (font_metrics.js REGULAR)."""
+    global _ARIAL
+    if _ARIAL is None:
+        src = open(os.path.join(HERE, "font_metrics.js"), encoding="utf-8").read()
+        _ARIAL = json.loads(re.search(r"const REGULAR = (\{.*?\});", src).group(1))
+    return sum(_ARIAL.get(ch, 0.556) for ch in str(text)) * size
+
+
+def panel_subtitle(days, places, phrase):
+    """internalDesc's second line, "Mon–Sat · via X & Y · daytime only", in the hand maps' form,
+    and no longer than its column (SUB_BUDGET_MM). The panel shrinks a long subtitle only to the
+    2.4 mm print floor, and Huntingdon's 9 ran 3.5 mm off the page at three parts, so the second
+    place goes first, then the via; the frequency phrase stays (rule 3: a limited line says why)."""
+    for n in range(len(places or []), -1, -1):
+        via = ("via " + " & ".join(places[:n])) if n else ""
+        text = " · ".join(x for x in (days, via, phrase) if x)
+        if n == 0 or text_mm(text, SUB_SIZE_MM) <= SUB_BUDGET_MM:
+            return text
+    return text
+
+
+def horizon_services(doc):
+    """S1's services with the weeksActive floor lifted where the feed's horizon, not the bus, set it.
+
+    derive_frequency.js calls a line active in fewer than 6 of the 12 sampled weeks "certain dates
+    only". A line whose registration in the feed ends (or begins) inside those weeks is short of
+    weeks for that reason alone: on the C15 proving sample Lower Shiplake's 28, every 30 minutes
+    daily but registered only to 24 December, was printed "certain dates only". A line active in
+    every week its registration overlaps, one allowed for a holiday, is tiered by its headways
+    instead. -> (doc with weeksActive None on those lines, [lines lifted]).
+    """
+    basis = doc.get("frequencyBasis") or {}
+    try:
+        w0 = date.fromisoformat(basis["from"])
+        n = int(basis.get("weeksSampled") or 12)
+    except (KeyError, TypeError, ValueError):
+        return doc, []
+    lifted = []
+    svcs = doc.get("services") or []
+    # gtfs_query.py writes a list of {"route": ...}; a dict keyed by route is read the same way
+    pairs = svcs.items() if isinstance(svcs, dict) else [(x.get("route"), x) for x in svcs if isinstance(x, dict)]
+    for line, svc in pairs:
+        wks = svc.get("weeksActive") if isinstance(svc, dict) else None
+        if wks is None or wks >= 6:
+            continue
+        try:
+            vf = datetime.strptime(svc.get("validFrom") or "19000101", "%Y%m%d").date()
+            vt = datetime.strptime(svc.get("validTo") or "29991231", "%Y%m%d").date()
+        except ValueError:
+            continue
+        registered = sum(1 for k in range(n)
+                         if w0 + timedelta(days=7 * k) <= vt and w0 + timedelta(days=7 * k + 6) >= vf)
+        if registered < n and registered >= 2 and wks >= registered - 1:
+            svc["weeksActive"] = None
+            lifted.append(line)
+    return doc, lifted
+
+
+def frequency_tiers(s3, s1_services):
+    """frequency + design.frequencyTiers + each limited lane's phrase, from S1 (plan C15 item 5).
+
+    By the place engine's derive_frequency.js, the rule the hand estate was tiered by
+    (Development Docs/frequency-tier-model_2026-08-17.md in buses-data), so a drafted town's
+    lines weigh what a hand town's would. -> dict, or None when not one lane could be tiered.
+    """
+    tool = os.path.normpath(os.path.join(HERE, "..", "..", "make-place-bus-leaflet", "assets",
+                                         "derive_frequency.js"))
+    doc, lifted = horizon_services(json.load(open(s1_services, encoding="utf-8")))
+    for line in lifted:
+        print(f"  frequency: {line} runs every week the feed registers it, so it is tiered by its headways")
+    fd, tmp = tempfile.mkstemp(suffix=".json", prefix="services-")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    try:
+        p = subprocess.run(["node", tool, "--dir", s3, "--services", tmp, "--json"],
+                           capture_output=True, text=True, encoding="utf-8")
+    finally:
+        os.remove(tmp)
+    if p.returncode:
+        print(f"  frequency tiers: none ({(p.stderr or p.stdout).strip().splitlines()[-1:]})")
+        return None
+    return json.loads(p.stdout)
+
+
+def feed_lacks_notes(entries, town):
+    """mapNotes listing the buses the feed lacks that buses-data's register knows (plan C15 item 4).
+
+    `entries` are the town's rows of busmaps' towns/feed-lacks.json, each carrying the
+    register's `sheetLine`, the sentence written for printing. One searched note (no x or y:
+    note_place.js finds it clear ground), its lines as `then` paragraphs.
+    """
+    lines = [e["line"] for e in entries or [] if isinstance(e, dict) and e.get("line")]
+    if not lines:
+        return []
+    return [{"text": f"Also serving {town}, not on this map:", "size": 2.6, "color": "#333", "w": 70,
+             "then": [{"text": ln, "size": 2.4, "color": "#555"} for ln in lines]}]
+
+
+def lane_neighbours(paths, lanes, share=0.05):
+    """{lane: set(lane)}: the lines each one shares roads with, for the colour register.
+
+    Two lines are neighbours when either has at least `share` of its matched path's cells
+    (path_cells, the measure the variant merge reads) on the other's.
+    """
+    cells = path_cells(paths)
+    out = {r: set() for r in lanes}
+    for i, a in enumerate(lanes):
+        for b in lanes[i + 1:]:
+            ca, cb = cells.get(a) or set(), cells.get(b) or set()
+            if not ca or not cb:
+                continue
+            inter = len(ca & cb)
+            if inter and (inter / len(ca) >= share or inter / len(cb) >= share):
+                out[a].add(b)
+                out[b].add(a)
+    return out
+
+
+WATER_TYPES = {"river", "canal", "water", "lake", "stream"}
+
+DENSIFY_M = 40
+
+
+def densify(seg, step_m=DENSIFY_M):
+    """A polyline with a vertex at least every step_m metres -> [[lat, lon]] (plan C15 item 1).
+
+    The internal sheet's projection is not linear -- it compresses the ground outside the town's
+    core (internalRoads.focus) -- and a line is drawn as straight chords between its PROJECTED
+    vertices. OpenStreetMap draws parallel tracks as separate ways with vertices in different
+    places, so one track bent with the compression where its neighbour cut the corner: the East
+    Coast Main Line's tracks, never more than 9 m apart on the ground, were drawn about 5 mm apart
+    north of Huntingdon station, beyond what railMerge (1.5 mm) joins. With a vertex every 40 m
+    every track follows the same curve, and the chequer railway merges them into one line.
+    """
+    out = []
+    for a, b in zip(seg, seg[1:]):
+        out.append(a)
+        n = int(km_between(a[0], a[1], b[0], b[1]) * 1000 // step_m)
+        out.extend([[a[0] + (b[0] - a[0]) * i / (n + 1), a[1] + (b[1] - a[1]) * i / (n + 1)]
+                    for i in range(1, n + 1)])
+    return out + seg[-1:]
 
 
 # ------------------------------------------------------- journey time, per spoke
@@ -1892,6 +2147,13 @@ def main():
     ap.add_argument("--ipn", default=None,
                     help="the ONS Index of Place Names CSV, which names a stop NaPTAN does not know; "
                          "defaults to ipn.csv beside the NaPTAN register")
+    ap.add_argument("--colours", default=None,
+                    help="the colour register (busmaps state/colours.json): this town's entry, keyed by "
+                         "--page-name, gives each route the colour it had; the town's new entry is written "
+                         "to the S3 run as colours.json (plan C15 item 2). Absent => an empty register")
+    ap.add_argument("--feed-lacks", default=None,
+                    help="busmaps towns/feed-lacks.json: the buses the feed lacks that buses-data's "
+                         "service-facts register knows, keyed by --page-name; printed as a map note")
     ap.add_argument("--page-name", default=None,
                     help="the place's catalogue name, bracketed district included, from which the "
                          "public page address on the sheet is made (public_page); defaults to the town")
@@ -2046,12 +2308,20 @@ def main():
     json.dump({"elements": []}, open(os.path.join(s2, "osm2.json"), "w", encoding="utf-8"))
 
     draft["features"] = distinct_feature_keys(draft.get("features", []))
+    # THE CHEQUER RAILWAY (plan C15 item 1). Every committed map with a railway draws it, and it
+    # is what switches on railStitch and railMerge (RAIL_CHEQUER in gen_internal.js), which join
+    # a main line's parallel tracks into one line; without it a draft drew the July tie symbol,
+    # which no committed map draws, and Huntingdon's East Coast Main Line split in two north of
+    # the station on the first public sheet.
+    for feat in draft["features"]:
+        if feat.get("type") == "railway":
+            feat["style"] = dict(feat.get("style") or {}, rail="chequer")
     # features_geo.json[key] = list of segments, each a list of [lat,lon] pairs
     # (drawFeature draws each segment as a polyline) -- NOT raw Overpass elements.
     features_geo = {}
     for feat in draft.get("features", []):
         d = overpass(feature_query(bbox, feat), os.path.join(s2, f"_feat_{feat['key']}.json"))
-        features_geo[feat["key"]] = [[[p["lat"], p["lon"]] for p in el["geometry"]]
+        features_geo[feat["key"]] = [densify([[p["lat"], p["lon"]] for p in el["geometry"]])
                                      for el in d.get("elements", []) if el.get("geometry")]
     # A feature the drafter picked that Overpass returns no ink for is the drafter's
     # mistake, not a fact about the town: Perranarworthal's was a river named "River",
@@ -2181,6 +2451,8 @@ def main():
         key=lambda s: str(s["route"]),
         what="draft_town S1 gtfs-services.json")
     externals, termini, unnamed, through, end_choices = [], {}, [], [], []
+    end_notes = []           # unstrand_ends(): a name not printed mid-map, and where it went
+    paths = json.load(open(os.path.join(s2, "routes_paths.json"), encoding="utf-8"))
     primary_of = {}          # route -> its first spoke, which the variant test reads
     for r in draft.get("routeOrder", routes):
         ch = chains.get(r)
@@ -2228,7 +2500,8 @@ def main():
                 end_choices.append(f"**{r}** got NO spoke, yet its own patterns reach {places} "
                                    f"-- a route that ends where it started reads as never "
                                    f"leaving town. Decide whether it needs one")
-        t = termini_for_route(ch, ll, prefixes, namer, a.town)
+        t = termini_for_route(ch, ll, prefixes, namer, a.town,
+                              path=(paths.get("routes") or {}).get(r), notes=end_notes)
         if t:
             termini[r] = t
             for v in t.values():
@@ -2243,7 +2516,6 @@ def main():
     # measured exactly as corridors_report.json measures it), and where each route
     # goes, taken from the spokes before the merge removes the members' own
     # entries. See variant_families() for why the stop list was not enough.
-    paths = json.load(open(os.path.join(s2, "routes_paths.json"), encoding="utf-8"))
     spoke_dest = dict(primary_of)
     families, fam_rejected = variant_families(all_services, paths, spoke_dest)
     for lead, member, why in fam_rejected:
@@ -2277,10 +2549,12 @@ def main():
         # the shared engine (which would need the full byte-identical re-gate).
         draft["features"] = [{"key": "_none", "type": "generic", "label": "", "labelPos": None}]
     lead_of = {m: lead for lead, members in families.items() for m in members}
+    via_of = {}
     for r in list(draft.get("internalDesc", {})):
         f = facts_by_route.get(r, {})
+        via_of[r] = describe_via(r, a.town, externals, lead_of)
         draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of),
-                                    f.get("days", "")]
+                                    panel_subtitle(f.get("days", ""), via_of[r], "")]
     # Journey times, from the two stops each spoke is drawn between (arm_minutes).
     times_left = []
     con = sqlite3.connect(a.db); cur = con.cursor()
@@ -2314,6 +2588,7 @@ def main():
     # on no sheet of the Phase 1 trial (buses-data, 2026-11-28). The generators read it
     # (gen_internal.js / gen_external_radial.js); a person deletes it at the S1 pass.
     draft["unreviewedDraft"] = True
+    draft["subtitleViaOptional"] = True   # engine 1.1: a row may lose its "via" to say "not shown"
     # ...and what it is for the public: generated, dated, not checked by a person, with the
     # licence and the town's page (page.js publicSheet). `stage.js stamps` adds the date.
     draft["publicSheet"] = {"page": public_page(a.page_name or a.town), "release": ENGINE_RELEASE}
@@ -2321,9 +2596,49 @@ def main():
                            + date.today().isoformat() + "): unattended, unreviewed. See "
                            "DRAFT-REVIEW.md before treating this as a real leaflet.")
 
+    # ---- THE COLOUR REGISTER (plan C15 item 2): each line keeps the colour it had; a new one
+    #      takes the free colour most distinct from the lines sharing its roads; more lines than
+    #      the palette has colours is refused, never drawn with a colour twice.
+    reg_key = a.page_name or a.town
+    register = (json.load(open(a.colours, encoding="utf-8")) if a.colours and os.path.isfile(a.colours)
+                else {}) or {}
+    lanes = [r for r in (draft.get("routeOrder") or []) if r in (draft.get("palette") or {})]
+    lanes += [r for r in (draft.get("palette") or {}) if r not in lanes]
+    water = any(f.get("type") in WATER_TYPES for f in draft.get("features", []))
+    try:
+        palette, colour_entry, colour_notes = colour_register.assign(
+            register.get(reg_key), lanes, lane_neighbours(paths, lanes), date.today(), water=water)
+    except (colour_register.TooManyRoutes, ValueError) as why:
+        refuse_at_s1(town_dir, a.town, "colours", [str(why)], stage="S3")
+    for n in colour_notes:
+        print(f"  colour: {n}")
+    draft["palette"] = palette
+    draft["textOn"] = {r: colour_register.text_on(c) for r, c in palette.items()}
+    if lanes:
+        draft["titleColor"] = palette[lanes[0]]
+    # ---- buses the feed lacks (plan C15 item 4): the register's sheet lines for this town.
+    lacks = (json.load(open(a.feed_lacks, encoding="utf-8")) if a.feed_lacks and os.path.isfile(a.feed_lacks)
+             else {}) or {}
+    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town)
+    if lack_notes:
+        draft["mapNotes"] = (draft.get("mapNotes") or []) + lack_notes
+
     s3 = node("stage.js", "new", "S3", cwd=town_dir)
     rj = os.path.join(s3, "routes.json")
     json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    # ---- frequency tiers (plan C15 item 5), read by derive_frequency.js from the S3 just written
+    tiers = frequency_tiers(s3, os.path.join(s1, "gtfs-services.json"))
+    if tiers and tiers.get("frequency"):
+        draft["frequency"] = tiers["frequency"]
+        draft.setdefault("design", {})["frequencyTiers"] = tiers["frequencyTiers"]
+        for r, w in (tiers.get("words") or {}).items():
+            if r in draft.get("internalDesc", {}):
+                draft["internalDesc"][r] = [draft["internalDesc"][r][0],
+                                            panel_subtitle(facts_by_route.get(r, {}).get("days", ""),
+                                                           via_of.get(r), w)]
+        json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    json.dump(colour_entry, open(os.path.join(s3, "colours.json"), "w", encoding="utf-8"),
+              indent=1, ensure_ascii=False)
 
     # approximate journey times -- every built town carries these; arm_minutes() filled
     # them above from each spoke's own two stops.
@@ -2332,7 +2647,7 @@ def main():
     for t in times_left:
         print(f"    no time: {t}")
 
-    node("stage.js", "commit", "S3", s3, "--outputs", "routes.json",
+    node("stage.js", "commit", "S3", s3, "--outputs", "routes.json,colours.json",
          "--note", "Tier-2 auto-draft: internalRoads + NaPTAN/ONS place names + GTFS durations",
          cwd=town_dir)
 
@@ -2363,7 +2678,9 @@ def main():
         s3 = node("stage.js", "new", "S3", cwd=town_dir)
         rj = os.path.join(s3, "routes.json")
         json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-        node("stage.js", "commit", "S3", s3, "--outputs", "routes.json",
+        json.dump(colour_entry, open(os.path.join(s3, "colours.json"), "w", encoding="utf-8"),
+                  indent=1, ensure_ascii=False)
+        node("stage.js", "commit", "S3", s3, "--outputs", "routes.json,colours.json",
              "--note", "Tier-2 auto-draft: feature labels the engine had no room for left off: "
                        + "; ".join(refused[0]), cwd=town_dir)
         node("stage.js", "pull", "S3", s4, cwd=town_dir)
@@ -2429,6 +2746,9 @@ def main():
     through_block = ("\n".join(f"    - {t}" for t in through)
                      or "    - (none -- every route ends in this town)")
     feature_block = "\n".join(f"   - {t}" for t in feature_notes)
+    colour_block = "\n".join(f"   - {t}" for t in colour_notes) or "   - (no colour changed)"
+    ends_block = ("\n".join(f"    - {t}" for t in end_notes) if end_notes else
+                  "    - (every terminus name sits where its line ends or leaves the sheet)")
     times_block = ("\n".join(f"    - {t}" for t in times_left)
                    or "    - (every spoke has one)")
     apart_block = ("\n".join(f"    - {k}" for k in kept_apart)
@@ -2473,8 +2793,10 @@ Before this ships as a real leaflet:
 {feature_block}
 6. **POIs are un-approved** -- the full auto OSM set was drawn without the normal
    human "does this list look right" pass.
-7. **Palette is the untouched Tol-Bright default** -- not a deliberate choice, and not
-   checked against the river-blue clash rule.
+7. **Colours come from the town's colour register** (`colours.json` in the S3 run; plan C15):
+   a line keeps the colour it had, a new one took the free colour most distinct from the lines
+   sharing its roads, and a recolouring is made by editing the register, never here.
+{colour_block}
 8. **`internalRoads` was configured with generic defaults**
    (`focus.coreKm 0.9 / comp 0.3`, `roadLabelMax 16`, `badgeEvery 70`, `maxEdgeKm
    {a.max_edge_km}`) -- these are March's values, not tuned to this town. Expect to
@@ -2482,8 +2804,11 @@ Before this ships as a real leaflet:
    "to X" terminus arrow landed on the right arm.
 9. **No S6 verification (red-team) was run.** Run `stage.js new S6` and follow
    `references/s6-verify.md` before treating this as trustworthy.
-10. **`internalDesc` subtitles are auto-generated** from the derived terminus and
-    GTFS days -- proofread the Services panel text.
+10. **`internalDesc` subtitles are auto-generated** from the derived terminus, the GTFS days,
+    the first two places each spoke passes, and each limited line's frequency phrase;
+    line widths are the frequency tiers from S1 (derive_frequency.js) -- proofread the
+    Services panel text.
+{ends_block}
 11. **Both sheets carry `unreviewedDraft: true` and `publicSheet`**, so the footer says
     the sheet was generated automatically on its build date and not checked by a person,
     with the licence, engine release and town page (engine 1.0.1; no watermark). Delete

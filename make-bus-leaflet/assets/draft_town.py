@@ -1676,6 +1676,10 @@ def frame_the_town(draft):
     # design.landmarkRule (plan T5): candidates, scores and a per-sheet budget replace
     # every landmark decision; landmark_rule.js says how.
     draft["design"].setdefault("landmarkRule", True)
+    # design.exitInFrame (engine 1.2, plan C16): a "to X" caption stays inside the map
+    # frame. Soham's "to Cambridge" ran 1.5 mm past it once the QR footer made the map
+    # taller, and T6's text-clipped refused the sheet.
+    draft["design"].setdefault("exitInFrame", True)
     return draft
 
 

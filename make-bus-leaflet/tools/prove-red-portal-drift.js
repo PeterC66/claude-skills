@@ -443,6 +443,32 @@ const CASES = [
     what: 'reading a ref must not cost the finding the whole row exists to make',
   },
   {
+    /* THE PORTAL FREEZE (buses-data plan, 4 December 2026). The same stale origin/main as
+     * THE GATE above, which is this case's red twin, with portal-freeze.json in the buses tree. */
+    label: 'the portal is frozen: the same stale copy reads FROZEN and is green',
+    make: { mainStale: true },
+    buses: () => { const d = emptyBuses(); fs.writeFileSync(path.join(d, 'portal-freeze.json'), '{"since":"2026-12-04"}\n'); return d; },
+    expect: 0,
+    also: (json) => {
+      const r = rowFor(json, 'qr.js');
+      if (statusOf(r) !== 'FROZEN' || !r.frozen) return 'qr.js read ' + statusOf(r) + ', not FROZEN';
+      return null;
+    },
+    what: 'a retiring portal owes no re-vendor, so its drift is printed and never red',
+  },
+  {
+    label: 'a portal-freeze.json that does not parse freezes nothing',
+    make: { mainStale: true },
+    buses: () => { const d = emptyBuses(); fs.writeFileSync(path.join(d, 'portal-freeze.json'), '{"since":'); return d; },
+    expect: 1,
+    also: (json) => {
+      const st = statusOf(rowFor(json, 'qr.js'));
+      if (st !== 'DRIFTED') return 'the board went red, but qr.js read ' + st;
+      return null;
+    },
+    what: 'a broken marker must leave the old red in place, never silence it',
+  },
+  {
     label: 'vendored in the working tree and not merged is PENDING',
     make: { mainStale: true, worktreeCurrent: true },
     expect: 1,
@@ -929,9 +955,16 @@ const MUTATION_OA472 = {
  * every ref, which would excuse a branch or a portal behind the pin. */
 const MUTATION_OA480_GATE = {
   file: 'status.js',
-  find: '!r.inFlight && !r.pinBehind)',
-  replace: '!r.inFlight) // MUTATED by prove-red-portal-drift.js: PIN-BEHIND gates again',
+  find: '!r.inFlight && !r.pinBehind && !r.frozen)',
+  replace: '!r.inFlight && !r.frozen) // MUTATED by prove-red-portal-drift.js: PIN-BEHIND gates again',
   why: 'the exit code no longer exempts a PIN-BEHIND row',
+};
+/* THE PORTAL FREEZE (buses-data plan, 4 December 2026): a FROZEN row folded back into the exit code. */
+const MUTATION_PORTAL_FREEZE = {
+  file: 'status.js',
+  find: '!r.pinBehind && !r.frozen)',
+  replace: '!r.pinBehind) // MUTATED by prove-red-portal-drift.js: FROZEN gates again',
+  why: 'the exit code no longer exempts a FROZEN row',
 };
 const MUTATION_OA480_WITNESS = {
   file: 'pin_behind.js',
@@ -1141,6 +1174,8 @@ const PIN_REGRESSIONS = [
   // OA-487: the added file goes red without the fix, and a branch-only one goes green with a widened witness.
   { mutation: MUTATION_OA487, label: 'a file ADDED after the pin, vendored from a later claude-skills main, is PIN-BEHIND (OA-487)', file: ADDED.path, wantCode: 1, want: 'MISSING' },
   { mutation: MUTATION_OA480_WITNESS, label: 'a new file only on an unmerged claude-skills BRANCH is MISSING (OA-487)', file: ADDED.path, wantCode: 0, want: 'PIN-BEHIND' },
+  // The portal freeze: the frozen case goes red with the row still FROZEN, so the exemption is the only thing keeping it green.
+  { mutation: MUTATION_PORTAL_FREEZE, label: 'the portal is frozen: the same stale copy reads FROZEN and is green', wantCode: 1, want: 'FROZEN' },
 ];
 for (const p of PIN_REGRESSIONS) {
   const c = CASES.find((x) => x.label === p.label);

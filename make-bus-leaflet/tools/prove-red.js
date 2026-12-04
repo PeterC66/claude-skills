@@ -3212,8 +3212,8 @@ const MUTATIONS = [
 
   { suite: 'status_exit_line.test.js', file: 'exit_reasons.js',
     what: 'a chore (a portal file AHEAD of the pin) is listed as a fault, so the line names work that is merely due',
-    find: "if (r.same !== true && !r.inFlight && !r.pinBehind)",
-    to: "if (r.same !== true && !r.inFlight)" },
+    find: "if (r.same !== true && !r.inFlight && !r.pinBehind && !r.frozen)",
+    to: "if (r.same !== true && !r.inFlight && !r.frozen)" },
 
   { suite: 'status_exit_line.test.js', file: 'exit_reasons.js',
     what: 'report() computes the lines and never prints them, so the board ends where it always did',

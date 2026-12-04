@@ -23,6 +23,9 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import * as scan from './bods_scan.mjs';
 import { readScanState, bodsScanItems, defaultReadScanDates, daysSinceIso, CADENCE_DAYS, GRACE_DAYS } from './bods_scan.mjs';
 
 let bad = 0, ran = 0;
@@ -147,10 +150,57 @@ console.log('\n9. The mutation arm: the two ways this source could be quietly wr
   check('daysSinceIso is whole days and returns null on junk', daysSinceIso(ago(7), NOW) === 7 && daysSinceIso('rubbish', NOW) === null);
 }
 
+console.log('\n10. A RETIRED refresh: `_gtfs/refresh-retired.json` silences the row, and nothing else does');
+{
+  /* Peter retired the old-style monthly refresh on 2026-12-04 (buses-data OA-402).
+   * Until then the only way to stop this row was to keep the scan running, which
+   * the row's own chat step admitted: "nothing on disk records a deliberate pause".
+   * The marker is that record. Each case is paired with the SAME dates and no
+   * marker, so a source that went quiet for some other reason cannot pass. */
+  const stale = () => [ago(80), ago(70), ago(60)];
+  const marker = (since) => () => ({ since });
+  const retired = readScanState({ busesDir: 'C:/x', readScanDates: stale, readRetired: marker('2026-12-04') });
+  check('a marker turns a 60-day-old scan into the RETIRED state', retired.status === 'retired' && retired.since === '2026-12-04', JSON.stringify(retired));
+  const quiet = bodsScanItems(retired, { now: NOW });
+  check('and the retired state raises NO row', quiet.items.length === 0, JSON.stringify(quiet.items));
+  check('but says so in one warning naming the marker, rather than reading as a healthy scan', quiet.warnings.length === 1 && /retired/i.test(quiet.warnings[0]) && /refresh-retired\.json/.test(quiet.warnings[0]), JSON.stringify(quiet.warnings));
+  const twin = bodsScanItems(readScanState({ busesDir: 'C:/x', readScanDates: stale, readRetired: () => null }), { now: NOW });
+  check('TWIN: the same dates with no marker still raise bods-scan-overdue', twin.items.length === 1 && twin.items[0].key === 'bods-scan-overdue', JSON.stringify(twin.items.map((i) => i.key)));
+
+  const never = readScanState({ busesDir: 'C:/x', readScanDates: () => [], readRetired: marker('2026-12-04') });
+  check('a marker beats "never ran" too, so a retired tree with no reports asks nothing', never.status === 'retired' && bodsScanItems(never, { now: NOW }).items.length === 0, JSON.stringify(never));
+  const nodir = readScanState({ busesDir: 'C:/x', readScanDates: () => null, readRetired: () => null });
+  check('TWIN: with no marker, a tree with no folder is still no-dir', nodir.status === 'no-dir', JSON.stringify(nodir));
+
+  /* PRESENCE IS THE SWITCH, because it is in the script: refresh-bus-data.ps1 tests
+   * the path with Test-Path and never parses it. A reader that ignored an unreadable
+   * marker would ask for a refresh the script would then refuse to run. */
+  const junk = readScanState({ busesDir: 'C:/x', readScanDates: stale, readRetired: () => ({ since: null, unreadable: true }) });
+  check('an unreadable marker is still RETIRED, matching the script, which only tests the path', junk.status === 'retired' && bodsScanItems(junk, { now: NOW }).items.length === 0, JSON.stringify(junk));
+  check('and its warning says the file could not be read', /could not be read/.test(bodsScanItems(junk, { now: NOW }).warnings[0] || ''), JSON.stringify(bodsScanItems(junk, { now: NOW }).warnings));
+
+  /* The real reader, on a real folder with a space in its path. */
+  check('the module exports its default marker reader', typeof scan.defaultReadRetired === 'function', Object.keys(scan).join(','));
+  if (typeof scan.defaultReadRetired === 'function') {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'bods scan '));
+    try {
+      mkdirSync(path.join(tmp, '_gtfs', 'upcoming'), { recursive: true });
+      const file = path.join(tmp, '_gtfs', 'refresh-retired.json');
+      check('no marker file on disk reads as null', scan.defaultReadRetired(file) === null);
+      writeFileSync(file, JSON.stringify({ since: '2026-12-04' }));
+      check('a marker on disk reads its since', (scan.defaultReadRetired(file) || {}).since === '2026-12-04', JSON.stringify(scan.defaultReadRetired(file)));
+      check('and readScanState finds it under <busesDir>/_gtfs with no reader injected', readScanState({ busesDir: tmp }).status === 'retired', JSON.stringify(readScanState({ busesDir: tmp })));
+      writeFileSync(file, '{ not json');
+      const bent = scan.defaultReadRetired(file);
+      check('a marker that is not JSON still reads as present, flagged unreadable', bent && bent.unreadable === true, JSON.stringify(bent));
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  }
+}
+
 console.log('');
 if (bad) {
   console.log(`FAILED — ${bad} of ${ran} assertions did not hold: the BODS-scan row is not what bods_scan.mjs says it is.`);
   process.exitCode = 1;
 } else {
-  console.log(`OK — all ${ran} assertions held: a scan past a month plus its grace is a rank-4 row naming the whole monthly job, a scan inside it is silent, a scan that never ran is its own sentence, a tree with no feeds is a warning rather than a row, and the verdict reads the newest report's DATE rather than the listing's order or its length.`);
+  console.log(`OK — all ${ran} assertions held: a scan past a month plus its grace is a rank-4 row naming the whole monthly job, a scan inside it is silent, a scan that never ran is its own sentence, a tree with no feeds is a warning rather than a row, the verdict reads the newest report's DATE rather than the listing's order or its length, and a retirement marker, readable or not, turns the row into one warning while the same dates without it still raise the row.`);
 }

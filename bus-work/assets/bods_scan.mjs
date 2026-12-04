@@ -58,7 +58,7 @@
  *
  * Zero dependencies (Node core only), matching worklist.mjs.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveBuses } from './engine.mjs';
 
@@ -89,7 +89,29 @@ export const defaultReadScanDates = (dir) => {
 };
 
 /**
+ * The default disk read of the RETIREMENT marker, `<busesDir>/_gtfs/refresh-retired.json`
+ * (buses-data OA-402: Peter retired the old-style monthly refresh on 2026-12-04, the
+ * unattended plan building from the national feed instead). `null` when there is no
+ * file; `{ since }` when there is; `{ since: null, unreadable: true }` when the file
+ * is there but is not JSON. PRESENCE IS THE SWITCH, because that is what
+ * `refresh-bus-data.ps1` tests (Test-Path, never a parse): an unreadable marker
+ * still stops the script, so it must still stop this row, or the row would ask for
+ * a refresh the script refuses to run.
+ */
+export const defaultReadRetired = (file) => {
+  if (!existsSync(file)) return null;
+  try {
+    const j = JSON.parse(readFileSync(file, 'utf8'));
+    return { since: typeof j?.since === 'string' ? j.since : null };
+  } catch {
+    return { since: null, unreadable: true };
+  }
+};
+
+/**
  * Read the facts. Returns one of:
+ *   { status: 'retired', file, since, unreadable? } — `_gtfs/refresh-retired.json` exists: the
+ *                                              old refresh is switched off on purpose, checked FIRST
  *   { status: 'no-dir', dir }                — `_gtfs/upcoming/` does not exist here
  *   { status: 'none', dir }                  — the folder exists and holds no report
  *   { status: 'ok', dir, newest, dates }     — `newest` is the newest report's date, `dates` all of them
@@ -100,8 +122,11 @@ export const defaultReadScanDates = (dir) => {
  * machine. A folder that exists and is empty is this laptop with the scan never
  * having run, which is a real thing to say out loud.
  */
-export function readScanState({ busesDir, readScanDates = defaultReadScanDates } = {}) {
+export function readScanState({ busesDir, readScanDates = defaultReadScanDates, readRetired = defaultReadRetired } = {}) {
   const dir = path.join(busesDir || '.', '_gtfs', 'upcoming');
+  const file = path.join(busesDir || '.', '_gtfs', 'refresh-retired.json');
+  const marker = readRetired(file);
+  if (marker) return { status: 'retired', file, since: marker.since ?? null, ...(marker.unreadable ? { unreadable: true } : {}) };
   const read = readScanDates(dir);
   if (read === null) return { status: 'no-dir', dir };
   /* SORTED HERE AND NOT ONLY IN THE READER, and the harness is what said so.
@@ -153,9 +178,16 @@ export function bodsScanItems(state, {
     },
     {
       kind: 'chat',
-      what: 'If the scheduled task is switched off deliberately, say so here — nothing on disk records a deliberate pause, so this row will keep asking.',
+      what: 'If the old refresh is switched off deliberately, record it on disk instead: `_gtfs/refresh-retired.json` in buses-data stops the script before it does anything and silences this row (OA-402).',
     },
   ];
+
+  if (state.status === 'retired') {
+    const since = state.since ? ` since ${state.since}` : '';
+    const bent = state.unreadable ? ' (the file could not be read as JSON, but its presence is the switch, as it is for the script)' : '';
+    warnings.push(`bods-scan: the old monthly refresh is RETIRED${since} by ${state.file}${bent}, so nothing is asked of it. Delete that file to bring the refresh, and this row, back.`);
+    return { items, warnings };
+  }
 
   if (state.status === 'no-dir') {
     warnings.push(`bods-scan: no ${state.dir} — this tree does not carry the BODS feeds, so nothing is asked of the monthly scan here.`);

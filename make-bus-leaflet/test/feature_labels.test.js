@@ -319,6 +319,71 @@ test('a feature wholly under a route still gets its name, from the whole geometr
   assert.ok(got && Math.abs(got.cx - 100) < 1.5);
 });
 
+/* ENGINE 1.2.1, Hartshill: a feature name gives way to a destination. After the
+ * point-label solve, gen_internal.js looks again at every auto name a placed label
+ * covers and re-sites it with those label boxes vetoed: "to Dordon" had printed over
+ * "Coventry Canal" and "to Atherstone" into "Trent Valley Line", because a mustPlace
+ * caption with no clean spot may enter a reserved box and the name cannot answer. */
+test('a veto moves the name off a placed caption, along its own feature', () => {
+  const caption = [90, 90, 112, 104];             // a "to X" box over the road's middle
+  const hits = b => !(b[2] < caption[0] || b[0] > caption[2] || b[3] < caption[1] || b[1] > caption[3]);
+  const before = siter(() => false)(road, 'A321', 4);
+  assert.ok(hits(before.box), 'CONTROL: without the veto the name takes the spot the caption covers');
+  const got = siter(() => false)(road, 'A321', 4, hits);
+  assert.ok(got, 'a clear stretch exists, so the name is kept');
+  assert.ok(!hits(got.box), `the name now clears the caption (box ${got.box.map(v => v.toFixed(1)).join(',')})`);
+  assert.strictEqual(got.cy, 100, 'and it is still on its own road');
+});
+
+test('a veto over the whole feature leaves no spot, so the caller can drop the name', () => {
+  assert.strictEqual(siter(() => false)(road, 'A321', 4, () => true), null);
+});
+
+const { resiteUnderLabels } = require('./_engine.js').load('feature_labels.js');
+function second(labelBoxes, siteAgain) {
+  const AUTOPOS = { canal: { box: [90, 90, 112, 104] }, rail: { box: [20, 20, 40, 26] } };
+  const reserved = [], said = [];
+  resiteUnderLabels({
+    FEATURES: [{ key: 'canal', type: 'canal', label: 'Coventry Canal' }, { key: 'rail', type: 'railway', label: 'Trent Valley Line' }],
+    AUTOPOS, featOv: () => ({}), autoFeatureLabel: siteAgain, reserve: (...b) => reserved.push(b),
+    say: m => said.push(m), labelBoxes,
+  });
+  return { AUTOPOS, reserved, said };
+}
+
+test('the second look moves only a name a placed label covers, and reserves where it went', () => {
+  const asked = [];
+  const r = second([[100, 95, 120, 99]], (f, txt, sz, veto) => {
+    asked.push(txt);
+    assert.ok(veto([100, 95, 120, 99]) && !veto([0, 0, 5, 5]), 'the veto is the placed labels');
+    return { box: [130, 90, 150, 96] };
+  });
+  assert.deepStrictEqual(asked, ['Coventry Canal'], 'the railway name was clear, so it was not searched again');
+  assert.deepStrictEqual(r.AUTOPOS.canal.box, [130, 90, 150, 96]);
+  assert.deepStrictEqual(r.AUTOPOS.rail.box, [20, 20, 40, 26]);
+  assert.strictEqual(r.reserved.length, 1);
+  assert.match(r.said[0], /"Coventry Canal" was under a placed label and was moved along its canal/);
+});
+
+test('with nowhere clear the name is left off and the build says so, rather than printed under the caption', () => {
+  const r = second([[100, 95, 120, 99]], () => null);
+  assert.ok(!('canal' in r.AUTOPOS), 'no position, so drawFeatureLabel draws nothing');
+  assert.match(r.said[0], /was left off/);
+});
+
+test('CONTROL: no placed label over any name, nothing moves and nothing is said', () => {
+  const r = second([[150, 150, 160, 160]], () => { throw new Error('searched again'); });
+  assert.deepStrictEqual(r.said, []);
+});
+
+test('gen_internal calls the second look with the SOLVED labels, before the names are drawn', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(require('./_engine.js').ENGINE_DIR, 'gen_internal.js'), 'utf8');
+  const at = src.indexOf('labelBoxes: LAB.solve().filter(r=>r.placed && r.b).map(r=>r.b) });   // a feature name gives way');
+  assert.ok(at > 0, 'gen_internal no longer hands resiteUnderLabels the solved label boxes on one line - rewrite this test, do not delete it');
+  assert.ok(at > src.indexOf('out(LAB.svg());'), 'after the solve');
+  assert.ok(at < src.indexOf('for(const f of FEATURES) drawFeatureLabel(f);'), 'and before the names are drawn');
+});
+
 test('a river is sited BESIDE its line with the name\'s box, not on it like a sign', () => {
   const got = siter((b) => b[0] < 110)({ key: 'ouse', type: 'river', label: 'Great Ouse', labelPos: 'auto' }, 'Great Ouse', 4);
   assert.ok(got.cx >= 110, 'the visible-stretch rule holds for every type');

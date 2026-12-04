@@ -205,7 +205,9 @@ function featureLabels({ out, esc, refuse, warn, featOv, featSegs, isAuto, autoP
  */
 function autoFeatureSiting({ featSegs, featStyle, FONT, LAB, inCore, overlaps,
                              autoInk, autoInkBut, autoRouteInk, MX0, MY0, MX1, MY1 }){
-  function autoFeatureLabel(f, txt, sz){
+  // `veto(box)`, optional: an extra obstacle the search knows nothing about. Absent
+  // on the first pass; the second look after the solve passes the placed label boxes.
+  function autoFeatureLabel(f, txt, sz, veto){
     // Anchors of every point label still waiting to be placed (v1 has no queue, so the
     // crowding term simply falls away and the other three preferences decide).
     const QANCH = (LAB && LAB.items ? LAB.items : []).filter(it=>it.at).map(it=>it.at);
@@ -244,10 +246,10 @@ function autoFeatureSiting({ featSegs, featStyle, FONT, LAB, inCore, overlaps,
       if(cur.length>1) seen.push(cur);
     }
     const order = seen.length ? [longest(seen), longest(runs)] : [longest(runs)];
-    for(const run of order){ const got = siteAlong(f, txt, sz, run, QANCH); if(got) return got; }
+    for(const run of order){ const got = siteAlong(f, txt, sz, run, QANCH, veto); if(got) return got; }
     return null;
   }
-  function siteAlong(f, txt, sz, run, QANCH){
+  function siteAlong(f, txt, sz, run, QANCH, veto){
     const SAMPLE = 1.0;
     const sign = isSign(f), sg = sign ? signGeom(txt, FONT) : null;
     const w = sign ? sg.w : FONT.textWidth(txt, sz, false), mid = (run.length-1)/2;
@@ -279,6 +281,7 @@ function autoFeatureSiting({ featSegs, featStyle, FONT, LAB, inCore, overlaps,
           if(box[0]<MX0+1 || box[2]>MX1-1 || box[1]<MY0+1 || box[3]>MY1-1) continue;
           if(inCore([cx,cy]) || inCore([box[0],box[1]]) || inCore([box[2],box[3]])) continue;
           if(overlaps(box)) continue;
+          if(veto && veto(box)) continue;
           const cov = ink.ink.cover(box);
           if(cov > 0) continue;
           // Fourth preference, and the one the first cut lacked: keep OUT OF THE WAY of
@@ -309,4 +312,33 @@ function autoFeatureSiting({ featSegs, featStyle, FONT, LAB, inCore, overlaps,
   return autoFeatureLabel;
 }
 
-module.exports = { featureLabels, autoFeatureSiting, SIGN, isSign, signGeom, signSvg };
+/*
+ * resiteUnderLabels — A FEATURE NAME GIVES WAY TO A DESTINATION (engine 1.2.1, Hartshill).
+ *
+ * The same second look gen_internal.js gives the compass, for the same reason. An auto
+ * feature name is reserved before the point-label solve, and a `mustPlace` "to X" with
+ * no clean spot is costed for entering a reserved box but never dropped for it, so on
+ * Hartshill "to Dordon" printed over "Coventry Canal" and "to Atherstone" ran into
+ * "Trent Valley Line". The caption has a handful of legal spots by its badge row; the
+ * name can sit anywhere along its feature, so the name moves.
+ *
+ * It fires only where a placed label covers the name, searches again with every placed
+ * label vetoed, and drops the name, saying so, when nothing is clear: a feature drawn
+ * unnamed is a smaller fault than two strings printed through each other. Called after
+ * the solve and before the names are drawn; `labelBoxes` are the solved label boxes.
+ */
+function resiteUnderLabels({ FEATURES, AUTOPOS, featOv, autoFeatureLabel, reserve, say, labelBoxes }){
+  const hitsLabel = b => labelBoxes.some(o => !(b[2]<o[0] || b[0]>o[2] || b[3]<o[1] || b[1]>o[3]));
+  for(const f of FEATURES){
+    const got = AUTOPOS[f.key];
+    if(!got || !hitsLabel(got.box)) continue;
+    const lov = (featOv(f)||{}).label || {}, txt = lov.text!=null ? lov.text : f.label;
+    const again = autoFeatureLabel(f, txt, f.labelSize||4, hitsLabel);
+    if(again){ AUTOPOS[f.key] = again; reserve(...again.box, 'the "'+txt+'" feature label, re-sited'); }
+    else delete AUTOPOS[f.key];
+    say('feature: the name "'+txt+'" was under a placed label and '
+      + (again ? 'was moved along its '+f.type : 'was left off, since no other spot along it is clear') + '.\n');
+  }
+}
+
+module.exports = { featureLabels, autoFeatureSiting, resiteUnderLabels, SIGN, isSign, signGeom, signSvg };

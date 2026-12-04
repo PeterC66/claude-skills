@@ -1490,6 +1490,11 @@ MUTATIONS = [
     # Coates and Eastrea alike. Nothing in this estate can see that fault -- the
     # sheet reproduces byte-for-byte for ever and every gate is green over it.
     {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the linear features are asked for in the POI box again, so March's A141 stops short of Peas Hill (busmaps, 4 December 2026)",
+     "find": '    return {"s": min(bbox["s"], rb[0]), "w": min(bbox["w"], rb[1]),\n            "n": max(bbox["n"], rb[2]), "e": max(bbox["e"], rb[3])}\n',
+     "to": '    return dict(bbox)\n'},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "PlaceNamer.name reverse-geocodes before consulting NaPTAN, which is the ordering that put Whittlesey on a published sheet",
      "find": '        loc, parent = self.locality(stop_id)\n        if loc:\n',
      "to": '        loc, parent = self.locality(stop_id)\n        if False:\n'},

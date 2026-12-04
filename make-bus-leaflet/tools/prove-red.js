@@ -3347,8 +3347,29 @@ const MUTATIONS = [
 
   { suite: 'note_place.test.js', file: 'note_place.js',
     what: 'a searched note claims no space, so the next note and the place index land on it',
-    find: "      d.reserve(boxes[i][0], boxes[i][1], boxes[i][2], boxes[i][3], 'a map note');",
+    find: "    d.reserve(boxes[i][0], boxes[i][1], boxes[i][2], boxes[i][3], 'a map note');",
     to: "" },
+
+  // No room in the frame (busmaps March, 4 December 2026): the panel column, then a refusal.
+  { suite: 'note_place.test.js', file: 'note_place.js',
+    what: 'the last resort anchors the FIRST line on the footer again, so every line after the heading goes under the plate',
+    find: "  const y = n.near ? n.near.y : d.footerTop - 2 - rows[rows.length - 1].dy;",
+    to: "  const y = n.near ? n.near.y : d.footerTop - 2;" },
+
+  { suite: 'note_place.test.js', file: 'note_place.js',
+    what: 'the last resort only warns, so an unattended build publishes a note drawn over other ink',
+    find: "  if (typeof d.refuse === 'function') d.refuse(msg); else d.warn(msg + NL);",
+    to: "  d.warn(msg + NL);" },
+
+  { suite: 'note_place.test.js', file: 'note_place.js',
+    what: 'a note the frame has no room for is never deferred, so the panel column is never tried',
+    find: "    if (!got && Array.isArray(d.later)) { d.later.push(n); continue; }",
+    to: "" },
+
+  { suite: 'note_place.test.js', file: 'note_place.js',
+    what: 'the panel column ignores what is already in it, so the note lands on the QR code or the place index',
+    find: "return !on || !on.length; })) { placed = { y, boxes }; break; }",
+    to: "return true; })) { placed = { y, boxes }; break; }" },
 
   { suite: 'note_place.test.js', file: 'note_place.js',
     what: 'the ink probe counts only routes again, so a note is parked on the river',

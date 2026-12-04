@@ -10,7 +10,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { placeNote, wrapMeasured, placeSearchedNotes } = require('./_engine.js').load('note_place.js');
+const { placeNote, wrapMeasured, placeSearchedNotes, placeNotesInColumn } = require('./_engine.js').load('note_place.js');
 
 const FRAME = { x0: 6, y0: 30, x1: 196, y1: 185 };
 const hit = (b, o) => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
@@ -103,6 +103,7 @@ function searched(opt = {}) {
     esc: (s) => s.replace(/&/g, '&amp;'), measure, labelBoxes: opt.labelBoxes || [],
     overlaps: (b) => (opt.reserved || []).some((o) => hit(b, o)),
     reserve: (x0, y0, x1, y1, tag) => reserved.push({ b: [x0, y0, x1, y1], tag }), warn: (m) => warnings.push(m),
+    later: opt.later, refuse: opt.refuse,
   });
   return { out, reserved, warnings };
 }
@@ -184,4 +185,78 @@ test('placeSearchedNotes draws every row of a block in its own size and colour, 
   assert.match(out[0], /font-size="2.6" font-style="italic" fill="#333"/);
   assert.match(out[1], /font-size="2.6" font-style="italic" fill="#555"/);
   assert.strictEqual(reserved.length, 2);
+});
+
+// ------------------------------------------------- no room in the frame (busmaps March, 4 December 2026)
+const BLOCK = { text: 'Also serving X:', size: 2.6, then: [{ text: 'line one', size: 2.4 }, { text: 'line two', size: 2.4 }] };
+const yOf = (svg) => Number(/ y="([\d.]+)"/.exec(svg)[1]);
+
+test('the last resort sets the block\'s LAST line on the footer\'s edge, so no line goes under the plate', () => {
+  const { out, warnings } = searched({ reserved: [[0, 0, 300, 300]], notes: [BLOCK] });
+  assert.strictEqual(out.length, 3);
+  assert.ok(Math.abs(yOf(out[2]) - (195 - 2)) < 1e-9, `the last line's baseline is at footerTop - 2, got ${yOf(out[2])}`);
+  assert.ok(yOf(out[0]) < yOf(out[2]), 'and the heading is above it');
+  assert.match(warnings[0], /no clear ground/);
+});
+
+test('the last resort refuses where the caller passes refuse, so an unattended build stops', () => {
+  const refused = [];
+  const { out, warnings } = searched({ reserved: [[0, 0, 300, 300]], notes: [BLOCK], refuse: (m) => refused.push(m) });
+  assert.strictEqual(refused.length, 1);
+  assert.match(refused[0], /no clear ground/);
+  assert.strictEqual(warnings.length, 0, 'said once, as a refusal');
+  assert.strictEqual(out.length, 3, 'and still drawn: a refused sheet is still looked at');
+});
+
+test('with a `later` list, a note the frame has no room for is deferred, not drawn', () => {
+  const later = [];
+  const { out } = searched({ reserved: [[0, 0, 300, 300]], notes: [BLOCK, { text: 'x' }], later });
+  assert.strictEqual(out.length, 0);
+  assert.strictEqual(later.length, 2);
+});
+
+function column(opt = {}) {
+  const reserved = [], warnings = [], refused = [];
+  const ink = opt.ink || [];
+  const out = placeNotesInColumn({
+    notes: opt.notes || [BLOCK], column: opt.column || { x0: 200, x1: 290, top: 120, bottom: 193 },
+    blocks: (b) => ink.filter((o) => hit(b, o)), frame: FRAME, footerTop: 195, measure,
+    esc: (s) => s, reserve: (x0, y0, x1, y1, tag) => reserved.push({ b: [x0, y0, x1, y1], tag }),
+    warn: (m) => warnings.push(m), refuse: (m) => refused.push(m),
+  });
+  return { out, reserved, warnings, refused };
+}
+
+test('under the panel the block is set as low as it is clear, its last line on the column\'s bottom', () => {
+  const { out, reserved, warnings, refused } = column();
+  assert.strictEqual(out.length, 3);
+  assert.match(out[0], /x="200.00"/);
+  assert.ok(Math.abs(yOf(out[2]) - 193) < 1e-9, `last baseline ${yOf(out[2])}`);
+  assert.strictEqual(reserved.length, 3, 'every line is claimed, so the place index stops above it');
+  assert.match(warnings[0], /under the Services panel/);
+  assert.strictEqual(refused.length, 0);
+});
+
+test('under the panel the block climbs past ink in the column, and never above its top', () => {
+  const { out } = column({ ink: [[200, 180, 290, 196]] });   // e.g. a QR code at the foot
+  const boxBottom = yOf(out[2]) + 1 + 1.2;
+  assert.ok(boxBottom <= 180, `the block clears the ink, bottom ${boxBottom}`);
+  const none = column({ ink: [[200, 100, 290, 196]] });     // the whole column is taken
+  assert.strictEqual(none.refused.length, 1, 'no room anywhere is a refusal');
+});
+
+test('under the panel a line wraps to the column width', () => {
+  const { out } = column({ notes: [{ text: 'aaaa bbbb cccc', size: 2.4 }], column: { x0: 200, x1: 210, top: 120, bottom: 193 } });
+  assert.strictEqual(out.length, 2, '14 characters in a 10 mm column is two lines');
+});
+
+test('given the panel, the column runs from under the Key to above the footer, at the panel\'s x', () => {
+  const out = placeNotesInColumn({
+    notes: [BLOCK], panel: { x: 200, x1: 290, endY: 120 }, blocks: () => [], frame: FRAME, footerTop: 195, measure,
+    esc: (s) => s, reserve: () => {}, warn: () => {}, refuse: () => {},
+  });
+  assert.match(out[0], /x="200.00"/);
+  assert.ok(Math.abs(yOf(out[2]) - 193) < 1e-9, 'the last line sits 2 mm above the footer plate');
+  const none = placeNotesInColumn({ notes: [], panel: null, blocks: () => [], frame: FRAME, footerTop: 195, measure, esc: (s) => s, reserve: () => {}, warn: () => {} });
+  assert.deepStrictEqual(none, [], 'no notes, nothing drawn');
 });

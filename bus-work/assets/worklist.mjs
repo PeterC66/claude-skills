@@ -1384,7 +1384,7 @@ if (RUN_GATES && SK) {
     const bad = [
       ...gates.towns.filter((t) => t.internal === 'DIFF' || t.external === 'DIFF').map((t) => `town ${t.name}`),
       ...gates.places.filter((p) => p.internal === 'DIFF' || p.external === 'DIFF').map((p) => `place ${p.name}`),
-      ...(gates.portalDrift || []).filter((d) => d.same === false && !d.inFlight && !d.pinBehind).map((d) => `portal vendoring ${d.file}`),
+      ...(gates.portalDrift || []).filter((d) => d.same === false && !d.inFlight && !d.pinBehind && !d.frozen).map((d) => `portal vendoring ${d.file}`),
     ];
     for (const b of bad) {
       add({ key: `gate-${b}`, rank: 0, type: 'gate', title: `Gate FAILS: ${b}`, why: 'Regenerating from the current engine does not reproduce the committed output. Investigate before shipping anything.', who: '—', runbook: 'engine', do: [{ kind: 'shell', cwd: SK, cmd: 'node status.js' }] });

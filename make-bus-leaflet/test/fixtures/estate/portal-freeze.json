@@ -1,0 +1,5 @@
+{
+  "since": "2026-12-04",
+  "decision": "buses-data BusMapsUK/Every English town, unattended - the plan 2026-11-30.md: the portal retires at stage E and owes no engine re-vendor",
+  "note": "CI's copy of buses-data's portal-freeze.json, read by make-bus-leaflet/assets/portal_freeze.js. While present, a drifted vendored file reads FROZEN, never red. Delete this file AND buses-data's to lift the freeze."
+}

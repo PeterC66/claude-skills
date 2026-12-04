@@ -1155,7 +1155,7 @@ const townRows = towns.map(gateTown);
 const placeRows = places.map(gatePlace);
 const portalFixtureRows = gatePortalFixture();
 const drift = portalDrift();
-const driftRows = drift.rows;
+const driftRows = require('./portal_freeze').apply(drift.rows, BUSES);   // portal-freeze.json: drift is a chore while the portal retires (portal_freeze.js)
 // The OTHER half of the same join, in ./portal_fixtures.js — and NOT in `bad` below, because a fixture the portal has not re-vendored is a chore (OA-419).
 const fixtureVendoring = portalFixtures.fixtureVendoring({ portal: PORTAL, buses: BUSES, source: portalSource(), gitIn, gitShow,
   estate: typeof args['fixture-estate'] === 'string' ? path.resolve(args['fixture-estate']) : undefined });
@@ -1315,7 +1315,7 @@ const bad = townRows.some(r => ['DIFF', 'FAIL', 'NO-BUILD', 'MISSING'].includes(
   // at all while a re-vendor in flight had twelve hours -- and nothing could clear
   // it but the merge. A MISSING file with no such branch is red exactly as before.
   // PIN-BEHIND (OA-480) is the portal AHEAD of the pinned engine: a chore, the worklist's `engine-stale-pin` row.
-  || driftRows.some(r => r.same !== true && !r.inFlight && !r.pinBehind)
+  || driftRows.some(r => r.same !== true && !r.inFlight && !r.pinBehind && !r.frozen)
   // OA-057, GATED FROM 2026-08-29 and reported-only before that. The rule the
   // column was held out under is that a check red on the day it lands gets muted
   // within the week, and seven of the ten places that draw an internal sheet were
@@ -1565,7 +1565,7 @@ async function main() {
         + (r.pendingOn ? '  — on ' + r.pendingOn
             + (r.ageHours == null ? ', undateable' : ', ' + r.ageHours + 'h old, grace ' + r.graceHours + 'h')
             + (r.inFlight ? '' : ' — PAST THE GRACE') : '')
-        + (r.pinBehind ? '  — ' + r.note + ' (a chore, not red: adopt it with engine-pin.mjs --bump)' : ''));
+        + (r.pinBehind ? '  — ' + r.note + ' (a chore, not red: adopt it with engine-pin.mjs --bump)' : '') + (r.frozen ? '  — ' + r.note : ''));
     }
   }
 

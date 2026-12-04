@@ -349,6 +349,21 @@ def sheet_hashes(root, town):
     return out
 
 
+def refusal_reasons(root, town):
+    """The reasons a refused draft gave, read from the DRAFT-REVIEW.md that draft_town.py's
+    refuse_at_s1 writes beside the town. The log names only the check that refused, so without
+    this a held town's issue said "no longer drawn (colours)" and nobody could tell why (busmaps
+    issue 1, Huntingdon, 4 December 2026: thirteen lines and twelve colours)."""
+    p = os.path.join(root, "Areas", town, "DRAFT-REVIEW.md")
+    if not os.path.exists(p):
+        return []
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    if "**REFUSED at" not in text:
+        return []
+    return [ln[2:].strip() for ln in text.splitlines() if ln.startswith("- ")][:5]
+
+
 def classify_place(root, row, run):
     town = run["town"]
     base = {"band": band(int(row["routes_1.0km"])), "count": [x.split(" (")[0] for x in row["routes_1.0km_list"].split("; ") if x]}
@@ -389,7 +404,8 @@ def classify_place(root, row, run):
                 missing=[c for c in base["count"] if c not in kept],
                 t6=[f"{v} ({w})" if w else v for v, w in t6], sanityHard=san,
                 lost=[f"{x} ({y})" for x, y, _ in lost], tail=run["tail"][-300:] if kind == "other" else "",
-                sheets=sheet_hashes(root, town), colours=colours, register=register)
+                sheets=sheet_hashes(root, town), colours=colours, register=register,
+                refused=refusal_reasons(root, town) if kind != "S5" else [])
 
 
 def cmd_classify(a):
@@ -475,7 +491,13 @@ def gate_place(prev, cur, min_share, register_entry=None):
         return ("publish", "new sheets" if prev is None else f"drawn now, {prev.get('kind')} before") if now \
             else ("none", f"no sheets before or now ({cur.get('kind')})")
     if not now:
-        why = "newly stops RED" if cur.get("kind") == "RED" else f"no longer drawn ({cur.get('kind')})"
+        reasons = cur.get("refused") or []
+        if cur.get("kind") == "RED":
+            why = "newly stops RED"
+        elif reasons:
+            why = f"not drawn, {stopped_by(cur.get('kind'))}: {reasons[0]}"
+        else:
+            why = f"no longer drawn ({cur.get('kind')})"
         return "hold", why
     n0, n1 = len(prev.get("kept") or []), len(cur.get("kept") or [])
     if n1 < min_share * n0:
@@ -495,13 +517,33 @@ def gate_place(prev, cur, min_share, register_entry=None):
         "; recoloured by the register: " + ", ".join(f"{r} {a} to {b}" for r, a, b in edited) if edited else "")
 
 
+# What stopped a rebuild that drew nothing, in words: the outcome's kind alone, printed beside
+# a route list, read as though "colours" were a route (busmaps issue 1).
+STOPPED_BY = {"RED": "stopped RED by the complexity score", "colours": "refused by the colour register",
+              "census": "refused by the services census", "T6": "refused by the T6 checks",
+              "sanity": "refused by the T6 sanity checks", "centre": "refused at the town centre",
+              "other": "the build failed"}
+RUNBOOK = "https://github.com/PeterC66/busmaps/blob/main/RUNBOOK.md#a-rebuild-held-email"
+
+
+def stopped_by(kind):
+    return STOPPED_BY.get(kind, f"stopped ({kind})")
+
+
 def issue_for(name, prev, cur, why):
+    routes = lambda o: ", ".join(o.get("kept") or []) or "none"
+    if cur.get("kind") == "S5":
+        rebuilt = f"- Rebuilt: sheets drawn, routes {routes(cur)}\n"
+    else:
+        rebuilt = (f"- Rebuilt: **nothing drawn** - {stopped_by(cur.get('kind'))}. "
+                   f"Routes in the feed: {routes(cur)}\n"
+                   + "".join(f"  - {r}\n" for r in cur.get("refused") or []))
     body = (f"The unattended rebuild of **{name}** was held by the change gate: {why}.\n\n"
-            f"- Published: {prev.get('kind')}, routes {', '.join(prev.get('kept') or []) or 'none'}\n"
-            f"- Rebuilt: {cur.get('kind')}, routes {', '.join(cur.get('kept') or []) or 'none'}\n\n"
+            f"- Published: sheets drawn, routes {routes(prev)}\n" + rebuilt + "\n"
             "The published sheets were kept. A broken or partial bus feed looks like this, and so does a "
             "real withdrawal of services. A later rebuild that passes the gate replaces them; if the "
-            "change is real, a person releases the town by name with a reason.")
+            "change is real, a person releases the town by name with a reason.\n\n"
+            f"What to do with this issue: [the runbook]({RUNBOOK}).")
     return {"title": f"Rebuild held: {name} - {why}", "body": body}
 
 

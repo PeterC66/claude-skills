@@ -115,6 +115,20 @@ class TestClassify(Base):
         self.assertEqual(o["Drawn (Somewhere)"]["register"]["routes"]["1"]["colour"], "#4477AA")
         self.assertEqual((o["Census"]["colours"], o["Census"]["register"]), ({}, None))
 
+    def test_a_refusal_carries_the_reasons_its_draft_review_gives(self):
+        # busmaps issue 1: the log names only the check; the reason is in DRAFT-REVIEW.md.
+        self.place("Saner", "Saner", 1, "REFUSED (colours) -- see x\n")
+        for t in ("Saner", "Census"):
+            os.makedirs(os.path.join(self.root, "Areas", t), exist_ok=True)
+        with open(os.path.join(self.root, "Areas", "Saner", "DRAFT-REVIEW.md"), "w", encoding="utf-8") as fh:
+            fh.write("# DRAFT REVIEW -- Saner\n\n> **REFUSED at S3 (colours).** Nothing was drawn.\n\n"
+                     "- 13 lines to draw and 12 colours in the palette\n")
+        with open(os.path.join(self.root, "Areas", "Census", "DRAFT-REVIEW.md"), "w", encoding="utf-8") as fh:
+            fh.write("# DRAFT REVIEW -- Census\n\n- an ordinary review point, not a refusal\n")
+        _, o = self.classify()
+        self.assertEqual(o["Saner"]["refused"], ["13 lines to draw and 12 colours in the palette"])
+        self.assertEqual((o["Census"]["refused"], o["Drawn (Somewhere)"]["refused"]), ([], []))
+
     def test_the_sheets_are_hashed_from_the_newest_s4_run(self):
         _, o = self.classify()
         import hashlib
@@ -308,6 +322,18 @@ class Gate(unittest.TestCase):
         code, g, _ = self.gate({"A": outcome("S5", "12")}, {"A": outcome("census")})
         self.assertEqual((code, g["A"]["decision"]), (1, "hold"))
         self.assertIn("no longer drawn (census)", g["A"]["why"])
+
+    def test_a_refused_rebuild_is_held_with_its_reason_in_words(self):
+        # busmaps issue 1 read "Rebuilt: colours, routes 9, B, ..." -- the kind looked like a route.
+        cur = dict(outcome("colours", "12"), refused=["13 lines to draw and 12 colours in the palette"])
+        code, g, _ = self.gate({"A": outcome("S5", "12")}, {"A": cur})
+        self.assertEqual((code, g["A"]["decision"]), (1, "hold"))
+        self.assertEqual(g["A"]["why"], "not drawn, refused by the colour register: "
+                                        "13 lines to draw and 12 colours in the palette")
+        body = g["A"]["issue"]["body"]
+        self.assertIn("**nothing drawn** - refused by the colour register", body)
+        self.assertNotIn("Rebuilt: colours", body)
+        self.assertIn("RUNBOOK.md#a-rebuild-held-email", body)
 
     def test_routes_falling_by_more_than_half_are_held(self):
         code, g, _ = self.gate({"A": outcome("S5", ["1", "2", "3", "4", "5"])},

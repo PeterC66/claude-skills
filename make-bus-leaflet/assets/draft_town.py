@@ -2146,6 +2146,23 @@ def distinct_feature_keys(features):
     return out
 
 
+def feature_box(bbox, roads_geo):
+    """The box the linear features are asked for in: the POI box joined with the road box that
+    pull_roads.js stored in roads_geo.json (`bbox`: [s, w, n, e]), so a main road, river or railway
+    reaches as far as the streets drawn beside it. March's A141 stopped 500 m short of Peas Hill
+    Roundabout on busmaps' 4 December 2026 sheet because it lay in the margin between the two.
+    No readable road box -> the POI box, as before."""
+    try:
+        with open(roads_geo, encoding="utf-8") as fh:
+            rb = json.load(fh).get("bbox")
+    except (OSError, ValueError, AttributeError):
+        return dict(bbox)
+    if not (isinstance(rb, list) and len(rb) == 4):
+        return dict(bbox)
+    return {"s": min(bbox["s"], rb[0]), "w": min(bbox["w"], rb[1]),
+            "n": max(bbox["n"], rb[2]), "e": max(bbox["e"], rb[3])}
+
+
 def feature_query(bbox, feat):
     box = f'{bbox["s"]},{bbox["w"]},{bbox["n"]},{bbox["e"]}'
     t, lab = feat["type"], feat["label"]
@@ -2381,26 +2398,6 @@ def main():
     for feat in draft["features"]:
         if feat.get("type") == "railway":
             feat["style"] = dict(feat.get("style") or {}, rail="chequer")
-    # features_geo.json[key] = list of segments, each a list of [lat,lon] pairs
-    # (drawFeature draws each segment as a polyline) -- NOT raw Overpass elements.
-    features_geo = {}
-    for feat in draft.get("features", []):
-        d = overpass(feature_query(bbox, feat), os.path.join(s2, f"_feat_{feat['key']}.json"))
-        features_geo[feat["key"]] = [densify([[p["lat"], p["lon"]] for p in el["geometry"]])
-                                     for el in d.get("elements", []) if el.get("geometry")]
-    # A feature the drafter picked that Overpass returns no ink for is the drafter's
-    # mistake, not a fact about the town: Perranarworthal's was a river named "River",
-    # which matches no way, and S4 then refused its label for having no line under it.
-    # The draft retracts its own pick and says so in DRAFT-REVIEW.md.
-    feature_notes = []
-    for feat in list(draft.get("features", [])):
-        if not features_geo.get(feat["key"]):
-            draft["features"].remove(feat)
-            features_geo.pop(feat["key"], None)
-            feature_notes.append(f"{feat['type']} \"{feat['label']}\" was dropped: OpenStreetMap "
-                                 f"returned no line for it inside the map's box")
-    json.dump(features_geo, open(os.path.join(s2, "features_geo.json"), "w", encoding="utf-8"), ensure_ascii=False)
-
     # reachExtend for every route: without it (and with --max-edge-km's tight
     # default), pull_roads.js/match_routes.js never reach past the last in-town
     # stop, so every exit arrow stops at an interior junction instead of the frame
@@ -2443,6 +2440,36 @@ def main():
             break
         print(f"  Overpass attempt {attempt + 1} failed; retrying...")
         time.sleep(15 * (attempt + 1))
+
+    # THE LINEAR FEATURES ARE ASKED FOR OVER THE GROUND THE STREETS COVER. They used to
+    # be asked for over the POI box, 0.02 degrees round the centre, while the frame is
+    # drawn from the road box, which the drawn stops and reachExtend set and which is
+    # usually wider. A main road, river or railway in the margin between the two was cut
+    # off where the streets beside it went on: March's A141 (engine 1.1 and 1.2, busmaps
+    # 4 December 2026) stopped 500 m short of Peas Hill Roundabout, because the bypass
+    # runs at longitude 0.0674-0.0678 and the POI box ended at 0.0678. The road box is
+    # read back from roads_geo.json, so this follows whatever pull_roads.js asked for.
+    fbox = feature_box(bbox, os.path.join(s2, "roads_geo.json"))
+    # features_geo.json[key] = list of segments, each a list of [lat,lon] pairs
+    # (drawFeature draws each segment as a polyline) -- NOT raw Overpass elements.
+    features_geo = {}
+    for feat in draft.get("features", []):
+        d = overpass(feature_query(fbox, feat), os.path.join(s2, f"_feat_{feat['key']}.json"))
+        features_geo[feat["key"]] = [densify([[p["lat"], p["lon"]] for p in el["geometry"]])
+                                     for el in d.get("elements", []) if el.get("geometry")]
+    # A feature the drafter picked that Overpass returns no ink for is the drafter's
+    # mistake, not a fact about the town: Perranarworthal's was a river named "River",
+    # which matches no way, and S4 then refused its label for having no line under it.
+    # The draft retracts its own pick and says so in DRAFT-REVIEW.md.
+    feature_notes = []
+    for feat in list(draft.get("features", [])):
+        if not features_geo.get(feat["key"]):
+            draft["features"].remove(feat)
+            features_geo.pop(feat["key"], None)
+            feature_notes.append(f"{feat['type']} \"{feat['label']}\" was dropped: OpenStreetMap "
+                                 f"returned no line for it inside the map's box")
+    json.dump(features_geo, open(os.path.join(s2, "features_geo.json"), "w", encoding="utf-8"), ensure_ascii=False)
+
     print("map-matching routes onto roads...")
     node("match_routes.js", cwd=s2)
 

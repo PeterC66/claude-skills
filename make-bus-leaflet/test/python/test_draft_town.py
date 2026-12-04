@@ -1860,5 +1860,34 @@ class AMergedVariantIsNamedOnItsLeadsRow(unittest.TestCase):
         self.assertEqual(dt.panel_subtitle("Daily", ["Ely"], ""), "Daily · via Ely")
 
 
+class TheFeaturesReachAsFarAsTheStreets(unittest.TestCase):
+    """feature_box(): March's A141 on busmaps' 4 December 2026 sheet stopped 500 m short of Peas
+    Hill Roundabout, because the features were asked for in the POI box and the streets in the
+    wider road box."""
+
+    POI = {"s": 52.5276, "n": 52.5676, "w": 0.0678, "e": 0.1238}
+
+    def box(self, content):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        p = os.path.join(d, "roads_geo.json")
+        if content is not None:
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(content)
+        return dt.feature_box(self.POI, p)
+
+    def test_the_road_box_widens_the_feature_box(self):
+        got = self.box(json.dumps({"bbox": [52.5192, 0.0509, 52.5851, 0.1045], "ways": []}))
+        self.assertEqual(got, {"s": 52.5192, "w": 0.0509, "n": 52.5851, "e": 0.1238})
+
+    def test_it_never_narrows_the_poi_box(self):
+        got = self.box(json.dumps({"bbox": [52.54, 0.09, 52.55, 0.10]}))
+        self.assertEqual(got, self.POI)
+
+    def test_no_readable_road_box_is_the_poi_box(self):
+        for content in (None, "not json", json.dumps({"bbox": [1, 2]}), json.dumps([1, 2, 3, 4])):
+            self.assertEqual(self.box(content), self.POI, content)
+
+
 if __name__ == "__main__":
     unittest.main()

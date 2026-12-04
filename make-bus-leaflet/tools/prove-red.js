@@ -2081,6 +2081,25 @@ const MUTATIONS = [
     find: '    const order = seen.length ? [longest(seen), longest(runs)] : [longest(runs)];',
     to: '    const order = [longest(runs)];' },
 
+  // Engine 1.2.1, Hartshill: "to Dordon" over "Coventry Canal". The fixture estate has no
+  // auto name under a caption, so no byte gate sees either half of the fix.
+  { suite: 'feature_labels.test.js', file: 'feature_labels.js',
+    what: 'auto siting ignores its veto, so a re-sited name lands back under the caption that covered it',
+    find: '          if(veto && veto(box)) continue;',
+    to: '' },
+  { suite: 'feature_labels.test.js', file: 'feature_labels.js',
+    what: "the second look re-sites a feature name without the placed labels, and Hartshill's names stay under its captions",
+    find: '    const again = autoFeatureLabel(f, txt, f.labelSize||4, hitsLabel);',
+    to: '    const again = autoFeatureLabel(f, txt, f.labelSize||4);' },
+  { suite: 'feature_labels.test.js', file: 'feature_labels.js',
+    what: 'a name with nowhere clear keeps its old spot, so it is printed under the caption after all',
+    find: '    else delete AUTOPOS[f.key];',
+    to: '' },
+  { suite: 'feature_labels.test.js', file: 'gen_internal.js',
+    what: 'gen_internal hands the second look no labels, so it never fires and Hartshill is back as it was',
+    find: 'labelBoxes: LAB.solve().filter(r=>r.placed && r.b).map(r=>r.b) });   // a feature name gives way',
+    to: 'labelBoxes: [] });   // a feature name gives way' },
+
   { suite: 'feature_labels.test.js', file: 'feature_labels.js',
     what: "a hidden feature keeps its name, so a suppressed river is labelled on empty paper",
     find: "    if(ov.hide || lov.hide || !f.labelPos) return;",

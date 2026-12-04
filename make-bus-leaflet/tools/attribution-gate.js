@@ -112,11 +112,16 @@ const SOURCES = [
  * `sheets` is what each generator's output is committed as. gen_internal.js owns
  * THREE basenames, not one: schematize_internal.js and diagram_internal.js do not
  * draw a footer of their own — they build a workspace and then RUN gen_internal.js
- * over it — so the schematic and the diagram inherit its notes array exactly. */
+ * over it — so the schematic and the diagram inherit its notes array exactly.
+ *
+ * The two array anchors name the constant and its bracket and nothing before it on
+ * the line. They began `const …`, and engine 1.0.1 declared PUB first on the same
+ * `const`, so from 1.0.1 to 1.2.1 both matched nothing and this gate was red on
+ * every build without anyone reading why (engine 1.2.1). */
 const GENERATORS = [
-  { file: path.join(ASSETS, 'gen_internal.js'), notesAnchor: 'const INTERNAL_FOOTER_NOTES = [', open: '[',
+  { file: path.join(ASSETS, 'gen_internal.js'), notesAnchor: 'INTERNAL_FOOTER_NOTES = [', open: '[',
     sheets: ['internal.svg', 'internal-schematic.svg', 'internal-diagram.svg'] },
-  { file: path.join(ASSETS, 'gen_external_radial.js'), notesAnchor: 'const EXTERNAL_FOOTER_NOTES = [', open: '[',
+  { file: path.join(ASSETS, 'gen_external_radial.js'), notesAnchor: 'EXTERNAL_FOOTER_NOTES = [', open: '[',
     sheets: ['external.svg'] },
   { file: path.join(ASSETS, 'gen_boarding.js'), notesAnchor: 'const FOOTER_OPTS = {', open: '{',
     sheets: ['boarding.svg'] },

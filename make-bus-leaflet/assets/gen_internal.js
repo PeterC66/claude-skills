@@ -208,7 +208,7 @@ const { northArrow } = require(_dep('north_arrow.js'));
 const { smoothCasingWidths, drawnLaneCasings } = require(_dep('casing_width.js'));
 const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, queueSheetEndNames } = require(_dep('frame_gaps.js'));
 const TS = require(_dep('trunk_segments.js'));
-const { featureLabels, autoFeatureSiting } = require(_dep('feature_labels.js'));
+const { featureLabels, autoFeatureSiting, resiteUnderLabels } = require(_dep('feature_labels.js'));
 const { placePointer, pointerOn, inkFromSvg } = require(_dep('place_pointer.js'));
 const { placeSearchedNotes, placeNotesInColumn } = require(_dep('note_place.js'));
 const { roadLabels } = require(_dep('road_labels.js'));
@@ -3030,6 +3030,7 @@ if(LAB){
     NORTH.resite((boxOf,wx,wy,tol)=>spotSearch(boxOf,wx,wy,tol,hitsLabel),
                  hitsLabel, m=>process.stderr.write(m));
   }
+  resiteUnderLabels({ FEATURES, AUTOPOS, featOv, autoFeatureLabel, reserve, say:m=>process.stderr.write(m), labelBoxes: LAB.solve().filter(r=>r.placed && r.b).map(r=>r.b) });   // a feature name gives way to a destination (1.2.1, Hartshill)
   // OA-437 A1: the searched notes, now that the river, the labels and the exit captions are all down.
   { const LB = LAB.solve().filter(r=>r.placed && r.b).map(r=>r.b);
     placeSearchedNotes({ notes:SEARCHED_NOTES, frame:{x0:MX0,y0:MY0,x1:MX1,y1:MY1}, footerTop:FOOTER_PLATE_TOP, svg:s, IR, Labeller, esc, reserve, overlaps,

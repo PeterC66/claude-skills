@@ -2302,8 +2302,13 @@ MUTATIONS = [
 
     {"suite": "test_sample_build.py", "file": "sample_build.py",
      "what": "C9: a town that drew sheets and now stops RED or draws none is published, taking its sheets down",
-     "find": "    if not now:\n        why = ",
-     "to": "    if False:\n        why = "},
+     "find": "    if not now:\n        reasons = ",
+     "to": "    if False:\n        reasons = "},
+
+    {"suite": "test_sample_build.py", "file": "sample_build.py",
+     "what": "C9: a refused town's reasons are dropped, so its held issue says only which check refused it (busmaps issue 1)",
+     "find": "    if \"**REFUSED at\" not in text:\n        return []",
+     "to": "    if True:\n        return []"},
 
     {"suite": "test_sample_build.py", "file": "sample_build.py",
      "what": "C9: a rebuild that lost most of its routes is published over the full sheet",

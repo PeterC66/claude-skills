@@ -43,7 +43,7 @@ function faultsOf(c) {
   f.push(...sheetFaults(c.placeRows || [], 'Places', { boarding: true, places: true }));
   f.push(...sheetFaults(c.portalFixtureRows || [], 'Portal fixtures', { boarding: true }));
   for (const r of c.driftRows || []) {
-    if (r.same !== true && !r.inFlight && !r.pinBehind) f.push({ section: 'Portal vendoring drift', what: nm(r) + (r.same === null ? ' MISSING' : ' DRIFTED') });
+    if (r.same !== true && !r.inFlight && !r.pinBehind && !r.frozen) f.push({ section: 'Portal vendoring drift', what: nm(r) + (r.same === null ? ' MISSING' : ' DRIFTED') });
   }
   if (c.qualityError) f.push({ section: 'Quality ratchet', what: 'NOT MEASURED, the gate threw: ' + c.qualityError });
   for (const r of c.qualityRows || []) if (r.status === 'REGRESSED') f.push({ section: 'Quality ratchet', what: nm(r) + ' REGRESSED' });

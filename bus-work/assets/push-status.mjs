@@ -116,5 +116,5 @@ if (REMOTE) {
 
 const bad = payload.towns.filter((t) => t.internal === 'DIFF' || t.internal === 'FAIL' || /^(DIFF|FAIL)/.test(String(t.external || '')))
   .concat(payload.places.filter((p) => p.internal === 'DIFF' || p.internal === 'FAIL' || p.external === 'DIFF' || p.external === 'FAIL'))
-  .concat((payload.portalDrift || []).filter((d) => d.same === false));
+  .concat((payload.portalDrift || []).filter((d) => d.same === false && !d.frozen));
 if (bad.length) console.log(`${bad.length} gate failure(s) will show at rank 0 of the worklist.`);

@@ -1371,14 +1371,7 @@ if (!NO_CI) {
   const ci = gatherCiState({ dirs: CI_DIRS });
   for (const it of ciRows(ci.states)) add(it);
   for (const w of ci.warnings) warnings.push(w);
-}
-// The busmaps catalogue build that has not STARTED for more than four days (buses-data plan C20,
-// 12 December 2026): a run that never starts fails nothing, so the rows above cannot see it. One
-// `gh run list`, so --no-ci skips it with the rest.
-if (!NO_CI) {
-  const bb = busmapsBuildItems(readBusmapsBuild());
-  for (const it of bb.items) add(it);
-  for (const w of bb.warnings) warnings.push(w);
+  const bb = busmapsBuildItems(readBusmapsBuild()); bb.items.forEach(add); warnings.push(...bb.warnings); // plan C20: a busmaps build that never STARTED fails nothing, so the CI rows cannot see it
 }
 
 // ---- optional: the expensive proof -----------------------------------------

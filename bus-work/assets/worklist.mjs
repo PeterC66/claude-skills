@@ -98,6 +98,7 @@ import { readPlacesState, directoryPlacesItems } from './directory_places.mjs';
 import { unsentLetterItem } from './outbound_letter.mjs';
 import { readDeployState, deployPendingItems, DEFAULT_LIVE_URL } from './deploy_pending.mjs';
 import { readScanState, bodsScanItems, readGtfsDirt, gtfsUncommittedItems } from './bods_scan.mjs';
+import { readBusmapsBuild, busmapsBuildItems } from './busmaps_build.mjs';
 import { readGradeState, gradeFor, gradeSentence, gradeWarnings, unattendedRefresh, nothingOwed, placeGradeOpts } from './refresh_grades.mjs';
 import { compareRows } from './refresh_deadline.mjs';
 import { waitingItems, readReviews, manifestReader } from './ink_review.mjs';
@@ -1370,6 +1371,14 @@ if (!NO_CI) {
   const ci = gatherCiState({ dirs: CI_DIRS });
   for (const it of ciRows(ci.states)) add(it);
   for (const w of ci.warnings) warnings.push(w);
+}
+// The busmaps catalogue build that has not STARTED for more than four days (buses-data plan C20,
+// 12 December 2026): a run that never starts fails nothing, so the rows above cannot see it. One
+// `gh run list`, so --no-ci skips it with the rest.
+if (!NO_CI) {
+  const bb = busmapsBuildItems(readBusmapsBuild());
+  for (const it of bb.items) add(it);
+  for (const w of bb.warnings) warnings.push(w);
 }
 
 // ---- optional: the expensive proof -----------------------------------------

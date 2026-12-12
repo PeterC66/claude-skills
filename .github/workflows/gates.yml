@@ -425,6 +425,13 @@ jobs:
         working-directory: skills/bus-work
         run: npm run test:prove-red-deploy-pending
 
+      # buses-data plan C20 (2026-12-12). The busmaps catalogue build is started by a Cloudflare
+      # cron with GitHub's schedule as the backstop; a run that never starts fails nothing, so this
+      # row is the only thing that says both clocks stopped. Stubbed gh; no network.
+      - name: Prove the busmaps-build row can appear and stay quiet
+        working-directory: skills/bus-work
+        run: npm run test:prove-red-busmaps-build
+
       # buses-data OA-402 (2026-09-18), R9. The BODS-scan row is the only thing
       # that can say the monthly refresh did not RUN -- every other refresh row
       # on the board is a JOIN on the report that run writes, so a stale scan and

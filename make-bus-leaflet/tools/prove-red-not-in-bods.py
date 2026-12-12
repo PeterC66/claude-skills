@@ -57,8 +57,11 @@ def check(name, ok, detail=""):
 # run -- except TODAY itself, which is passed explicitly to diff_town for the recheckBy
 # cases: a harness that let the real clock decide whether a date has passed would flip
 # from green to red on one morning in 2027 for a reason unrelated to the code.
+# The feed's services still run to 2099: TODAY reaches only the recheckBy cases, and the
+# report samples its week from the real clock, so a 13-week calendar (until 12 December
+# 2026) expired on 7 December and the stale case read DAYS instead.
 BASE = datetime.date(2026, 9, 7)           # a Monday
-END = BASE + datetime.timedelta(weeks=13)
+END = datetime.date(2099, 12, 31)
 TODAY = "2026-09-06"
 TMP = tempfile.mkdtemp(prefix="prove-red-not-in-bods-")
 

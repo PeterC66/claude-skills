@@ -52,9 +52,11 @@ def check(name, ok, detail=""):
 
 # --------------------------------------------------------------------- the fixture
 # Dates are pinned, never derived from today, so the harness gives the same answer on any
-# day it is ever run: the whole sampled window sits inside the services' validity.
+# day it is ever run. gtfs_refresh_report samples a window from TODAY, so the services must
+# stay valid long past any day this runs: END was BASE + 13 weeks until 12 December 2026, and
+# from 7 December every case read an expired calendar and the control went red on main.
 BASE = datetime.date(2026, 9, 7)           # a Monday
-END = BASE + datetime.timedelta(weeks=13)
+END = datetime.date(2099, 12, 31)
 TMP = tempfile.mkdtemp(prefix="prove-red-variant-fold-")
 
 # route number -> (operator, 7-char MTWTFSS mask). '32' and '32A' are the real High

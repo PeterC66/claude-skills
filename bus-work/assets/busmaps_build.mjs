@@ -29,6 +29,8 @@
  * Zero dependencies (Node core only), matching worklist.mjs.
  */
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const BUSMAPS_SLUG = 'PeterC66/busmaps';
 export const BUILD_WORKFLOW = 'build.yml';
@@ -121,7 +123,7 @@ export function busmapsBuildItems(state, { now = Date.now(), maxAgeDays = MAX_AG
 }
 
 // Standalone: `node busmaps_build.mjs` prints what the worklist would say.
-if (process.argv[1]?.endsWith('busmaps_build.mjs')) {
-  const r = busmapsBuildItems(readBusmapsBuild());
-  console.log(JSON.stringify(r, null, 2));
+function main() {
+  console.log(JSON.stringify(busmapsBuildItems(readBusmapsBuild()), null, 2));
 }
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

@@ -20,7 +20,37 @@
  */
 'use strict';
 
-function roadLabels({ IR, SKEL, RG, XY, FONT, iconBoxes, overlaps, overlapsNoIcons, inFrame, inCore, reserve, esc, nameBox = null }){
+/* ONE RUN PER NAME (design.roadNameOneRun, buses-data 2026-12-13). A name is a key in
+ * `agg`, and every drawn segment that carries it adds to that key -- so a line that
+ * runs along the High Streets of four villages on its way into town aggregates all
+ * four, and the first candidate, their length-weighted centroid, is a point on no
+ * road at all. Chatteris's sheet of 12 Dec 2026 printed "High Street" beside
+ * Fillenham's Drain, 800 m from the street, while its real High Street lay under the
+ * route ink. roadLabelExclude was the hand fix on four maps; an unattended sheet has
+ * no hand. This keeps, per name, the RUN -- segments that touch or nearly touch --
+ * with the most length inside the frame, and drops a name with none there. RUN_GAP
+ * is in page millimetres: about 180 m at a town-centre scale, far below the gap
+ * between two villages and above the break an unnamed junction edge leaves. */
+const RUN_GAP = 15;
+function oneRun(segs, inFrame){
+  const n = segs.length, parent = segs.map((_, i) => i);
+  const find = i => { while(parent[i] !== i){ parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const near = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]) <= RUN_GAP;
+  for(let i = 0; i < n; i++) for(let j = i+1; j < n; j++){
+    const [p, q] = segs[i], [r, s] = segs[j];
+    if(near(p, r) || near(p, s) || near(q, r) || near(q, s)){ const a = find(i), b = find(j); if(a !== b) parent[Math.max(a, b)] = Math.min(a, b); }
+  }
+  const inLen = {};
+  segs.forEach(([p, q], i) => { const root = find(i);
+    const m = [(p[0]+q[0])/2, (p[1]+q[1])/2];
+    inLen[root] = (inLen[root] || 0) + (inFrame(m) ? Math.hypot(q[0]-p[0], q[1]-p[1]) : 0); });
+  let best = null;
+  for(const root of Object.keys(inLen).map(Number).sort((a, b) => a - b))
+    if(inLen[root] > 0 && (best === null || inLen[root] > inLen[best])) best = root;
+  return best === null ? [] : segs.filter((_, i) => find(i) === best);
+}
+
+function roadLabels({ IR, SKEL, RG, XY, FONT, iconBoxes, overlaps, overlapsNoIcons, inFrame, inCore, reserve, esc, nameBox = null, oneRunPerName = false }){
 function roadNameAgg(){
   const agg={};
   for(const e of SKEL){ if(!e.name)continue;
@@ -41,6 +71,11 @@ function roadNameAgg(){
   // town where no such road exists — this drops it. Removes only the LABEL, not
   // any drawn road line.
   for(const n of (IR.roadLabelExclude||[])) delete agg[n];
+  if(oneRunPerName) for(const n of Object.keys(agg)){
+    const segs = oneRun(agg[n].segs, inFrame);
+    if(!segs.length){ delete agg[n]; continue; }
+    agg[n] = {len: segs.reduce((t, [p, q]) => t + Math.hypot(q[0]-p[0], q[1]-p[1]), 0), segs};
+  }
   return {agg, incl, ren};
 }
 function placeRoadName(n,a,ren){
@@ -120,4 +155,4 @@ function placeRoadName(n,a,ren){
 return { roadNameAgg, placeRoadName };
 }
 
-module.exports = { roadLabels };
+module.exports = { roadLabels, oneRun, RUN_GAP };

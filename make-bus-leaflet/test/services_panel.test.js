@@ -581,3 +581,39 @@ test('a heading is further from its first row than the rows are from each other'
   assert.ok((row1 - head) > pitch,
     `heading sits ${(row1 - head).toFixed(2)}mm above its first row but the rows are ${pitch.toFixed(2)}mm apart`);
 });
+
+// ---------------------------------------------------------------------------
+// design.anchorEndsKey — the routes that end at the anchor (Chatteris, 13 Dec 2026)
+// ---------------------------------------------------------------------------
+// No end badge is drawn within 8 mm of the anchor, so a route ending there has no mark
+// at all; Chatteris's T7 and 303 ran into East Park Street and the sheet never said so.
+
+test('the anchor row names the routes that end there, in panel order, under the Key', () => {
+  const { svg } = run({ ANCHOR_ENDS: { label: 'East Park Street', routes: ['1', '3'] } });
+  assert.match(svg, />1 and 3 start and finish here<\/text>/);
+  const one = run({ ANCHOR_ENDS: { label: 'East Park Street', routes: ['2'] } }).svg;
+  assert.match(one, />2 starts and finishes here<\/text>/);
+  const three = run({ ANCHOR_ENDS: { label: 'East Park Street', routes: ['1', '2', '3'] } }).svg;
+  assert.match(three, />1, 2 and 3 start and finish here<\/text>/);
+});
+
+test('the anchor row draws a square the anchor check cannot take for the anchor', () => {
+  // silent_faults.js anchorOf(): a 3.4 mm #111 square followed by a 2 mm white one IS the anchor.
+  const { svg } = run({ ANCHOR_ENDS: { label: 'East Park Street', routes: ['1'] } });
+  const sq = [...svg.matchAll(/<rect [^>]*width="([\d.]+)" height="[\d.]+" rx="0.5" fill="#111"\/>/g)].map((m) => +m[1]);
+  assert.deepStrictEqual(sq, [3.2]);
+});
+
+test('no route ending at the anchor, or no key, draws no row and moves nothing', () => {
+  const base = run().svg;
+  assert.strictEqual(run({ ANCHOR_ENDS: { label: 'East Park Street', routes: [] } }).svg, base);
+  assert.strictEqual(run({ ANCHOR_ENDS: null }).svg, base);
+});
+
+test('the anchor row sits below the line-weight rows, not on them', () => {
+  const FTIER = { 'all-day': {}, limited: {} };
+  const RJ = { panelRow: 8, keyRow: 4.4, panelBadge: 4, frequency: { 1: 'all-day', 2: 'limited', 3: 'limited' } };
+  const { svg } = run({ FTIER, RJ, ANCHOR_ENDS: { label: 'East Park Street', routes: ['1'] } });
+  const yOf = (words) => +new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${words}</text>`).exec(svg)[1];
+  assert.ok(yOf('1 starts and finishes here') > yOf('Limited — check times') + 2, 'below the last tier row, a row apart');
+});

@@ -1889,5 +1889,62 @@ class TheFeaturesReachAsFarAsTheStreets(unittest.TestCase):
             self.assertEqual(self.box(content), self.POI, content)
 
 
+class AThroughRouteIsTitledThroughTheTown(unittest.TestCase):
+    """Chatteris, 13 Dec 2026: "Chatteris – St Ives / March" read as a bus to one or the other."""
+
+    EXT = [{"route": "302", "label": "St Ives"}, {"route": "302", "label": "March"},
+           {"route": "B", "label": "Manea"}, {"route": "B", "label": "Wisbech"}]
+
+    def test_a_through_route_names_the_town_between_its_ends(self):
+        self.assertEqual(dt.describe_route("302", "Chatteris", self.EXT, {}, None, {"302"}),
+                         "St Ives – Chatteris – March")
+
+    def test_a_route_ending_in_the_town_keeps_the_slash(self):
+        self.assertEqual(dt.describe_route("B", "Chatteris", self.EXT, {}, None, {"302"}),
+                         "Chatteris – Manea / Wisbech")
+
+    def test_without_through_nothing_changes(self):
+        self.assertEqual(dt.describe_route("302", "Chatteris", self.EXT, {}), "Chatteris – St Ives / March")
+
+    def test_through_routes_reads_the_patterns(self):
+        chains = {"302": {"directions": [{"stops": ["M1", "T001", "T002", "S1"]}]},
+                  "303": {"directions": [{"stops": ["H1", "T001"]}, {"stops": ["T002", "H1"]}]},
+                  "9": {"directions": [{"stops": ["X1", "N001", "X2"]}]}}
+        self.assertEqual(dt.through_routes(chains, ("T00",)), {"302"})
+        self.assertEqual(dt.through_routes(chains, ("T00",), {"N001"}), {"302", "9"})
+
+
+class TheLineRunsToTheTownsTerminus(unittest.TestCase):
+    """Chatteris's 303: four trips end at the edge of town, one runs on to the terminus."""
+
+    def setUp(self):
+        trips, times = [], []
+        def trip(tid, did, stops):
+            trips.append({"route_id": "R", "service_id": "S", "trip_id": tid,
+                          "trip_headsign": "x", "direction_id": did})
+            for seq, sid in enumerate(stops):
+                times.append({"trip_id": tid, "stop_id": sid, "stop_sequence": str(seq),
+                              "arrival_time": "09:00:00", "departure_time": "09:00:00"})
+        short = ["H1", "H2", "T001"]                       # to the edge of town
+        for n in range(4):
+            trip(f"in{n}", "0", short)
+        trip("in-long", "0", short + ["T002", "T003"])     # on to the terminus
+        trip("in-detour", "0", short + ["T002", "T003", "Y9"])  # longer, and out again: not an extension
+        for n in range(3):
+            trip(f"out{n}", "1", ["T003", "T002", "T001", "H2", "H1"])
+        path = os.path.join(_stubs.scratch("draft-town-terminus-"), "g.sqlite")
+        stops = [{"stop_id": s, "stop_name": s, "stop_lat": "52.4", "stop_lon": "0.05"}
+                 for s in ("H1", "H2", "T001", "T002", "T003", "Y9")]
+        _stubs.gtfs_db(path, {"routes": [{"route_id": "R", "route_short_name": "303"}],
+                              "stops": stops, "trips": trips, "stop_times": times})
+        self.db = path
+
+    def test_the_modal_pattern_is_carried_on_to_the_terminus_through_town_stops_only(self):
+        out = dt.gtfs_full_chains(self.db, ["303"], ("T00",))
+        dirs = out["303"]["directions"]
+        self.assertEqual(dirs[0]["stops"], ["H1", "H2", "T001", "T002", "T003"])
+        self.assertEqual(dirs[1]["stops"], ["T003", "T002", "T001", "H2", "H1"])
+
+
 if __name__ == "__main__":
     unittest.main()

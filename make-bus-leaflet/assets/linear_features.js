@@ -215,8 +215,8 @@ function linearFeatures(deps) {
       // A dashed feature needs a BUTT cap for the same reason the chequer above does
       // and the external generators' dashed spokes do: a round cap adds width/2 of ink
       // past each end of every dash, so any pattern whose gap is narrower than the
-      // stroke fuses into a solid scalloped line. The `canal` default ("3 1.6" at
-      // w2.4) is exactly such a pattern — latent today because no town has a canal yet.
+      // stroke fuses into a solid scalloped line. No default style is dashed since
+      // engine 1.2.3 (the canal went solid); a town's own `style.dash` still lands here.
       const cap = st.dash ? 'butt' : 'round';
       lines.push(`<path d="${d}" fill="none" stroke="${st.stroke}" stroke-width="${st.width}"${dash} stroke-linecap="${cap}" stroke-linejoin="round"/>`);
     }

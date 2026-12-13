@@ -529,7 +529,7 @@ if(IR){
 // (St Ives, March) stay byte-identical. Per-type default styles:
 const FEATURE_STYLES = {
   river:   { stroke:'#9ec9e8', width:3.4, dash:null },
-  canal:   { stroke:'#7fb0d8', width:2.4, dash:'3 1.6' },
+  canal:   { stroke:'#7fb0d8', width:2.4, dash:null },  // solid since 1.2.3: dashed, Soham Lode read as a blue railway and as the Key's "a few journeys a day"
   // Ordnance-Survey-style railway (Peter's ask 2026-07-20): a black casing line
   // with regular, bolder perpendicular "sleeper" crossbars — reads unmistakably
   // as a railway, unlike the old thin grey line. tieEvery/tieLen/tieWidth are

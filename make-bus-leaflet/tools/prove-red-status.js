@@ -154,6 +154,13 @@ function copyDir(from, to) {
   }
 }
 
+/* THE PORTAL FREEZE travels with the estate (assets/portal_freeze.js). The board below reads the
+ * REAL portal, so without this file a frozen portal's expected drift reads red on an empty tree. */
+function carryPortalFreeze(root) {
+  const { FILE } = require('../assets/portal_freeze');
+  if (fs.existsSync(path.join(BUSES, FILE))) fs.copyFileSync(path.join(BUSES, FILE), path.join(root, FILE));
+}
+
 /* Build a one-town scratch Buses tree and, optionally, rename the town and
  * re-stamp its engine hash. `engine: null` leaves the donor's own stamp alone,
  * which is what makes case 1 a control rather than a fifth mutation. */
@@ -171,6 +178,7 @@ function scratchTree({ town = DONOR, engine = null, lock = null, withPlace = nul
   fs.mkdirSync(dst, { recursive: true });
   fs.copyFileSync(path.join(src, 'manifest.json'), path.join(dst, 'manifest.json'));
   copyDir(path.join(src, 'ci-reference'), path.join(dst, 'ci-reference'));
+  carryPortalFreeze(root);
   if (withPlace) {
     const pd = path.join(root, 'Places', '_standalone', withPlace);
     const ps = path.join(BUSES, 'Places', '_standalone', withPlace);
@@ -965,6 +973,7 @@ const CASES = [
  * not work", and a caller that cannot tell them apart learns the wrong thing. */
 function preflight() {
   const empty = scratchDir('prove-red-status-preflight-');
+  carryPortalFreeze(empty);
   const { code, json } = board(empty);
   if (!KEEP) fs.rmSync(empty, { recursive: true, force: true });
   if (code === 0) return;

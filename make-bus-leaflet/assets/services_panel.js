@@ -135,7 +135,10 @@ function drawServicesPanel(deps) {
     FTIER, FTIER_LABEL,                // design.frequencyTiers and its default words
     IR, ICON_INK, ICON_SET,            // internalRoads stroke width; the icon style
     MINORITY,                          // minorityNotes(): the workings the line leaves out (OA-452)
+    ANCHOR_ENDS = null,                // design.anchorEndsKey: {label, routes} ending at the anchor, or null
   } = deps;
+  // The anchor row is drawn only when some drawn route ends there; null otherwise.
+  const AE = (ANCHOR_ENDS && ANCHOR_ENDS.routes.length) ? ANCHOR_ENDS : null;
   // ---------- right service panel ----------
   const PX=(OV.panel&&OV.panel.x!=null)?OV.panel.x:200; let py=(OV.panel&&OV.panel.y!=null)?OV.panel.y:14;
   const PROW=RJ.panelRow||8, KROW=RJ.keyRow||4.4, PBR=RJ.panelBadge||4;
@@ -782,8 +785,8 @@ function drawServicesPanel(deps) {
     // Rows deep, not rows total: with two columns the Key is half as tall, which is the
     // point of the whole change — pitching it as if it were still one column would keep
     // compressing a Key that now has room to breathe.
-    const rows = KEY_PER_COL + (FTIER ? new Set(Object.values(RJ.frequency||{})).size + 0.5 : 0);
-    if(!FTIER || !FOOTER_SAFE) return KROW;
+    const rows = KEY_PER_COL + (FTIER ? new Set(Object.values(RJ.frequency||{})).size + 0.5 : 0) + (AE ? 1 : 0);
+    if((!FTIER && !AE) || !FOOTER_SAFE) return KROW;
     const last = py + KFIRST + (rows-1)*KROW + 1;        // baseline of the final row
     const room = FOOTER_PLATE_TOP - 1.5;
     if(last <= room) return KROW;
@@ -841,6 +844,30 @@ function drawServicesPanel(deps) {
       ty+=KROW_FIT; KEYROWS++;
     }
     KEYROWS += 0.5;                                // the air, so the fare note clears it
+  }
+
+  /* THE ANCHOR'S ROW (design.anchorEndsKey, buses-data 2026-12-13). termBadge() draws
+   * no end badge within 8 mm of the anchor, so as not to stack one on the interchange
+   * knot -- and the anchor is where most in-town routes end. So the sheet showed where
+   * every other route stopped and never where those did: on Chatteris's of 12 Dec 2026
+   * the T7 and the 303 ran into East Park Street and the reader could not tell that the
+   * bus went no further. The row is the anchor's own square, so it points at the stop
+   * by the mark the map already gives it, and names the routes in panel order. */
+  if(AE){
+    const kx=PX+3;
+    const ty = py+KFIRST+(KEYROWS + (FTIER?0:0.5))*KROW_FIT;   // the tier rows already carry their half row of air
+    const rs=AE.routes, list = rs.length===1 ? rs[0] : rs.slice(0,-1).join(', ')+' and '+rs[rs.length-1];
+    const text = list+' start'+(rs.length===1?'s':'')+' and finish'+(rs.length===1?'es':'')+' here';
+    // 3.2 mm, not the anchor's 3.4: silent_faults.js's anchorOf() knows the anchor by its
+    // exact 3.4 mm square with a 2 mm white centre, and an identical one in the panel is
+    // what an anchor printed off the map looks like (anchor-off-frame refused the first cut).
+    out(`<rect x="${(kx-1.6).toFixed(2)}" y="${(ty-1.6).toFixed(2)}" width="3.2" height="3.2" rx="0.5" fill="#111"/>`);
+    out(`<rect x="${(kx-0.95).toFixed(2)}" y="${(ty-0.95).toFixed(2)}" width="1.9" height="1.9" rx="0.3" fill="#fff"/>`);
+    out(`<text x="${kx+4.0}" y="${(ty+1).toFixed(2)}" font-family="Arial" font-size="${PS?PS.sub:'3.0'}" fill="#222">${esc(text)}</text>`);
+    const tw = FONT.textWidth(text, PS?+PS.sub:3.0, false), room = (PRINT_SAFE!=null ? PAGE_W-PRINT_SAFE : 294) - (kx+4.0);
+    if(tw > room) process.stderr.write(`key: the anchor row "${text}" is ${tw.toFixed(1)} mm in a ${room.toFixed(1)} mm column.\n`);
+    if(ty+1>endY) endY=ty+1;
+    KEYROWS += 1;
   }
 
   // fare note (opt-in routes.json "fareNote") — highlighted box under the key

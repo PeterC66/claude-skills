@@ -78,7 +78,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.1"  # 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.2"  # 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -625,6 +625,31 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
         for (did, _s), g in groups.items():
             if did not in best or g["n"] > best[did]["n"]:
                 best[did] = g
+        # THE LINE RUNS TO THE TOWN'S TERMINUS (buses-data 2026-12-13). The modal pattern
+        # can stop short of it: four of Chatteris's five 303s from Huntingdon end at
+        # Fenland Way on the edge of town, one runs on through Dock Road, Ash Grove and
+        # King Edward Road to East Park Street, and every 303 back starts there. The
+        # modal rule drew 150 m of purple at the edge of the sheet and nothing in town.
+        # A pattern of the same direction that IS the modal one, carried further at
+        # either end through this town's stops only, is the same journey to its
+        # terminus rather than a detour, so the longest such pattern is drawn.
+        def _in_town(sid):
+            return sid.startswith(prefixes) or sid in town_set
+        for did, g in list(best.items()):
+            m = g["stops"]
+            ext = None
+            for (d2, s2), g2 in groups.items():
+                if d2 != did or len(s2) <= len(m):
+                    continue
+                k = len(m)
+                head = list(s2[:k]) == m and all(_in_town(x) for x in s2[k:])
+                tail = list(s2[-k:]) == m and all(_in_town(x) for x in s2[:-k])
+                if (head or tail) and (ext is None or len(s2) > len(ext["stops"])):
+                    ext = g2
+            if ext:
+                print(f"  {route}: drawn to its town terminus on {ext['n']} trip(s)' pattern, which carries "
+                      f"the modal one ({g['n']} trip(s)) {len(ext['stops']) - len(m)} stop(s) further in town")
+                best[did] = dict(ext, n=g["n"])
         dirs = [{"name": g["name"], "stops": g["stops"]} for g in best.values()]
         out[route] = {"directions": dirs, "canonical": dirs,
                       "all": sorted(set(a for d in dirs for a in d["stops"]))}
@@ -1689,6 +1714,15 @@ def frame_the_town(draft):
     # design.roadNamesInFrame (engine 1.2): the same for a road name. New Alresford's
     # "Bighton Road" sat on the frame's top edge once the frame held the river.
     draft["design"].setdefault("roadNamesInFrame", True)
+    # design.roadNameOneRun: a road name labels the one stretch of it inside the frame,
+    # not the centroid of every road of that name the lines pass along. Chatteris's
+    # "High Street" (12 Dec 2026) was the centroid of five villages' High Streets and
+    # sat beside a drain, 800 m from the street.
+    draft["design"].setdefault("roadNameOneRun", True)
+    # design.anchorEndsKey: a Key row, the anchor's square, naming the routes that end
+    # there, where no end badge is drawn. Chatteris's T7 and 303 end at East Park Street
+    # and its sheet of 12 Dec 2026 never said so.
+    draft["design"].setdefault("anchorEndsKey", True)
     return draft
 
 
@@ -1736,13 +1770,41 @@ def internal_roads_block(termini, merged_away=(), reach_km=None):
     return block
 
 
-def describe_route(route, town, externals, termini, lead_of=None):
+def through_routes(chains, prefixes, town_stops=()):
+    """The routes whose journeys pass THROUGH the town -> set.
+
+    A route is through when one of its drawn patterns (gtfs_full_chains' modal pattern
+    per direction) calls outside the town both before and after its stops in the town:
+    Chatteris's 302 runs March - Chatteris - St Ives and its ZIP2 March - Chatteris -
+    Ely. One that starts or ends in the town, whichever way it goes out, is not."""
+    prefixes = (prefixes,) if isinstance(prefixes, str) else tuple(prefixes)
+    town_set = set(town_stops or ())
+
+    def _in(sid):
+        return sid.startswith(prefixes) or sid in town_set
+    out = set()
+    for route, c in chains.items():
+        for d in c.get("directions") or []:
+            stops = d.get("stops") or []
+            idx = [i for i, sid in enumerate(stops) if _in(sid)]
+            if idx and idx[0] > 0 and idx[-1] < len(stops) - 1:
+                out.add(route)
+                break
+    return out
+
+
+def describe_route(route, town, externals, termini, lead_of=None, through=None):
     """The Services panel's title for a route, in the house form -> str.
 
-    "<Town> – A" for one road out, "<Town> – A / B" for a route through the town
-    (March's 56, "March – Manea / Wisbech"), and "<Town> Town Service" for one that
-    never leaves (Wisbech's 66). The ends are the route's own spokes, or its LEAD's
-    when it was merged onto another line; then the internal sheet's termini.
+    "<Town> – A" for one road out, "<Town> Town Service" for one that never leaves
+    (Wisbech's 66), and for two ends either "A – <Town> – B", when its journeys pass
+    through the town (`through`, from through_routes()), or "<Town> – A / B", when they
+    start or end in it and go out one way or the other. Without `through` every
+    two-ended route is "<Town> – A / B" (March's 56, "March – Manea / Wisbech"), which
+    is how every sheet read until 13 Dec 2026, when Peter read Chatteris's "Chatteris –
+    St Ives / March" for a 302 that runs March - Chatteris - St Ives as a bus that goes
+    to one or the other. The ends are the route's own spokes, or its LEAD's when it was
+    merged onto another line; then the internal sheet's termini.
 
     What it never prints is the fallback it replaces: the first GTFS headsign, which is
     a stop ("Durham Road - South Street", "Middelburg Square F3", "BASFORD BRIDGE LANE
@@ -1768,6 +1830,8 @@ def describe_route(route, town, externals, termini, lead_of=None):
                 ends.append(v)
     if not ends:
         return f"{town} Town Service"
+    if len(ends) >= 2 and through and key in through:
+        return f"{ends[0]} – {town} – {ends[1]}"
     return f"{town} – {' / '.join(ends[:2])}"
 
 
@@ -2339,8 +2403,8 @@ def main():
     s2 = node("stage.js", "new", "S2", cwd=town_dir)
     print("S2 dir:", s2)
 
-    chains = gtfs_full_chains(a.db, routes, prefixes,
-                              stops_within(a.db, *near) if near else ())
+    town_stops = stops_within(a.db, *near) if near else ()
+    chains = gtfs_full_chains(a.db, routes, prefixes, town_stops)
     json.dump(chains, open(os.path.join(s2, "routes_full_atco.json"), "w", encoding="utf-8"), ensure_ascii=False)
     all_atco = sorted(set(x for r in chains.values() for x in r["all"]))
     # The anchor too, whether or not a kept chain calls at it: Greatham's anchor sat
@@ -2648,11 +2712,12 @@ def main():
         # the shared engine (which would need the full byte-identical re-gate).
         draft["features"] = [{"key": "_none", "type": "generic", "label": "", "labelPos": None}]
     lead_of = {m: lead for lead, members in families.items() for m in members}
+    through = through_routes(chains, prefixes, town_stops)
     via_of = {}
     for r in list(draft.get("internalDesc", {})):
         f = facts_by_route.get(r, {})
         via_of[r] = describe_via(r, a.town, externals, lead_of)
-        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of),
+        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of, through),
                                     panel_subtitle(f.get("days", ""), via_of[r], "")]
     # THE SHARED-ROAD PANEL ROW (plan C16 item 10, engine 1.2). A merged variant is drawn as its
     # lead's line and nowhere else -- no line, no badge of its own -- and the merge took its panel

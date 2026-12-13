@@ -1722,6 +1722,8 @@ function panelDeps(sink){ return {
   // a library and a theatre, every one of them outside the frame. Absent => as before.
   pois: DESIGN.keyDrawnOnly===true ? pois.filter(p=>POI_DRAWN.has(p)) : pois,
   FTIER, FTIER_LABEL, IR, ICON_INK, ICON_SET, MINORITY: readMinorityNotes(DIR, { atco2name, override: RJ.minorityNote }),
+  // design.anchorEndsKey: one Key row, the anchor's square, naming the routes that end there
+  ANCHOR_ENDS: (DESIGN.anchorEndsKey===true && ANCHOR_SQ) ? { label: ANCHOR_LABEL, routes: panelOrder.filter(r=>ANCHOR_ENDS.has(r)) } : null,
 }; }
 reserve(197,0,297,210,'the services panel', !EXIT_IN_PANEL);
 reserve(0,0,86,26,'the title block');
@@ -2000,6 +2002,10 @@ if(ANCHOR_SQ){const[x,y]=ANCHOR_SQ;
   // font_metrics.js has held real Arial advance widths since labeller.js was written.
   reserve(...ANCHOR_BOX, 'an "'+ANCHOR_LABEL+'" interchange label');
 }
+// The routes whose in-town end is at the anchor, where termBadge() draws no badge so as
+// not to stack one on the interchange knot. Read by the Key row design.anchorEndsKey asks
+// for; filled by the terminus pass, which runs before the panel is drawn.
+const ANCHOR_ENDS=new Set();
 
 /* ---- HAND-PLACED INK CLAIMS ITS SPACE HERE (2026-08-30, OA-148 / OA-124) -----
  *
@@ -2160,7 +2166,7 @@ function inboardKeys(ox,oy){
 // internalRoads.roadLabelPin calls it HERE, before any badge along a line is placed
 // (OA-176). A pinned name is placed and RESERVED now and painted later with the
 // others, so the paint order does not change. Absent key => byte-identical.
-const { roadNameAgg, placeRoadName } = (IR && SKEL) ? roadLabels({ IR, SKEL, RG, XY, FONT, iconBoxes, overlaps, overlapsNoIcons, inFrame, inCore, reserve, esc, nameBox: DESIGN.roadNamesInFrame ? [MX0, MY0, MX1, MY1] : null }) : {};
+const { roadNameAgg, placeRoadName } = (IR && SKEL) ? roadLabels({ IR, SKEL, RG, XY, FONT, iconBoxes, overlaps, overlapsNoIcons, inFrame, inCore, reserve, esc, nameBox: DESIGN.roadNamesInFrame ? [MX0, MY0, MX1, MY1] : null, oneRunPerName: DESIGN.roadNameOneRun === true }) : {};
 const ROAD_PINNED=new Map();
 if(IR && SKEL && (IR.roadLabelPin||[]).length){
   const {agg,ren}=roadNameAgg();
@@ -2228,7 +2234,7 @@ if(IR && TRIM){
     // and never on an end whose run was dropped as a stub (see clipOutCore)
     if(CORERUNS && !(CORERUNS[r]||[]).some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<0.05)) return;
     const anc=(atco2ll[ANCHOR]||baseOv[ANCHOR])?XYS(ANCHOR):null;
-    if(anc && Math.hypot(p[0]-anc[0],p[1]-anc[1])<8) return;   // not at the interchange knot
+    if(anc && Math.hypot(p[0]-anc[0],p[1]-anc[1])<8){ if(ANCHOR_SQ) ANCHOR_ENDS.add(r); return; }   // not at the interchange knot; the Key says so (design.anchorEndsKey)
     termEvents.push(name ? {p,r,grp:grp||[r],name} : {p,r,grp:grp||[r]});
   };
   // Draw the collected in-town terminus badges, merging any that would print on

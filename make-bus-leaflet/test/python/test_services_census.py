@@ -293,7 +293,10 @@ class Wiring(unittest.TestCase):
         self.assertRegex(src, r'if not routes:\s*\n\s*refuse_at_s1\(')
         self.assertRegex(src, r'services_census\.run\(a\.db, s1,')
         self.assertRegex(src, r'if code == 1:\s*\n\s*refuse_at_s1\(')
-        self.assertRegex(src, r'gtfs_full_chains\(a\.db, routes, prefixes,\s*\n\s*stops_within\(a\.db, \*near\)')
+        # The stops within reach are named once (town_stops) and read twice since 13 Dec 2026:
+        # by the chains and by through_routes(), which titles a route through the town.
+        self.assertRegex(src, r'town_stops = stops_within\(a\.db, \*near\) if near else \(\)\s*\n'
+                              r'\s*chains = gtfs_full_chains\(a\.db, routes, prefixes, town_stops\)')
 
     def test_refuse_at_s1_writes_the_review_and_exits_1(self):
         d = _stubs.scratch("census-refuse-")

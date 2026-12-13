@@ -1731,8 +1731,8 @@ const MUTATIONS = [
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the Key pitch is measured against a footer plate a footerSafe:false sheet does not draw',
-    find: "    if(!FTIER || !FOOTER_SAFE) return KROW;",
-    to: "    if(!FTIER) return KROW;" },
+    find: "    if((!FTIER && !AE) || !FOOTER_SAFE) return KROW;",
+    to: "    if(!FTIER && !AE) return KROW;" },
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the tier rows are counted off the frequency block again, so a sheet explains a weight no drawn lane uses',
@@ -2080,6 +2080,30 @@ const MUTATIONS = [
     what: 'auto siting takes the longest run of GEOMETRY again, so a name sits by a stretch buried under a route',
     find: '    const order = seen.length ? [longest(seen), longest(runs)] : [longest(runs)];',
     to: '    const order = [longest(runs)];' },
+
+  // Engine 1.2.2, Chatteris: "High Street" beside a drain, and T7 and 303 ending unmarked at
+  // East Park Street. Both keys are the drafter's and no fixture sets them, so no byte gate
+  // sees either fix.
+  { suite: 'road_labels.test.js', file: 'road_labels.js',
+    what: 'roadNameOneRun keeps every run, so the label is the centroid of five villages again',
+    find: '    const segs = oneRun(agg[n].segs, inFrame);',
+    to: '    const segs = agg[n].segs;' },
+  { suite: 'road_labels.test.js', file: 'road_labels.js',
+    what: 'a run with no length in the frame can still win, so an off-frame High Street is labelled',
+    find: '    if(inLen[root] > 0 && (best === null || inLen[root] > inLen[best])) best = root;',
+    to: '    if(best === null || inLen[root] > inLen[best]) best = root;' },
+  { suite: 'road_labels.test.js', file: 'road_labels.js',
+    what: 'runs never join, so a road broken by an unnamed junction edge is labelled on its shorter half',
+    find: '  const near = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]) <= RUN_GAP;',
+    to: '  const near = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]) <= 0;' },
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: "the anchor's Key row draws the anchor's own 3.4 mm square, which anchor-off-frame reads as the anchor",
+    find: 'width="3.2" height="3.2" rx="0.5" fill="#111"/>`);',
+    to: 'width="3.4" height="3.4" rx="0.5" fill="#111"/>`);' },
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: "the anchor row is drawn on the last line-weight row instead of below it",
+    find: '    const ty = py+KFIRST+(KEYROWS + (FTIER?0:0.5))*KROW_FIT;',
+    to: '    const ty = py+KFIRST+(KEYROWS - 1)*KROW_FIT;' },
 
   // Engine 1.2.1, Hartshill: "to Dordon" over "Coventry Canal". The fixture estate has no
   // auto name under a caption, so no byte gate sees either half of the fix.

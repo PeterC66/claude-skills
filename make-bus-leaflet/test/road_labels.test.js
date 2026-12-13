@@ -106,3 +106,45 @@ test('with roadNamesInFrame the same name is refused, and reported in frame but 
   assert.deepStrictEqual([r.ok, r.anyInFrame], [false, true]);
   assert.strictEqual(w.boxes.length, 0, 'a refused name reserved its box');
 });
+
+// design.roadNameOneRun (buses-data 2026-12-13). A line that runs along four villages'
+// High Streets on its way in gathers all four under one name, and their centroid is on
+// no road: Chatteris's "High Street" sat beside a drain, 800 m from the street.
+const VILLAGES = [
+  { name: 'High Street', p: [100, 40], q: [100, 60] },      // the town's own, in the frame
+  { name: 'High Street', p: [100, 60], q: [104, 75] },      // ...and its next segment
+  { name: 'High Street', p: [-300, 250], q: [-290, 260] },  // a village off the frame
+  { name: 'High Street', p: [-280, -150], q: [-260, -140] },// another
+  { name: 'High Street', p: [400, 300], q: [420, 310] },    // and a third
+];
+
+test('without roadNameOneRun every segment of a name counts, so the centroid can sit on no road', () => {
+  const { roadNameAgg } = world({}, VILLAGES);
+  assert.strictEqual(roadNameAgg().agg['High Street'].segs.length, 5);
+});
+
+test('roadNameOneRun keeps only the run with most length in the frame', () => {
+  const { roadNameAgg, placeRoadName } = world({}, VILLAGES, [], { oneRunPerName: true });
+  const { agg, ren } = roadNameAgg();
+  assert.deepStrictEqual(agg['High Street'].segs.map((s) => s[0]), [[100, 40], [100, 60]]);
+  const r = placeRoadName('High Street', agg['High Street'], ren);
+  assert.strictEqual(r.ok, true);
+  const x = +r.svg.match(/x="([\d.]+)"/)[1], y = +r.svg.match(/y="([\d.]+)"/)[1];
+  assert.ok(Math.abs(x - 101) < 3 && y > 40 && y < 75, `placed on the town's own High Street, got ${x},${y}`);
+});
+
+test('roadNameOneRun joins a run broken by a short unnamed edge, and splits at a longer gap', () => {
+  const { oneRun, RUN_GAP } = load('road_labels.js');
+  const inFrame = () => true;
+  const gap = RUN_GAP - 1, far = RUN_GAP + 1;
+  const near = oneRun([[[0, 0], [30, 0]], [[30 + gap, 0], [60 + gap, 0]]], inFrame);
+  assert.strictEqual(near.length, 2, 'a gap under RUN_GAP is one run');
+  const apart = oneRun([[[0, 0], [30, 0]], [[30 + far, 0], [40 + far, 0]]], inFrame);
+  assert.deepStrictEqual(apart, [[[0, 0], [30, 0]]], 'a gap over RUN_GAP is two runs; the longer wins');
+});
+
+test('roadNameOneRun drops a name with no length in the frame', () => {
+  const off = [{ name: 'High Street', p: [-300, 250], q: [-290, 260] }, { name: 'High Street', p: [400, 300], q: [420, 310] }];
+  const { roadNameAgg } = world({}, off, [], { oneRunPerName: true });
+  assert.strictEqual(roadNameAgg().agg['High Street'], undefined);
+});

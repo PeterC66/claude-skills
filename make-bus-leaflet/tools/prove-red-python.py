@@ -47,6 +47,26 @@ KEEP = "--keep" in sys.argv
 # sheet, the exact text it replaces, what it replaces it with, and the test file
 # that is supposed to object.
 MUTATIONS = [
+    # ---------------------------------------------------------------- draft_town.py, engine 1.2.2
+    # Chatteris, 13 Dec 2026: the 303 drawn 150 m into town, and "Chatteris – St Ives / March"
+    # for a 302 that runs through. No fixture is drafted, so no byte gate sees either.
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the modal pattern is never carried to the town's terminus, so the 303 stops at the edge of town",
+     "find": "                if (head or tail) and (ext is None or len(s2) > len(ext[\"stops\"])):",
+     "to": "                if False:"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "an extension may leave the town, so a detour out and back is drawn as the terminus",
+     "find": "                head = list(s2[:k]) == m and all(_in_town(x) for x in s2[k:])",
+     "to": "                head = list(s2[:k]) == m"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a through route keeps the slash, so the 302 reads as a bus to one place or the other",
+     "find": "    if len(ends) >= 2 and through and key in through:",
+     "to": "    if False:"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a route that ends in the town counts as through, so it is titled as if it ran across it",
+     "find": "            if idx and idx[0] > 0 and idx[-1] < len(stops) - 1:",
+     "to": "            if idx:"},
+
     # ---------------------------------------------------------------- naptan_stands.py
     # The fault this module's own docstring is written about: at St Ives the
     # canonical chain for routes A and B is the inbound one, so preferring it

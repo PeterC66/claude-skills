@@ -1946,5 +1946,67 @@ class TheLineRunsToTheTownsTerminus(unittest.TestCase):
         self.assertEqual(dirs[1]["stops"], ["T003", "T002", "T001", "H2", "H1"])
 
 
+class WhereEachBusGoesIsKnownBeforeAnyRefusal(unittest.TestCase):
+    """16 Dec 2026: a town that is not drawn has a page too, and it lists where its buses go."""
+
+    def setUp(self):
+        self.names = ["Aby", "Bby", "Cby", "Dby", "Eby", "Fby", "Gby"]
+        self.namer = _namer(self, [_stop("T001", "Town"), _stop("T002", "Town"), _stop("W001", "Westby")]
+                            + [_stop(f"E{i:03}", n) for i, n in enumerate(self.names)])
+        self.ll = {"T001": _at(0), "T002": _at(0.1), "W001": _at(-1),
+                   **{f"E{i:03}": _at(1 + i) for i in range(7)}}
+
+    def _dest(self, **routes):
+        chains = {r: {"directions": [{"stops": list(d)} for d in dirs],
+                      "canonical": [{"stops": list(d)} for d in dirs]} for r, dirs in routes.items()}
+        return dt.route_destinations(list(routes), chains, self.ll, ("T00",), "T001", self.namer, "Town")
+
+    def test_a_through_route_has_both_ends_and_the_sheets_title(self):
+        got = self._dest(R=[["W001", "T001", "E000"], ["E000", "T001", "W001"]])
+        self.assertEqual(sorted(sp["places"][-1] for sp in got["spokes"]), ["Aby", "Westby"])
+        self.assertIn(got["where"]["R"], ("Aby – Town – Westby", "Westby – Town – Aby"))
+
+    def test_a_route_is_credited_with_a_listed_place_its_own_spoke_had_no_room_for(self):
+        """Seven places out, and a spoke ticks MAX_INTERMEDIATE and the end. A place another bus's
+        spoke names is on this bus's road too, so the reader is told both go there."""
+        far = ["T001"] + [f"E{i:03}" for i in range(7)]
+        alone = self._dest(L=[far])["spokes"][0]["places"]
+        self.assertEqual(len(alone), dt.MAX_INTERMEDIATE + 1)
+        missed = next(n for n in self.names if n not in alone)
+        stop = f"E{self.names.index(missed):03}"
+        got = self._dest(L=[far], S=[["T001", stop]])
+        self.assertEqual([sp["places"] for sp in got["spokes"] if sp["routes"] == ["L"]],
+                         [[n for n in self.names if n in alone or n == missed]])
+
+    def test_a_town_service_is_one_and_a_loop_names_its_farthest_place(self):
+        got = self._dest(T=[["T001", "T002"]], LOOP=[["T001", "E000", "E001", "T002"]])
+        self.assertEqual(got["where"], {"T": "Town Town Service", "LOOP": "Circular via Bby"})
+        self.assertEqual(got["spokes"], [{"routes": ["LOOP"], "places": ["Aby", "Bby"]}])
+
+    def test_a_loop_inside_a_longer_route_adds_its_places_and_keeps_the_title(self):
+        """St Ives' 9: out one way, and round by Hilton and Elsworth on the way back through."""
+        got = self._dest(R=[["T001", "E000", "E001", "T002", "W001"]])
+        self.assertEqual(got["where"], {"R": "Town – Westby"})
+        self.assertEqual(sorted(p for sp in got["spokes"] for p in sp["places"]), ["Aby", "Bby", "Westby"])
+
+    def test_a_route_the_feed_lists_only_into_town_is_read_backwards(self):
+        """High Wycombe's 158 said Marlow in one table, and Marlow was not in the other."""
+        got = self._dest(R=[["E001", "E000", "T001"]])
+        self.assertEqual(got, {"where": {"R": "Town – Bby"}, "spokes": [{"routes": ["R"], "places": ["Aby", "Bby"]}]})
+
+    def test_a_route_with_no_journey_in_reach_is_left_out(self):
+        self.assertEqual(self._dest(X=[]), {"where": {}, "spokes": []})
+
+    def test_the_record_is_written_before_the_census_can_refuse(self):
+        """Read off the source: no fixture runs main(). The three refusals all come after the S1
+        commit that declares destinations.json."""
+        with open(dt.__file__, encoding="utf-8") as fh:
+            main = fh.read().split("\ndef main():", 1)[1]
+        commit = main.index('node("stage.js", "commit", "S1"')
+        self.assertLess(main.index("dest = route_destinations("), commit)
+        for refusal in ("if census_code == 1:", 'if band == "RED":', "t6_refused, t6_lines ="):
+            self.assertLess(commit, main.index(refusal), refusal)
+
+
 if __name__ == "__main__":
     unittest.main()

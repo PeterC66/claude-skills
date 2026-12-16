@@ -47,6 +47,26 @@ KEEP = "--keep" in sys.argv
 # sheet, the exact text it replaces, what it replaces it with, and the test file
 # that is supposed to object.
 MUTATIONS = [
+    # ---------------------------------------------------------------- draft_town.py, engine 1.2.4
+    # The S1 record says where each bus goes, for the page of a town that is not drawn. No sheet
+    # reads it, so no byte gate sees any of this.
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a route is credited only with its own ticks, so a place's row leaves out a bus that goes there",
+     "find": "        places = [p for p in a[\"called\"] if p in ticked]",
+     "to": "        places = a[\"stops\"]"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a loop out to the villages and back is called a Town Service",
+     "find": "            where[r] = f\"Circular via {loops[0]['far']}\"",
+     "to": "            pass"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a route the feed lists only into town reaches nowhere, so High Wycombe's page leaves out Marlow",
+     "find": "if sp else _other_arms(ch, ll, anchor_ll, namer, town, in_town, None)",
+     "to": "if sp else []"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a through route's second road out is not recorded, so half its places are missing",
+     "find": "        arms = [sp, *sp[\"arms\"]] if sp else _other",
+     "to": "        arms = [sp] if sp else _other"},
+
     # ---------------------------------------------------------------- draft_town.py, engine 1.2.2
     # Chatteris, 13 Dec 2026: the 303 drawn 150 m into town, and "Chatteris – St Ives / March"
     # for a 302 that runs through. No fixture is drafted, so no byte gate sees either.

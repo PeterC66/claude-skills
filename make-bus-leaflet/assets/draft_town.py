@@ -78,7 +78,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.3"  # 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.4"  # 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -918,6 +918,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     # the town reads as four separate destinations.
     if len(places) > 1:
         places = [p for p in places[:-1] if parents.get(p) != places[-1]] + [places[-1]]
+    called = [p for p in places if sure[p]]      # every named place, for record_destinations()
     # Thin the intermediates. A GTFS chain passes through every hamlet on the road
     # (Ramsey->St Ives listed ten), which overflows the spoke and collides with the
     # neighbouring one; s3-config.md's crowded-radial recipe explicitly includes
@@ -929,7 +930,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     places = [p if sure[p] else f"{p} <check>" for p in places]
     bearing = _bearing(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1])
     return {"label": places[-1], "stops": places, "bearing": round(bearing),
-            "fromStop": origin, "toStop": end,
+            "fromStop": origin, "toStop": end, "called": called,
             # The end's own name before the lift, for one_box_per_destination
             "endOwn": own if sure[own] else None}
 
@@ -959,7 +960,7 @@ def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
     it names the same place as a spoke already kept, or ends at a place that spoke
     calls at (a short working along the same road).
     """
-    kept = [primary]
+    kept = [primary] if primary else []      # None: route_destinations(), no spoke of its own
     cands = []
     for d in chain.get("canonical") or chain.get("directions") or []:
         stops = [a for a in d["stops"] if a in ll]
@@ -989,6 +990,26 @@ def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
                                         ll[sp["toStop"]][0], ll[sp["toStop"]][1]), 1)
         kept.append(sp); out.append(sp)
     return out
+
+
+def _loop_arms(chain, ll, anchor_ll, namer, town, in_town):
+    """The stretches on which a journey leaves the town and comes back to it, each as a spoke with
+    `far`, its farthest named place; farthest first. Read by route_destinations() only: a loop
+    has no one direction to draw."""
+    out = []
+    for d in chain.get("canonical") or chain.get("directions") or []:
+        stops = [a for a in d["stops"] if a in ll]
+        inside = [i for i, a in enumerate(stops) if in_town(a)]
+        for i, j in zip(inside, inside[1:]):
+            mid = [a for a in stops[i + 1:j] if not namer.of_town(a, town)]
+            if not mid:
+                continue
+            km, far = max((km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]), a) for a in mid)
+            name, sure = namer.name(far, ll[far][0], ll[far][1])
+            sp = _arm_spoke([stops[i], *mid], ll, anchor_ll, namer, town) if km >= 1.0 and sure else None
+            if sp:
+                out.append((km, {**sp, "far": name}))
+    return [sp for _km, sp in sorted(out, key=lambda x: -x[0])]
 
 
 def _end_candidates(chain, ll, anchor_ll, namer, chosen):
@@ -1835,6 +1856,57 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None):
     return f"{town} – {' / '.join(ends[:2])}"
 
 
+def route_destinations(routes, chains, ll, prefixes, anchor, namer, town, town_stops=()):
+    """Where each route goes and the places along it, from S1's own facts -> the document.
+
+    WHY. A public town page lists each bus's destinations and the places it reaches, read off
+    the drawn sheet's config. A town refused by the census, stopped RED or refused by T6 has no
+    sheet, and until 16 December 2026 its page could name no destination, because the spokes
+    were worked out only after the first two refusals. So this is taken before any of them.
+
+    It names places with the functions the sheet uses (spoke_for_route, describe_route), one
+    set of spokes a route, and merges nothing: no sheet draws these, so there is no line or box
+    to share. `spokes[].places` holds the places some spoke would tick, and a route is credited
+    with every one of them it calls at, whether or not its own spoke had room for the tick.
+    A name that could not be settled (`<check>`) is left out.
+
+    TWO KINDS OF ROUTE GET NO SPOKE, OR PART OF ONE, AND ARE STILL READ HERE. One whose usual
+    journeys in the feed all run INTO the town (High Wycombe's 158 from Marlow, St Ives' 69
+    from Boxworth) is read backwards, as _other_arms() reads a second road out. One that
+    leaves the town and comes back within a journey (St Ives' 9 by Hilton and Elsworth) has
+    the stretch between read by _loop_arms(), and is "Circular via <its farthest place>" when
+    it has no other end. "Town Service" is then true of what is left."""
+    def in_town(a):
+        v = namer.in_town(a, town)
+        return a.startswith(prefixes) if v is None else v
+
+    anchor_ll = ll.get(anchor)
+    if not anchor_ll:
+        raise ValueError(f"the anchor {anchor} has no position in the feed")
+    through = through_routes(chains, prefixes, town_stops)
+    where, arms_of = {}, []
+    for r in routes:
+        ch = chains.get(r) or {}
+        if not ch.get("directions"):
+            continue
+        sp = spoke_for_route(ch, ll, prefixes, anchor_ll, namer, town)
+        arms = [sp, *sp["arms"]] if sp else _other_arms(ch, ll, anchor_ll, namer, town, in_town, None)
+        loops = _loop_arms(ch, ll, anchor_ll, namer, town, in_town)
+        arms_of += [(r, a) for a in arms + loops]
+        ends = termini_for_route(ch, ll, prefixes, namer, town) or {}
+        where[r] = describe_route(r, town, [{"route": r, "label": a["label"]} for a in arms],
+                                  {r: ends}, None, through)
+        if loops and not arms and not ends:
+            where[r] = f"Circular via {loops[0]['far']}"
+    ticked = {p for _r, a in arms_of for p in a["stops"]}
+    spokes = []
+    for r, a in arms_of:
+        places = [p for p in a["called"] if p in ticked]
+        if places:
+            spokes.append({"routes": [r], "places": places})
+    return {"where": where, "spokes": spokes}
+
+
 def on_spoke(e, r):
     """Route r is on spoke e as its lead or as one of the badges stacked there."""
     return r in [e["route"], *(e.get("routes") or [])]
@@ -2369,8 +2441,38 @@ def main():
     routes = build_verified_services(os.path.join(s1, "gtfs-services.json"),
                                      os.path.join(s1, "verified-services.json"),
                                      draft.pop("_droppedServices", []))
+    # THE CENSUS AND THE DESTINATIONS ARE TAKEN BEFORE S1 IS COMMITTED (16 December 2026), so
+    # that the S1 record of a town refused at any later step says where its buses go. The
+    # census itself is explained where it refuses, below. A route it finds LOST is not in
+    # `routes`, yet the town's page lists it, so its chain is taken too; no sheet can draw it,
+    # because a lost route refuses the build.
+    near = draft.get("_near")
+    census_code, census_lines, lost = 0, [], []
+    if routes and near:
+        census_code, census, census_lines = services_census.run(a.db, s1, centre=(near[0], near[1]),
+                                                                expiring_days=a.expiring_days)
+        lost = [r for r in (census or {}).get("lost", []) if r not in routes]
+    town_stops = stops_within(a.db, *near) if near else ()
+    chains, s1_outputs = {}, "verified-services.json,routes.draft.json,gtfs-services.json,bootstrap-report.md"
+    if routes:
+        chains = gtfs_full_chains(a.db, list(routes) + lost, prefixes, town_stops)
+        # Never a reason to lose a drawing: the sheets read nothing here.
+        try:
+            ll, _nm = gtfs_coords(a.db, sorted({x for c in chains.values() for x in c["all"]} | {draft["anchor"]}))
+            dest = route_destinations(list(routes) + lost, chains, ll, prefixes, draft["anchor"], namer, a.town,
+                                      town_stops)
+            with open(os.path.join(s1, "destinations.json"), "w", encoding="utf-8") as fh:
+                json.dump(dest, fh, indent=1, ensure_ascii=False)
+            s1_outputs += ",destinations.json"
+            print(f"destinations: {sum(1 for w in dest['where'].values() if w)} of "
+                  f"{len(routes) + len(lost)} route(s) say where they go")
+        except Exception as exc:
+            print(f"WARNING: no destinations recorded ({type(exc).__name__}: {exc})")
+    for r in lost:
+        chains.pop(r, None)
+
     node("stage.js", "commit", "S1", s1,
-         "--outputs", "verified-services.json,routes.draft.json,gtfs-services.json,bootstrap-report.md",
+         "--outputs", s1_outputs,
          "--note", "Tier-2 auto-draft (item 8): GTFS-only, not cross-checked vs bustimes/operator",
          cwd=town_dir)
 
@@ -2385,26 +2487,21 @@ def main():
     # S1's services, or written off by a person. It reads the feed, not the sheet, which
     # is why it catches what T6 cannot: all four of T4's false pairs were sheets drawn
     # right from the wrong list. See services_census.py.
-    near = draft.get("_near")
     if near:
-        code, _rep, lines = services_census.run(a.db, s1, centre=(near[0], near[1]),
-                                                expiring_days=a.expiring_days)
-        for ln in lines:
+        for ln in census_lines:
             print(ln)
-        if code == 1:
+        if census_code == 1:
             refuse_at_s1(town_dir, a.town, "services census",
                          ["S1's services leave out a live route that calls within "
                           f"{services_census.CENSUS_KM:g} km of the centre:"]
-                         + [ln.strip() for ln in lines if ln.strip().startswith("LOST")])
-        if code == 2:
-            raise SystemExit("services census could not be taken:\n" + "\n".join(lines))
+                         + [ln.strip() for ln in census_lines if ln.strip().startswith("LOST")])
+        if census_code == 2:
+            raise SystemExit("services census could not be taken:\n" + "\n".join(census_lines))
 
     # ---- S2: geometry
     s2 = node("stage.js", "new", "S2", cwd=town_dir)
     print("S2 dir:", s2)
 
-    town_stops = stops_within(a.db, *near) if near else ()
-    chains = gtfs_full_chains(a.db, routes, prefixes, town_stops)
     json.dump(chains, open(os.path.join(s2, "routes_full_atco.json"), "w", encoding="utf-8"), ensure_ascii=False)
     all_atco = sorted(set(x for r in chains.values() for x in r["all"]))
     # The anchor too, whether or not a kept chain calls at it: Greatham's anchor sat

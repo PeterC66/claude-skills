@@ -52,9 +52,23 @@ The name is checked through the NaPTAN register (no Nominatim):
      roads (West Hanningfield, Frant, Steyning, Castleside), where the busiest stand could be
      any stop on the main road.
 
+  6. A NAME SPELT ANOTHER WAY. NaPTAN writes "Newcastle Under Lyme" and "Kings Lynn" where ONS
+     writes "Newcastle-under-Lyme" and "King's Lynn". When no locality has the name exactly, or
+     none that has it is usable (rule 4 would refuse), the name is looked for again ignoring
+     apostrophes, hyphens and full stops. A locality found that way counts only when it is KNOWN
+     to be in the district, within MAX_MOVE_KM, and has PLAIN_STOPS stops or more; with none, the
+     exact answer stands. The stop line was drawn from the seven towns of the 7,101-row list
+     that the looser match changes (feed 20261127_042338, 16 December 2026): it keeps
+     Newcastle-under-Lyme, King's Lynn, Newton-le-Willows and Stanford-le-Hope, and shuts out
+     Newark-on-Trent, whose match is a stray two-stop locality (the town is filed as "Newark"),
+     Byard's Leap and Bishop's Green.
+  7. A CENTRE CHOSEN BY HAND. resolve_town() puts a person's point in place of the rule's answer,
+     for the few towns the rule gets wrong. draft_town.py (--centres) and busmaps' town count both
+     call it, so the count and the build cannot use different points.
+
 The answer is a dict: `centre` ([lat, lon], or None when refused), `source` ("ons", "name",
-"hub" or "refused"), `why` (one sentence), and the evidence (`onsNearestLocalities`,
-`onsInOwnLocality`, `nameCentre`, `notOwn`, `hub`, `large`).
+"hub", "hand" or "refused"), `why` (one sentence), and the evidence (`onsNearestLocalities`,
+`onsInOwnLocality`, `nameCentre`, `notOwn`, `hub`, `large`, `looseName`, `ruleAnswer`).
 
 Run from any folder; draft_town.py imports resolve() instead:
 
@@ -68,7 +82,7 @@ ONS built-up-area centroid; <District> its local authority district as the ONS i
 database. Without --district and --ipn the district test is skipped; without --gtfs a large place
 is reported and not moved.
 """
-import argparse, csv, json, math, sqlite3, statistics, sys
+import argparse, csv, json, math, re, sqlite3, statistics, sys
 
 import bootstrap_town  # the engine's own anchor rule, so a large place's hub is the build's
 
@@ -78,12 +92,25 @@ MAX_MOVE_KM = 5.0      # Littlestone-on-Sea's right move, in its own district, w
 SPREAD_KM = 1.6        # the drawing radius: a locality spreading further is larger than the sheet
 LARGE_STOPS = 100      # ...and only a town's locality: a rural parish spreads as far on a dozen stops
 HUB_MOVE_KM = 0.8      # half the radius, which pick_anchor already searches round the centre
+PLAIN_STOPS = 10       # a locality matched only when punctuation is ignored: Newark-on-Trent's stray has 2
 
 
 def _km(a, b, c, d):
     x = math.radians(d - b) * math.cos(math.radians((a + c) / 2))
     y = math.radians(c - a)
     return 6371.0 * math.hypot(x, y)
+
+
+_PUNCT = str.maketrans({"'": "", "\u2019": "", ".": "", "-": " "})
+
+
+def exact(s):
+    return (s or "").lower()
+
+
+def plain(s):
+    """A name without its apostrophes, hyphens and full stops: "King's Lynn" -> "kings lynn"."""
+    return " ".join(exact(s).translate(_PUNCT).split())
 
 
 _REG = {}
@@ -96,11 +123,12 @@ def _register(path):
         rows = con.execute("select ATCOCode, CommonName, NptgLocalityCode, LocalityName, lat, lon from naptan "
                            "where Status='active' and lat is not null").fetchall()
         con.close()
-        by_name, grid = {}, {}
+        by_name, by_plain, grid = {}, {}, {}
         for r in rows:
-            by_name.setdefault((r[3] or "").lower(), []).append(r)
+            by_name.setdefault(exact(r[3]), []).append(r)
+            by_plain.setdefault(plain(r[3]), []).append(r)
             grid.setdefault((int(r[4] * 50), int(r[5] * 50)), []).append(r)
-        _REG[path] = (by_name, grid)
+        _REG[path] = (by_name, by_plain, grid)
     return _REG[path]
 
 
@@ -161,13 +189,13 @@ def hub_of(gtfs_path, stops):
     return a and (a["lat"], a["lon"], a["name"], a["routes"], a["atco"])
 
 
-def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None):
-    by_name, grid = _register(naptan_path)
-    own_names = [name.lower()] + [f"{name} {s}".lower() for s in ("town centre", "city centre", "centre")]
+def _localities(index, spell, name, ons_lat, ons_lon, district, ipn_path):
+    """The localities of the name: those that can be the place's own, and those that cannot, with
+    why not. `index` is the register keyed by `spell`, which says how names are compared."""
     districts = {d.strip().lower() for d in (district or "").split("/") if d.strip()}
     locs = {}
-    for nm in own_names:
-        for r in by_name.get(nm, ()):
+    for nm in [name] + [f"{name} {s}" for s in ("town centre", "city centre", "centre")]:
+        for r in index.get(spell(nm), ()):
             locs.setdefault(r[2], {"name": r[3], "stops": []})["stops"].append(r)
     cands, elsewhere = [], []
     for code, v in locs.items():
@@ -177,28 +205,46 @@ def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, g
         lad = district_of(ipn_path, mla, mlo) if (districts and ipn_path) else None
         c = {"code": code, "locality": v["name"], "stops": len(v["stops"]), "lat": round(mla, 5),
              "lon": round(mlo, 5), "km_from_ons": round(d, 2), "district": lad,
-             "_rank": (0 if v["name"].lower() != name.lower() else 1, d), "_stops": v["stops"]}
+             "_rank": (0 if spell(v["name"]) != spell(name) else 1, d), "_stops": v["stops"]}
         why_not = []
         if d > MAX_MOVE_KM:
             why_not.append(f"{c['km_from_ons']} km from the ONS point")
         if lad is not None and lad.lower() not in districts:
             why_not.append(f"in {lad}, not {district}")
         (elsewhere if why_not else cands).append((c, why_not))
+    return cands, elsewhere
+
+
+def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None):
+    by_name, by_plain, grid = _register(naptan_path)
+    cands, elsewhere = _localities(by_name, exact, name, ons_lat, ons_lon, district, ipn_path)
     near = _nearest_stops(grid, ons_lat, ons_lon, 5)
-    in_own = sum(1 for r in near if r[3] and r[3].lower() in own_names)
+
+    def among(found):
+        codes = {c["code"] for c, _w in found}
+        return sum(1 for r in near if r[2] in codes)
+
+    in_own, loose = among(cands + elsewhere), False
+    if not cands and in_own < AGREE_OF_FIVE:
+        found, _ = _localities(by_plain, plain, name, ons_lat, ons_lon, district, ipn_path)
+        found = [(c, w) for c, w in found if c["district"] is not None and c["stops"] >= PLAIN_STOPS]
+        if found:
+            cands, in_own, loose = found, among(found), True
     out = {"name": name, "ons": [ons_lat, ons_lon], "onsNearestLocalities": [r[3] for r in near],
            "onsInOwnLocality": f"{in_own}/{len(near)}"}
     if elsewhere:
         out["notOwn"] = [{"locality": c["locality"], "km_from_ons": c["km_from_ons"], "district": c["district"],
                           "why": "; ".join(w)} for c, w in elsewhere]
-    if not locs:
+    if loose:
+        out["looseName"] = True
+    if not cands and not elsewhere:
         out.update(centre=[ons_lat, ons_lon], source="ons", why="no NaPTAN locality of this name")
         return out
     if in_own >= AGREE_OF_FIVE:
         # the locality the ONS point is in: the commonest of its nearest stops' own-name codes
-        codes = [r[2] for r in near if r[3] and r[3].lower() in own_names]
-        here = max(set(codes), key=codes.count)
-        own = next((c for c, _w in cands + elsewhere if c["code"] == here), None)
+        known = {c["code"]: c for c, _w in (cands if loose else cands + elsewhere)}
+        codes = [r[2] for r in near if r[2] in known]
+        own = known[max(codes, key=codes.count)]     # a tie goes to the nearest, never to a set's order (Ashmore)
         out.update(centre=[ons_lat, ons_lon], source="ons", why="the ONS point is in the place's own locality")
     else:
         if not cands:
@@ -233,6 +279,41 @@ def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, g
                            why=f"{own['locality']} spreads {own['spread_km']} km, wider than the sheet, so the "
                                f"centre is where its buses meet: {h[2]} ({h[3]} routes), {round(d, 2)} km from "
                                f"the centre the name gave")
+    return out
+
+
+def read_hand(path):
+    """The hand file: the town's full name in the town list -> its row (code, name, lat, lon, why).
+    Every row needs its point and its reason: a centre nobody can explain is not used."""
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = {r["name"]: r for r in csv.DictReader(f)}
+    for name, r in rows.items():
+        float(r["lat"]), float(r["lon"])
+        if not (r.get("why") or "").strip():
+            raise ValueError(f"{path}: the centre chosen by hand for {name} gives no reason")
+    return rows
+
+
+def resolve_town(naptan_path, full_name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None,
+                 hand=None):
+    """resolve(), then the town's row of the hand file, when it has one (rule 7).
+
+    `full_name` is the town list's name, its bracketed district included: the bracket tells two
+    towns apart in the hand file, and is not part of the name NaPTAN knows. The rule's own answer
+    is kept as `ruleAnswer`, and a town the rule refused takes its `nameCentre` from round the
+    chosen point, because the near-copy rule counts the stops of the place's own locality."""
+    name = re.sub(r"\s*\(.*\)", "", full_name).strip()
+    r = resolve(naptan_path, name, ons_lat, ons_lon, district, ipn_path, gtfs_path)
+    row = (hand or {}).get(full_name)
+    if row is None:
+        return r
+    at = [float(row["lat"]), float(row["lon"])]
+    out = dict(r, centre=at, source="hand", why=f"chosen by hand: {row['why'].strip()}",
+               ruleAnswer={k: r[k] for k in ("centre", "source", "why")})
+    if "nameCentre" not in out:
+        near = resolve(naptan_path, name, at[0], at[1], district, ipn_path)
+        if "nameCentre" in near:
+            out["nameCentre"] = near["nameCentre"]
     return out
 
 

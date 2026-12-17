@@ -2250,7 +2250,7 @@ MUTATIONS = [
 
     {"suite": "test_centre_check.py", "file": "centre_check.py",
      "what": "a \"Town Centre\" child is not preferred to the bare name, so the nearer suburb of the name wins",
-     "find": "\"_rank\": (0 if v[\"name\"].lower() != name.lower() else 1, d)",
+     "find": "\"_rank\": (0 if spell(v[\"name\"]) != spell(name) else 1, d)",
      "to": "\"_rank\": (0, d)"},
 
     {"suite": "test_centre_check.py", "file": "centre_check.py",
@@ -2273,10 +2273,51 @@ MUTATIONS = [
      "find": "        print(f\"REFUSED (centre check) -- {r['why']}. Nothing was drafted.\")\n        sys.exit(1)",
      "to": "        print(f\"REFUSED (centre check) -- {r['why']}. Nothing was drafted.\")"},
 
-    {"suite": "test_centre_check.py", "file": "draft_town.py",
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
      "what": "a sample's bracketed suffix is looked up as part of the name, so \"Tye Green (Colchester)\" finds no locality and is never checked",
-     "find": "    name = re.sub(r\"\\s*\\(.*\\)\", \"\", town).strip()\n    r = centre_check.resolve(",
-     "to": "    name = town\n    r = centre_check.resolve("},
+     "find": "    name = re.sub(r\"\\s*\\(.*\\)\", \"\", full_name).strip()",
+     "to": "    name = full_name"},
+
+    # The seven spellings and the centres chosen by hand (16 December 2026).
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "apostrophes, hyphens and full stops count again, so King's Lynn finds no locality",
+     "find": "    return \" \".join(exact(s).translate(_PUNCT).split())",
+     "to": "    return exact(s)"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a stray two-stop locality is taken for the town when the spelling is loosened (Newark-on-Trent)",
+     "find": "PLAIN_STOPS = 10",
+     "to": "PLAIN_STOPS = 1"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a looser match in no known district is taken for the town",
+     "find": "if c[\"district\"] is not None and c[\"stops\"]",
+     "to": "if c[\"stops\"]"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "the looser match is used even when the exact name is usable",
+     "find": "    if not cands and in_own < AGREE_OF_FIVE:",
+     "to": "    if in_own < AGREE_OF_FIVE:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a hand centre is looked up without the bracketed district, so one town takes another's",
+     "find": "    row = (hand or {}).get(full_name)",
+     "to": "    row = (hand or {}).get(name)"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a hand centre needs no reason",
+     "find": "        if not (r.get(\"why\") or \"\").strip():",
+     "to": "        if False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a refused town given a centre by hand has no stops of its own, so the near-copy rule ranks it last",
+     "find": "    if \"nameCentre\" not in out:",
+     "to": "    if False:"},
+
+    {"suite": "test_centre_check.py", "file": "draft_town.py",
+     "what": "a hand file that is not there is ignored, and the town drawn on the answer it corrects",
+     "find": "    if centres and not os.path.isfile(centres):",
+     "to": "    centres = centres if centres and os.path.isfile(centres) else None\n    if False:"},
 
     # national_feed_build.py -- the one bus database per feed version (buses-data plan, stage B, 1 Dec 2026)
     {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",

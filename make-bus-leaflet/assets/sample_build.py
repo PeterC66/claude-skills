@@ -44,7 +44,7 @@ Run from any folder. Every <...> is a path you choose; there are no other placeh
   python -I sample_build.py run --sample <sample.csv> --engine <engine assets> --root <build root>
          --db <bus.sqlite> --naptan <naptan.sqlite> --ipn <ipn.csv> --osm-db <osm index.sqlite>
          [--offline] [--dead-proxy] [--only "Name,Name"] [--resume]
-         [--colours <colours.json>] [--feed-lacks <feed-lacks.json>]
+         [--colours <colours.json>] [--feed-lacks <feed-lacks.json>] [--centres <centres-by-hand.csv>]
   python -I sample_build.py classify --sample <sample.csv> --root <build root> [--runs <runs json>]
          [--out <outcomes.json>]
   python -I sample_build.py judge --outcomes <outcomes.json> --verdicts <verdicts.json>
@@ -73,6 +73,9 @@ Run from any folder. Every <...> is a path you choose; there are no other placeh
   <feed-lacks.json>  busmaps towns/feed-lacks.json: the buses the feed lacks, per place, as buses-data's
                      service-facts register words them for a sheet; each draft prints its place's
                      in a map note
+  <centres-by-hand.csv>  busmaps towns/centres-by-hand.csv: the towns whose centre a person chose, by
+                     the name the CSV spells, each with its reason; a draft of one is drawn round
+                     that point instead of the centre check's
 
 `run` refuses (exit 2) before building anything when node cannot load the renderer's modules
 from the engine folder: a pinned engine worktree has none of its own, so run `npm ci` in its
@@ -189,7 +192,8 @@ def input_record(a):
         # plan C15: what the drafts read beyond the data. Not in IDENTITY: a register is written by
         # every run, and a build without one is still a build.
         **{k: {"path": os.path.abspath(p), "sha256": sha256_file(p)}
-           for k, p in (("colours", getattr(a, "colours", None)), ("feedLacks", getattr(a, "feed_lacks", None)))
+           for k, p in (("colours", getattr(a, "colours", None)), ("feedLacks", getattr(a, "feed_lacks", None)),
+                        ("centres", getattr(a, "centres", None)))
            if p and os.path.isfile(p)},
     }
 
@@ -231,7 +235,7 @@ def node_modules_missing(engine, env):
 
 def cmd_run(a):
     for flag, path in (("--sample", a.sample), ("--db", a.db), ("--naptan", a.naptan), ("--ipn", a.ipn),
-                       ("--osm-db", a.osm_db)):
+                       ("--osm-db", a.osm_db), *([("--centres", a.centres)] if a.centres else [])):
         if not os.path.isfile(path):
             print(f"{flag} {path!r} is not a file", file=sys.stderr)
             return 2
@@ -294,7 +298,7 @@ def cmd_run(a):
                "--page-name", r["name"]]   # the full name makes the sheet's page address (engine 1.0.1)
         if a.offline:
             cmd.append("--offline")
-        for flag, path in (("--colours", a.colours), ("--feed-lacks", a.feed_lacks)):
+        for flag, path in (("--colours", a.colours), ("--feed-lacks", a.feed_lacks), ("--centres", a.centres)):
             if path:
                 cmd += [flag, os.path.abspath(path)]
         log = os.path.join(a.root, "logs", f"{town}.log")
@@ -650,6 +654,7 @@ def main(argv=None):
     r.add_argument("--resume", action="store_true", help="skip places already in <root>/runs.json")
     r.add_argument("--colours", default=None, help="the colour register (plan C15), passed to each draft")
     r.add_argument("--feed-lacks", default=None, help="the buses the feed lacks, per place (plan C15)")
+    r.add_argument("--centres", default=None, help="the towns whose centre a person chose, with the reason")
     c = sub.add_parser("classify")
     c.add_argument("--sample", required=True)
     c.add_argument("--root", required=True)

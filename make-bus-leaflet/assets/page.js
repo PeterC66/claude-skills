@@ -137,4 +137,18 @@ function publicSheet(rj) {
   };
 }
 
-module.exports = { W, H, RASTER_W, RASTER_H, svgOpen, draftWatermark, DRAFT_SOURCES_NOTE, publicSheet, PUBLIC_CHECK_TIMES, PUBLIC_FEED_LACKS };
+/*
+ * titleSize — the sheet title's type size: 11 mm, or what fits between `x` and `right`.
+ * "Buses from Great Shelford and Stapleford to nearby places" ran 22.9 mm off the page at
+ * 11 mm, and its internal title ran under "Services"; silent_faults.js text-clipped refused
+ * the pair. Never below TITLE_MIN, where a title stops being the largest thing on the sheet:
+ * one longer still is drawn at the floor, and the same check refuses it. A title that fits
+ * at 11 comes back as 11, so no other sheet moves. `font` is font_metrics.js.
+ */
+const TITLE_MAX = 11, TITLE_MIN = 6.5;
+function titleSize(font, text, x, right) {
+  const want = TITLE_MAX * (right - x) / font.textWidth(text, TITLE_MAX, true);
+  return want >= TITLE_MAX ? TITLE_MAX : Math.max(TITLE_MIN, Math.floor(want * 10) / 10);
+}
+
+module.exports = { titleSize, W, H, RASTER_W, RASTER_H, svgOpen, draftWatermark, DRAFT_SOURCES_NOTE, publicSheet, PUBLIC_CHECK_TIMES, PUBLIC_FEED_LACKS };

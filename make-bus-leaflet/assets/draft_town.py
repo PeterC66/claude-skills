@@ -65,6 +65,7 @@ import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
 from datetime import date, datetime, timedelta
 import gtfs_regions
 import index_guard
+import on_demand
 import overpass_fetch
 import services_census
 
@@ -78,7 +79,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.6"  # 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.7"  # 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -545,7 +546,8 @@ def build_verified_services(gtfs_services_path, out_path, dropped=()):
     not_on = [{"route": d.get("route"), "operator": d.get("operator", ""),
                "days": d.get("days", ""), "name": d.get("longName", ""),
                "servesTown": True, "source": "gtfs",
-               "reason": d.get("reason", "")} for d in (dropped or ())]
+               "reason": d.get("reason", ""),
+               **({"onDemand": True} if d.get("onDemand") else {})} for d in (dropped or ())]
     out = {"services": verified}
     if not_on:
         out["notOnLeaflet"] = not_on
@@ -554,6 +556,9 @@ def build_verified_services(gtfs_services_path, out_path, dropped=()):
 
 
 # ------------------------------------------- S2: chains + coords direct from GTFS
+WAY_STOPS = 3            # stops kept past the town on each way out: enough to say which road it is
+
+
 def gtfs_full_chains(db, routes, prefix, town_stops=()):
     """Per route: the modal (most-frequent) stop pattern per direction_id -- the
     route's canonical journey, not every timing variation.
@@ -579,13 +584,15 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
     # Yatton's X1 and X1a (Bristol - Weston) and Upper Saxondale's 657 were in the
     # Services panel as "Yatton - <dest>" and drawn nowhere. Phase 1 trial, 2026-11-28.
     prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix)
-    # AND EVERY STOP WITHIN THE TOWN'S REACH, whatever its block (`town_stops`, the stop
-    # ids of bootstrap's circle). S1 now lists every route calling in that circle, so a
+    # EVERY STOP WITHIN THE TOWN'S REACH, whatever its block (`town_stops`, the stop
+    # ids of bootstrap's circle); given, it is the whole test and the blocks are not asked.
+    # S1 lists every route calling in that circle, so a
     # chain scoped to the blocks alone would find no in-town trip for a route that
     # calls only at another block's stops -- Saffron Walden's 301, T4 (buses-data plan,
     # 30 Nov 2026) -- and draw nothing for a route the panel lists.
-    town_set = set(town_stops or ())
     con = sqlite3.connect(db); cur = con.cursor()
+    zones, booked = on_demand.booked(cur)     # a booked journey follows no road, and a zone is no stop
+    town_set = set(town_stops or ()) - zones
     if town_set:
         cur.execute("CREATE TEMP TABLE _town_stops(stop_id TEXT PRIMARY KEY)")
         cur.executemany("INSERT OR IGNORE INTO _town_stops VALUES (?)", [(s,) for s in town_set])
@@ -598,15 +605,23 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
             out[route] = {"directions": [], "canonical": [], "all": []}
             continue
         ph = ",".join("?" * len(route_ids))
-        like = " OR ".join("s.stop_id LIKE ?" for _ in prefixes)
-        if town_set:
-            like += " OR s.stop_id IN (SELECT stop_id FROM _town_stops)"
+        # ONE OF THE CIRCLE'S STOPS, NOT ONE OF THE BLOCK'S (engine 1.2.7, 17 December 2026). The
+        # blocks were an alternative here until then, and a block reaches other towns: Fulbeck's
+        # takes in Skegness, whose own route 1 runs far more journeys than the Lincoln -
+        # Grantham 1 through Fulbeck and so won the modal vote below. The sheet then said
+        # Fulbeck's main bus goes to neither, and panel-no-spoke refused it. Seven of the
+        # proving samples' 120 places were refused that way, every one for a bus that does
+        # call there. S1 chose these routes by the same circle, so each has a trip in it.
+        like, args = (("s.stop_id IN (SELECT stop_id FROM _town_stops)", []) if town_set else
+                      (" OR ".join("s.stop_id LIKE ?" for _ in prefixes), [p + "%" for p in prefixes]))
         in_town = {r[0] for r in cur.execute(
             "SELECT DISTINCT t.trip_id FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id "
             "JOIN stops s ON s.stop_id=st.stop_id "
             "WHERE t.route_id IN (%s) AND (%s)" % (ph, like),
-            route_ids + [p + "%" for p in prefixes])}
+            route_ids + args)} - booked
         groups = {}
+        reach = set()            # every stop some journey calls at AFTER calling in the town
+        ways = {}                # ...and each distinct road out those journeys take: WAY_STOPS
         for rid in route_ids:
             for tid, headsign, did in cur.execute(
                     "SELECT trip_id, trip_headsign, direction_id FROM trips WHERE route_id=?", (rid,)).fetchall():
@@ -615,9 +630,18 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
                     continue
                 stops = [row[0] for row in cur.execute(
                     "SELECT stop_id FROM stop_times WHERE trip_id=? "
-                    "ORDER BY CAST(stop_sequence AS INT)", (tid,))]
+                    "ORDER BY CAST(stop_sequence AS INT)", (tid,)) if row[0] not in zones]
                 if len(stops) < 2:
                     continue
+                here = next((i for i, x in enumerate(stops)
+                             if (x in town_set if town_set else x.startswith(prefixes))), None)
+                if here is not None:
+                    reach.update(stops[here + 1:])
+                    last = max(i for i, x in enumerate(stops)
+                               if (x in town_set if town_set else x.startswith(prefixes)))
+                    way = tuple(stops[here:last + 1 + WAY_STOPS])
+                    if len(way) > 1:
+                        ways[way] = ways.get(way, 0) + 1
                 g = groups.setdefault((did, tuple(stops)),
                                       {"name": headsign or f"direction {did}", "stops": stops, "n": 0})
                 g["n"] += 1
@@ -651,8 +675,13 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
                       f"the modal one ({g['n']} trip(s)) {len(ext['stops']) - len(m)} stop(s) further in town")
                 best[did] = dict(ext, n=g["n"])
         dirs = [{"name": g["name"], "stops": g["stops"]} for g in best.values()]
+        way_ll = gtfs_coords(db, sorted({s for w in ways for s in w}))[0]
         out[route] = {"directions": dirs, "canonical": dirs,
-                      "all": sorted(set(a for d in dirs for a in d["stops"]))}
+                      "all": sorted(set(a for d in dirs for a in d["stops"])),
+                      "reach": gtfs_coords(db, sorted(reach))[0],
+                      # commonest first; by coordinate, since no other file has every stop
+                      "ways": [[way_ll[s] for s in w if s in way_ll]
+                               for w in sorted(ways, key=lambda w: (-ways[w], w))]}
         # AND SAY WHICH IN-TOWN STOPS THE MODAL RULE JUST THREW AWAY (OA-175).
         #
         # One pattern per direction_id is right for the drawn line -- a minority
@@ -675,7 +704,7 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
         for tid in in_town:
             for (sid,) in cur.execute(
                     "SELECT stop_id FROM stop_times WHERE trip_id=?", (tid,)):
-                if (sid.startswith(prefixes) or sid in town_set) and sid not in kept:
+                if (sid.startswith(prefixes) or sid in town_set) and sid not in kept | zones:
                     missed[sid] = missed.get(sid, 0) + 1
         for sid, n in sorted(missed.items(), key=lambda kv: -kv[1]):
             nm = cur.execute("SELECT stop_name FROM stops WHERE stop_id=?", (sid,)).fetchone()
@@ -684,8 +713,8 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
                   f"Decide whether it should -- see OA-175.")
     con.close()
     if dropped_total:
-        print(f"  chains scoped to {'*, '.join(prefixes)}*"
-              f"{f' and {len(town_set)} stop(s) within reach' if town_set else ''}: "
+        print(f"  chains scoped to "
+              f"{f'{len(town_set)} stop(s) within reach' if town_set else '*, '.join(prefixes) + '*'}: "
               f"dropped {dropped_total} trip(s) on same-numbered "
               f"routes that never call at this town (see OA-097)")
     return out
@@ -996,6 +1025,87 @@ def _other_arms(chain, ll, anchor_ll, namer, town, in_town, primary):
                                         ll[sp["toStop"]][0], ll[sp["toStop"]][1]), 1)
         kept.append(sp); out.append(sp)
     return out
+
+
+def _leaves_for(stop, reach, namer, ll, town=None):
+    """Does any journey run from the town to the place `stop` is in? `reach` is {stop: [lat, lon]}.
+
+    The place, not the stop: the journey out may end across the road, in the next locality, or in
+    another suburb of the city the sheet names (a bus in from Trumpington and out to
+    Addenbrooke's is a bus to Cambridge both ways)."""
+    if stop in reach:
+        return True
+    loc = namer.locality(stop)[0]
+    if loc and any(namer.locality(a)[0] == loc for a in reach):
+        return True
+    if stop not in ll:
+        return False
+    place, sure = namer.terminus(stop, *ll[stop], town=town)
+    return sure and any(namer.terminus(a, *at, town=town) == (place, True) for a, at in reach.items())
+
+
+def route_arms(chain, ll, prefixes, anchor_ll, namer, town):
+    """Every road out of town a route has -> (arms you can take a bus FROM the town along,
+    arms it only comes IN by), primary first, in spoke_for_route()'s shape.
+
+    spoke_for_route() measures a direction by its last stop, so it finds nothing for a route
+    whose usual journeys all END in town, and until engine 1.2.7 the sheets then asked no
+    further: nine of the proving samples' places were refused for a panel row with no spoke.
+    _other_arms() reads such a route backwards, and route_destinations() already did.
+
+    BUT READ BACKWARDS IS NOT RUN BACKWARDS. Counted on the 27 November 2026 feed, seven of
+    the nine were refused for a route with no journey out at all: both journeys of Worthington's
+    961 come IN from Winstanley Park. A spoke on "Buses from Worthington" would send somebody to wait
+    for a bus that never comes, so such an arm is handed back separately and the panel says
+    which way it runs. `chain["reach"]` (gtfs_full_chains) holds the stops some journey calls
+    at after the town; a chain without it is taken at its word, as before."""
+    sp = spoke_for_route(chain, ll, prefixes, anchor_ll, namer, town)
+    if sp:
+        arms = [sp, *sp["arms"]]
+    else:
+        def in_town(a):
+            v = namer.in_town(a, town) if town else None
+            return a.startswith(prefixes) if v is None else v
+        arms = _other_arms(chain, ll, anchor_ll, namer, town, in_town, None)
+    if "reach" not in chain:
+        return arms, []
+    out = [a for a in arms if _leaves_for(a["toStop"], chain["reach"], namer, ll, town)]
+    return out, [a for a in arms if not any(a is o for o in out)]
+
+
+def stays_in_town(chain, ll, prefixes, namer, town):
+    """Every stop the route calls at is the town's own or one of its outlying parts."""
+    def own(a):
+        v = namer.in_town(a, town)
+        return a.startswith(prefixes) if v is None else (v or namer.of_town(a, town))
+    stops = [a for d in chain.get("directions") or [] for a in d["stops"] if a in ll]
+    return bool(stops) and all(own(a) for a in stops)
+
+
+def title_facts(chain, arms, ll, prefixes, anchor_ll, namer, town):
+    """What describe_route() needs when a route has no spoke -> its title's words, or None.
+
+    Three kinds. One that never leaves the town and its outlying parts is its Town Service: St
+    Neots' 61 ends in Eynesbury, and "St Neots - Eynesbury" was refused as a destination no
+    spoke draws. One that only comes in is titled the way it runs, "Boxworth - St Ives". One
+    that goes out and comes back within a journey is named by its farthest place."""
+    out, inward = arms
+    if out:
+        return None
+    if stays_in_town(chain, ll, prefixes, namer, town):
+        return f"{town} Town Service"
+    for a in inward:
+        if "<check>" not in a["label"]:
+            return f"{a['label']} – {town}"
+
+    def in_town(a):
+        v = namer.in_town(a, town)
+        return a.startswith(prefixes) if v is None else v
+    loops = _loop_arms(chain, ll, anchor_ll, namer, town, in_town)
+    return f"Circular via {loops[0]['far']}" if loops else None
+
+
+INWARD_NOTE = "into town only"     # the panel's words for a route that only comes in
 
 
 def _loop_arms(chain, ll, anchor_ll, namer, town, in_town):
@@ -1318,6 +1428,17 @@ def variant_families(services, paths=None, dest=None):
     return {lead: sorted(m) for lead, m in fam.items()}, rejected
 
 
+def family_spoke(arms):
+    """The spoke variant_families() compares a route by: its first road out, or, for a route
+    that only comes in, that road marked so that it matches only another that comes in from
+    the same place, never one that runs there."""
+    out, inward = arms
+    if out or not inward:
+        return out[0] if out else None
+    label = f"(in from {inward[0]['label']})"
+    return {"label": label, "stops": [label]}
+
+
 def merge_variant_families(draft, externals, families):
     """Fold each family's members onto its lead -> (externals kept, members merged away).
 
@@ -1377,6 +1498,44 @@ def _mean_bearing(bearings):
     x = sum(math.cos(math.radians(b)) for b in bearings)
     y = sum(math.sin(math.radians(b)) for b in bearings)
     return round(math.degrees(math.atan2(y, x))) % 360
+
+
+WEEK_DAYS = 5            # a spoke whose buses run on fewer days than this is dashed
+
+
+def part_week(routes, families, facts):
+    """Do these buses between them run on fewer than WEEK_DAYS days of the week? external[].limited,
+    which dashes the spoke and puts "certain days only, check times" in its key.
+
+    The days are S1's daysFlags, Monday first, taken together over every bus on the spoke and
+    every variant folded onto one, because a reader at the stop can catch any of them. A route
+    S1 gives no days for is not claimed to be part-week."""
+    days = [False] * 7
+    for r in routes:
+        for m in [r, *families.get(r, [])]:
+            flags = (facts.get(m) or {}).get("daysFlags")
+            if not flags:
+                return False
+            days = [d or bool(f) for d, f in zip(days, flags)]
+    return 0 < sum(days) < WEEK_DAYS
+
+
+def local_loops(order, externals, descs, town):
+    """routes.json localLoops[]: the town's own buses that no spoke can draw, captioned.
+
+    The external list badges only a route some spoke carries (legend_key.js), so St Ives' 300 was
+    missing from it with nothing to say the town has such a bus. A bus that only comes INTO town
+    is left off on purpose: the sheet is of buses from the town. `descs` is internalDesc, so this
+    list says what the Services panel says (Alton's 206 was a Town Service on one sheet only)."""
+    on_spoke = {r for e in externals for r in [e["route"], *e.get("routes", [])]}
+    out = []
+    for r in order:
+        title = (descs.get(r) or [""])[0] if r not in on_spoke else ""
+        if title == f"{town} Town Service":
+            out.append({"route": r, "label": "town service"})
+        elif title.startswith("Circular via "):
+            out.append({"route": r, "label": title[0].lower() + title[1:]})
+    return out
 
 
 def one_box_per_destination(externals):
@@ -1539,6 +1698,9 @@ def _bearing(la1, lo1, la2, lo2):
 def termini_for_route(chain, ll, prefix, namer, town=None, path=None, notes=None):
     """internalRoads.termini entry: the place each drawn tail heads towards.
 
+    Only a place some journey runs TO from the town: an arrow "to Winstanley Park" where the
+    bus only arrives from it is false, and an exit without a name is only a fact left out.
+
     Under internalRoads a single-ended destination auto-routes to whichever
     frame-cut tail exists (see the s2-geometry gotcha), so a route with one
     out-of-town end needs only one key. Both ends are given when they differ.
@@ -1565,6 +1727,8 @@ def termini_for_route(chain, ll, prefix, namer, town=None, path=None, notes=None
     for key, a in (("start", stops[0]), ("end", stops[-1])):
         if inside(a):
             continue                                  # that tail terminates in town
+        if "reach" in chain and not _leaves_for(a, chain["reach"], namer, ll, town):
+            continue                                  # the bus only comes from there
         nm, ok = namer.terminus(a, ll[a][0], ll[a][1], town=town)
         if nm:
             ends[key] = nm if ok else f"{nm} <check>"
@@ -1597,6 +1761,132 @@ def drawn_direction(dirs, path):
         if best_score is None or score > best_score:
             best, best_score = d, score
     return best if best_score is not None and best_score > 0 else None
+
+
+WAY_KM = 0.1      # a matched way out this near the drawn line's exit is the same road
+WAY_DEG = 45      # ...or, where it was not matched that far, leaving this near its bearing
+
+
+def line_exit(path, side, anchor_ll, reach_km):
+    """Where a drawn line leaves the town by `side` -> ([lat, lon], bearing it leaves on), or None
+    when that side ends in the town or the line never comes in. A line that starts at its route's
+    own terminus, 3 km out, crosses the edge of the sheet like any other (Troon's 49S)."""
+    pts = (path or {}).get("pts") or []
+    if len(pts) < 2:
+        return None
+    out = pts if side == "end" else pts[::-1]
+    inside = [i for i, p in enumerate(out) if km_between(*anchor_ll, *p) <= reach_km]
+    if not inside or (inside[-1] == len(out) - 1
+                      and not path.get("contStart" if side == "start" else "contEnd")):
+        return None
+    i = min(inside[-1] + 1, len(out) - 1)
+    j = i - 1
+    while j > 0 and km_between(*out[j], *out[i]) < 0.2:
+        j -= 1
+    return out[i], _bearing(*out[max(j, 0)], *out[i])
+
+
+def _km_to_leg(p, a, b):
+    kx, ky = 111.32 * math.cos(math.radians(p[0])), 111.32
+    ax, ay = (a[1] - p[1]) * kx, (a[0] - p[0]) * ky
+    dx, dy = (b[1] - a[1]) * kx, (b[0] - a[0]) * ky
+    n = dx * dx + dy * dy
+    t = max(0.0, min(1.0, -(ax * dx + ay * dy) / n)) if n else 0.0
+    return math.hypot(ax + t * dx, ay + t * dy)
+
+
+def only_comes_in(path, ways, way_lines, anchor_ll, reach_km):
+    """Does the drawn line START on a road no journey leaves the town by?
+
+    The line is one direction's, so its end is a way out by construction and its start is a way
+    IN. On an ordinary road the bus goes back the same way and a "to X" there is true. Round a
+    one-way loop it does not: Ramsey's X31 comes in by Forty Foot and goes out by Bury and Upwood
+    (17 December 2026), and the sheet sent a reader for Peterborough to the wrong road.
+
+    `ways` are chain["ways"], every distinct road out some journey takes; `way_lines` the same
+    matched to the roads (way_lines()), None where too little of one is on the road graph. A way
+    that was not matched as far as it goes is judged by its bearing, in the line's favour: a
+    caption is taken off, or a line turned round, only on evidence."""
+    ex = line_exit(path, "start", anchor_ll, reach_km)
+    if not ex or not ways:
+        return False
+    at, away = ex
+    for way, line in zip(ways, way_lines):
+        for a, b in zip(line or [], (line or [])[1:]):
+            if _km_to_leg(at, a, b) <= WAY_KM and _bearing_gap(_bearing(*a, *b), away) < 90:
+                return False
+        beyond = [p for p in way if km_between(*anchor_ll, *p) > reach_km]
+        seen = line[-1] if line else anchor_ll
+        if beyond and km_between(*anchor_ll, *seen) <= reach_km and any(
+                _bearing_gap(_bearing(*anchor_ll, *p), _bearing(*anchor_ll, *at)) < WAY_DEG for p in beyond[:1]):
+            return False
+    return True
+
+
+def way_to_draw(dirs, drawn, judge):
+    """Which direction to draw where the drawn one starts on a road the bus only comes in by -> its
+    index, or None to keep it. `judge(i)` is True when direction i would do the same, None when it
+    draws no line or ends in the town: the line turned round must go somewhere."""
+    return next((i for i in range(len(dirs)) if i != drawn and judge(i) is False), None)
+
+
+def way_lines(s2, jobs):
+    """Match stop chains onto S2's road graph as match_routes.js draws a route -> {key: path}.
+
+    `jobs` is {key: [[lat, lon], ...]}. The matcher is the engine's own, run in a scratch folder
+    holding the same roads, so a way out and the line it is compared with are laid by one rule."""
+    tmp = tempfile.mkdtemp(prefix="way-lines-")
+    try:
+        ll, chains = {}, {}
+        for key, way in jobs.items():
+            ids = [f"{key}:{i}" for i in range(len(way))]
+            ll.update(zip(ids, way))
+            chains[key] = ids
+        for name, doc in (("atco2ll.json", ll), ("routes_intown_atco.json", chains),
+                          ("routes_full_atco.json", {k: {"directions": [{"name": k, "stops": v}]}
+                                                     for k, v in chains.items()})):
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+        shutil.copy(os.path.join(s2, "roads_geo.json"), tmp)
+        # Its notes are about stops far from a line, which a way out cut short always has.
+        p = subprocess.run(["node", os.path.join(HERE, "match_routes.js")], cwd=tmp,
+                           env=dict(os.environ, LEAFLET_DIR=tmp), capture_output=True, text=True, encoding="utf-8")
+        if p.returncode:
+            raise SystemExit(f"matching the ways out of town failed:\n{p.stderr}")
+        with open(os.path.join(tmp, "routes_paths.json"), encoding="utf-8") as fh:
+            return json.load(fh)["routes"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def ways_out(s2, chains, ll, anchor_ll, reach_km):
+    """The one-way loops whose line would be drawn along the way in -> ({route: direction to draw
+    instead}, {route: its ways out, matched})."""
+    with open(os.path.join(s2, "routes_paths.json"), encoding="utf-8") as fh:
+        paths = json.load(fh)["routes"]
+    jobs = {}
+    for r, c in chains.items():
+        jobs.update({f"{r}|way|{i}": w for i, w in enumerate(c.get("ways") or [])})
+        jobs.update({f"{r}|dir|{i}": [ll[s] for s in d["stops"] if s in ll] for i, d in enumerate(c["directions"])})
+    got = way_lines(s2, jobs)
+    first, lines = {}, {}
+    for r, c in chains.items():
+        ways = c.get("ways") or []
+        lines[r] = [(got.get(f"{r}|way|{i}") or {}).get("pts") for i in range(len(ways))]
+        if not only_comes_in(paths.get(r), ways, lines[r], anchor_ll, reach_km):
+            continue
+
+        def judge(i):
+            line = got.get(f"{r}|dir|{i}")
+            if not line or not line_exit(line, "end", anchor_ll, reach_km):
+                return None
+            return only_comes_in(line, ways, lines[r], anchor_ll, reach_km)
+        dirs = c["directions"]
+        drawn = drawn_direction(dirs, paths[r])
+        i = way_to_draw(dirs, dirs.index(drawn) if drawn in dirs else 0, judge)
+        if i is not None:
+            first[r] = i
+    return first, lines
 
 
 STRAND_KM = 1.0   # an on-sheet line end this far short of the place it would name is not that place
@@ -1787,11 +2077,16 @@ def internal_roads_block(termini, merged_away=(), reach_km=None):
     went from 23 marks to 6 and Yeadon's from 14 to 4, and judged as sheets, Yeadon,
     Wrecclesham and Brimington read better; 10 mm did about half as much. The cost is
     scale: the town is drawn about 90% as large.
+
+    `caseDrawnLanes` (engine 1.2.7): the grey edge follows the lines drawn, not the routes
+    matched to the road. St Ives' Somersham Road had a band as wide as five buses round the
+    two that are drawn there.
     """
     block = {"focus": {"coreKm": 0.9, "comp": 0.3},
              "roadLabelMax": 16, "badgeEvery": 70,
              "termini": {r: t for r, t in termini.items() if r not in merged_away},
-             "terminiLiteral": True, "sheetEndNames": True, "fitMargin": EXIT_ROOM_MM}
+             "terminiLiteral": True, "sheetEndNames": True, "fitMargin": EXIT_ROOM_MM,
+             "caseDrawnLanes": True}
     if reach_km:
         block["fitAround"] = {"radiusKm": reach_km, "minHalfKm": FRAME_MIN_HALF_KM}
     return block
@@ -1820,7 +2115,7 @@ def through_routes(chains, prefixes, town_stops=()):
     return out
 
 
-def describe_route(route, town, externals, termini, lead_of=None, through=None):
+def describe_route(route, town, externals, termini, lead_of=None, through=None, titles=None):
     """The Services panel's title for a route, in the house form -> str.
 
     "<Town> – A" for one road out, "<Town> Town Service" for one that never leaves
@@ -1832,6 +2127,8 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None):
     St Ives / March" for a 302 that runs March - Chatteris - St Ives as a bus that goes
     to one or the other. The ends are the route's own spokes, or its LEAD's when it was
     merged onto another line; then the internal sheet's termini.
+
+    `titles` is {route: title_facts()}, the words for a route no spoke draws.
 
     What it never prints is the fallback it replaces: the first GTFS headsign, which is
     a stop ("Durham Road - South Street", "Middelburg Square F3", "BASFORD BRIDGE LANE
@@ -1851,6 +2148,8 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None):
     for e in externals:
         if _on(e, key) and e["label"] not in ends and "<check>" not in e["label"]:
             ends.append(e["label"])
+    if not ends and (titles or {}).get(key):
+        return titles[key]
     if not ends:
         for v in (termini.get(key) or {}).values():
             if v and v != town and "<check>" not in v and v not in ends:
@@ -1878,7 +2177,8 @@ def route_destinations(routes, chains, ll, prefixes, anchor, namer, town, town_s
 
     TWO KINDS OF ROUTE GET NO SPOKE, OR PART OF ONE, AND ARE STILL READ HERE. One whose usual
     journeys in the feed all run INTO the town (High Wycombe's 158 from Marlow, St Ives' 69
-    from Boxworth) is read backwards, as _other_arms() reads a second road out. One that
+    from Boxworth) is read backwards by route_arms(), which says whether any journey goes the
+    other way; a place no bus runs to from the town is not among the places reached. One that
     leaves the town and comes back within a journey (St Ives' 9 by Hilton and Elsworth) has
     the stretch between read by _loop_arms(), and is "Circular via <its farthest place>" when
     it has no other end. "Town Service" is then true of what is left."""
@@ -1895,15 +2195,14 @@ def route_destinations(routes, chains, ll, prefixes, anchor, namer, town, town_s
         ch = chains.get(r) or {}
         if not ch.get("directions"):
             continue
-        sp = spoke_for_route(ch, ll, prefixes, anchor_ll, namer, town)
-        arms = [sp, *sp["arms"]] if sp else _other_arms(ch, ll, anchor_ll, namer, town, in_town, None)
+        both = route_arms(ch, ll, prefixes, anchor_ll, namer, town)
+        arms = both[0]
         loops = _loop_arms(ch, ll, anchor_ll, namer, town, in_town)
         arms_of += [(r, a) for a in arms + loops]
         ends = termini_for_route(ch, ll, prefixes, namer, town) or {}
         where[r] = describe_route(r, town, [{"route": r, "label": a["label"]} for a in arms],
-                                  {r: ends}, None, through)
-        if loops and not arms and not ends:
-            where[r] = f"Circular via {loops[0]['far']}"
+                                  {r: ends}, None, through,
+                                  {r: title_facts(ch, both, ll, prefixes, anchor_ll, namer, town)})
     ticked = {p for _r, a in arms_of for p in a["stops"]}
     spokes = []
     for r, a in arms_of:
@@ -1962,6 +2261,21 @@ def text_mm(text, size):
         src = open(os.path.join(HERE, "font_metrics.js"), encoding="utf-8").read()
         _ARIAL = json.loads(re.search(r"const REGULAR = (\{.*?\});", src).group(1))
     return sum(_ARIAL.get(ch, 0.556) for ch in str(text)) * size
+
+
+def family_note(lead, members, days_of):
+    """The words for the numbers merged onto `lead`'s line: "ZIP3 runs the same way".
+
+    The row opens with the LEAD'S days, so a member that runs on others must say so (engine
+    1.2.7): Ramsey's 301 is Mon-Fri and its 301S runs on Saturday, and "Mon-Fri · 301S & 301V &
+    301X run the same way" told a reader that no bus goes to St Ives on a Saturday."""
+    names = sorted(members)
+    other = {m: days_of[m] for m in names if days_of.get(m) and days_of[m] != days_of.get(lead)}
+    said = [f"{m} ({other[m]})" if m in other else m for m in names]
+    text = " & ".join(x for x in (", ".join(said[:-1]), said[-1]) if x)
+    if other:
+        return f"also {text}"
+    return f"{text} {'runs' if len(names) == 1 else 'run'} the same way"
 
 
 def panel_subtitle(days, places, phrase, also=""):
@@ -2042,14 +2356,15 @@ def frequency_tiers(s3, s1_services):
     return json.loads(p.stdout)
 
 
-def feed_lacks_notes(entries, town):
-    """mapNotes listing the buses the feed lacks that buses-data's register knows (plan C15 item 4).
+def feed_lacks_notes(entries, town, booked=()):
+    """mapNotes listing the buses the feed lacks that buses-data's register knows (plan C15 item 4),
+    then the dial-a-rides it does carry (`booked`, on_demand.note_lines).
 
     `entries` are the town's rows of busmaps' towns/feed-lacks.json, each carrying the
     register's `sheetLine`, the sentence written for printing. One searched note (no x or y:
     note_place.js finds it clear ground), its lines as `then` paragraphs.
     """
-    lines = [e["line"] for e in entries or [] if isinstance(e, dict) and e.get("line")]
+    lines = [e["line"] for e in entries or [] if isinstance(e, dict) and e.get("line")] + list(booked)
     if not lines:
         return []
     return [{"text": f"Also serving {town}, not on this map:", "size": 2.6, "color": "#333", "w": 70,
@@ -2183,8 +2498,12 @@ def arm_minutes(cur, route, from_stop, to_stop, ll, namer=None, sample=300):
         t1 = _secs(rows[j][2] or rows[j][1])
         if t0 is not None and t1 is not None and t1 >= t0:
             durs.append((t1 - t0) / 60)
-    if len(durs) < 3:
-        return None, f"only {len(durs)} trip(s) run from the drawn stop to the drawn terminus"
+    # ONE TRIP IS A TIME (engine 1.2.7). Three were asked for until then, and 84 of the 238 boxes
+    # on the proving sheets had no time, nearly all for that: a village bus runs once or twice,
+    # and one untimed bus leaves its whole box without (box_minutes). The stops are the spoke's
+    # own, so a single trip is still the journey drawn, and MAX_KMH still refuses a bad one.
+    if not durs:
+        return None, "no trip runs from the drawn stop to the drawn terminus"
     mins = round(statistics.median(durs))
     km = km_between(ll[from_stop][0], ll[from_stop][1], ll[to_stop][0], ll[to_stop][1])
     if mins < 1 or km / (mins / 60) > MAX_KMH:
@@ -2448,9 +2767,9 @@ def main():
     # ---- S1: GTFS-only verified-services.json (no bustimes/operator cross-check)
     # A5: bootstrap's drops travel in routes.draft.json and land in the S1 record's
     # notOnLeaflet[], so the S1 record and the config agree about what is drawn.
+    left_off = draft.pop("_droppedServices", [])
     routes = build_verified_services(os.path.join(s1, "gtfs-services.json"),
-                                     os.path.join(s1, "verified-services.json"),
-                                     draft.pop("_droppedServices", []))
+                                     os.path.join(s1, "verified-services.json"), left_off)
     # THE CENSUS AND THE DESTINATIONS ARE TAKEN BEFORE S1 IS COMMITTED (16 December 2026), so
     # that the S1 record of a town refused at any later step says where its buses go. The
     # census itself is explained where it refuses, below. A route it finds LOST is not in
@@ -2512,7 +2831,16 @@ def main():
     s2 = node("stage.js", "new", "S2", cwd=town_dir)
     print("S2 dir:", s2)
 
-    json.dump(chains, open(os.path.join(s2, "routes_full_atco.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    def write_chains(first=None):
+        """routes_full_atco.json, with the direction to draw at the head of each route's list."""
+        doc = {}
+        for r, c in chains.items():
+            i = (first or {}).get(r, 0)
+            dirs = [c["directions"][i], *c["directions"][:i], *c["directions"][i + 1:]] if i else c["directions"]
+            doc[r] = {**{k: v for k, v in c.items() if k != "reach"}, "directions": dirs, "canonical": dirs}
+        with open(os.path.join(s2, "routes_full_atco.json"), "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False)
+    write_chains()
     all_atco = sorted(set(x for r in chains.values() for x in r["all"]))
     # The anchor too, whether or not a kept chain calls at it: Greatham's anchor sat
     # outside the block its chains were scoped to, had no coordinates, and S3 died on
@@ -2545,9 +2873,12 @@ def main():
         if extra:
             intown_cfg["extraCore"] = extra
     json.dump(intown_cfg, open(os.path.join(s2, "intown_cfg.json"), "w", encoding="utf-8"), ensure_ascii=False)
-    node("derive_intown.js", os.path.join(s2, "routes_full_atco.json"), os.path.join(s2, "atco2ll.json"),
-         os.path.join(s2, "intown_cfg.json"), os.path.join(s2, "routes_intown_atco.json"))
-    shutil.copy(os.path.join(s2, "routes_intown_atco.json"), os.path.join(s2, "routes_atco.json"))
+
+    def derive_intown():
+        node("derive_intown.js", os.path.join(s2, "routes_full_atco.json"), os.path.join(s2, "atco2ll.json"),
+             os.path.join(s2, "intown_cfg.json"), os.path.join(s2, "routes_intown_atco.json"))
+        shutil.copy(os.path.join(s2, "routes_intown_atco.json"), os.path.join(s2, "routes_atco.json"))
+    derive_intown()
 
     if a.centre:
         clat, clon = [float(x) for x in a.centre.split(",")]
@@ -2576,41 +2907,59 @@ def main():
     match_cfg = {"reachExtend": {r: {"start": 1, "end": 1} for r in routes}}
     json.dump(match_cfg, open(os.path.join(s2, "match_cfg.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
-    # ---- the ROAD SKELETON: what internalRoads draws its lines along. Both of
-    #      these are fully deterministic; skipping them (v1 of this script) is
-    #      what cost the draft its road names, badges, arrows and north arrow.
-    # Overpass fails transiently under repeated use (it 429s/times out, then works
-    # on the next attempt). Unattended, a single blip would otherwise strand a
-    # half-built town, so retry with a backoff before giving up.
-    # The road box is asked for before anything is pulled, and a box too big to draw
-    # from is refused (see roads_box_km2).
-    q = [ln for ln in node("pull_roads.js", "--print-query", cwd=s2).splitlines()
-         if ln.startswith("[out:json]")]
-    if len(q) != 1:
-        raise SystemExit("pull_roads.js --print-query printed no single query")
-    box_km2, box_wide = roads_box_km2(q[0])
-    if box_km2 > MAX_ROADS_BOX_KM2:
-        refuse_at_s1(town_dir, a.town, "road box too big", [
-            f"The roads the routes need span {box_wide}, {box_km2:,.0f} km2; a build refuses "
-            f"more than {MAX_ROADS_BOX_KM2:,} km2.",
-            "The box is the in-town stops plus each route's next stop beyond the town "
-            "(match_cfg.json reachExtend); a coach or express whose next stop is a city far "
-            "away stretches it. The stops that did it are in pull_roads.js's reachExtend lines."],
-            stage="S2")
-    if a.osm_db:
-        # The same question pull_roads.js would send, asked of the local index; the
-        # answer carries its query, and pull_roads.js refuses one for another box.
-        print("pulling road graph (local OSM index)...")
-        overpass(q[0], os.path.join(s2, "_roads_osm.json"))
-        node("pull_roads.js", "--from-json", "_roads_osm.json", cwd=s2)
-    else:
-        print("pulling road graph (Overpass)...")
-    for attempt in range(0 if a.osm_db else 4):
-        if node("pull_roads.js", cwd=s2, check=(attempt == 3)) is not None and \
-                os.path.exists(os.path.join(s2, "roads_geo.json")):
-            break
-        print(f"  Overpass attempt {attempt + 1} failed; retrying...")
-        time.sleep(15 * (attempt + 1))
+    def trace_the_roads():
+        # ---- the ROAD SKELETON: what internalRoads draws its lines along. Both of
+        #      these are fully deterministic; skipping them (v1 of this script) is
+        #      what cost the draft its road names, badges, arrows and north arrow.
+        # Overpass fails transiently under repeated use (it 429s/times out, then works
+        # on the next attempt). Unattended, a single blip would otherwise strand a
+        # half-built town, so retry with a backoff before giving up.
+        # The road box is asked for before anything is pulled, and a box too big to draw
+        # from is refused (see roads_box_km2).
+        q = [ln for ln in node("pull_roads.js", "--print-query", cwd=s2).splitlines()
+             if ln.startswith("[out:json]")]
+        if len(q) != 1:
+            raise SystemExit("pull_roads.js --print-query printed no single query")
+        box_km2, box_wide = roads_box_km2(q[0])
+        if box_km2 > MAX_ROADS_BOX_KM2:
+            refuse_at_s1(town_dir, a.town, "road box too big", [
+                f"The roads the routes need span {box_wide}, {box_km2:,.0f} km2; a build refuses "
+                f"more than {MAX_ROADS_BOX_KM2:,} km2.",
+                "The box is the in-town stops plus each route's next stop beyond the town "
+                "(match_cfg.json reachExtend); a coach or express whose next stop is a city far "
+                "away stretches it. The stops that did it are in pull_roads.js's reachExtend lines."],
+                stage="S2")
+        if a.osm_db:
+            # The same question pull_roads.js would send, asked of the local index; the
+            # answer carries its query, and pull_roads.js refuses one for another box.
+            print("pulling road graph (local OSM index)...")
+            overpass(q[0], os.path.join(s2, "_roads_osm.json"))
+            node("pull_roads.js", "--from-json", "_roads_osm.json", cwd=s2)
+        else:
+            print("pulling road graph (Overpass)...")
+        for attempt in range(0 if a.osm_db else 4):
+            if node("pull_roads.js", cwd=s2, check=(attempt == 3)) is not None and \
+                    os.path.exists(os.path.join(s2, "roads_geo.json")):
+                break
+            print(f"  Overpass attempt {attempt + 1} failed; retrying...")
+            time.sleep(15 * (attempt + 1))
+        print("map-matching routes onto roads...")
+        node("match_routes.js", cwd=s2)
+    trace_the_roads()
+
+    # A ONE-WAY LOOP IS DRAWN BY ITS WAY OUT (engine 1.2.7, 17 December 2026). match_routes.js
+    # draws the first direction the feed lists, and for Ramsey's X31 that was the way in.
+    # only_comes_in() says how one is told; the roads are traced again because the box reaches
+    # one stop past the town along the direction drawn.
+    anchor_ll = ll[draft["anchor"]]
+    first, way_paths = ways_out(s2, chains, ll, anchor_ll, reach_km)
+    if first:
+        for r, i in first.items():
+            print(f"  {r}: comes in by a road it does not go out by, so it is drawn by its way out, "
+                  f"towards {chains[r]['directions'][i]['name']}")
+        write_chains(first)
+        derive_intown()
+        trace_the_roads()
 
     # THE LINEAR FEATURES ARE ASKED FOR OVER THE GROUND THE STREETS COVER. They used to
     # be asked for over the POI box, 0.02 degrees round the centre, while the frame is
@@ -2641,12 +2990,23 @@ def main():
                                  f"returned no line for it inside the map's box")
     json.dump(features_geo, open(os.path.join(s2, "features_geo.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
-    print("map-matching routes onto roads...")
-    node("match_routes.js", cwd=s2)
+    # WHERE EACH ROUTE GOES, AND WHICH NUMBERS ARE ONE LINE, BEFORE THE GATE (engine 1.2.7). S3
+    # draws a variant family as one line, but the gate counted every member: Ramsey's 301,
+    # 301S, 301V and 301X were four lines in one street and stopped the town RED, for a sheet
+    # that would have drawn one. The same test decides both, on the same matched paths.
+    all_services = json.load(open(os.path.join(s1, "gtfs-services.json"), encoding="utf-8")).get("services", [])
+    arms_of = {r: route_arms(ch, ll, prefixes, anchor_ll, namer, a.town) for r, ch in chains.items()}
+
+    def families_now():
+        paths = json.load(open(os.path.join(s2, "routes_paths.json"), encoding="utf-8"))
+        return variant_families(all_services, paths, {r: family_spoke(x) for r, x in arms_of.items()})
 
     def score():
+        corridors = os.path.join(s2, "_variant_families.json")
+        json.dump(families_now()[0], open(corridors, "w", encoding="utf-8"))
         try:
-            return json.loads(node("complexity_score.js", "--dir", s2, "--json", "--no-fail", "--apply", check=False))
+            return json.loads(node("complexity_score.js", "--dir", s2, "--json", "--no-fail", "--apply",
+                                   "--corridors", corridors, check=False))
         except Exception:
             return {"band": "UNKNOWN"}
 
@@ -2702,7 +3062,6 @@ def main():
         return
 
     # ---- S3: routes.json -- the CURRENT-standard config, not a v1 one
-    anchor_ll = ll[draft["anchor"]]
     print("naming places (NaPTAN localities; the nearest ONS place for a stop NaPTAN does not know)...")
     # S1's GTFS facts carry NO `key` field -- that is added later, by curation -- so
     # this genuinely is keyed on the route number, and a town with two same-numbered
@@ -2716,28 +3075,30 @@ def main():
     externals, termini, unnamed, through, end_choices = [], {}, [], [], []
     end_notes = []           # unstrand_ends(): a name not printed mid-map, and where it went
     paths = json.load(open(os.path.join(s2, "routes_paths.json"), encoding="utf-8"))
-    primary_of = {}          # route -> its first spoke, which the variant test reads
     for r in draft.get("routeOrder", routes):
         ch = chains.get(r)
         if not ch:
             continue
-        sp = spoke_for_route(ch, ll, prefixes, anchor_ll, namer, a.town)
-        if sp:
+        arms, inward = arms_of[r]
+        for arm in inward:
+            end_choices.append(f"**{r}** only comes IN from {arm['label']}: no journey in the feed runs "
+                               f"there from the town, so no spoke or arrow goes to it")
+        if arms:
+            sp = arms[0]
             svc = facts_by_route.get(r, {})
-            for arm in [sp, *sp.get("arms", [])]:
+            for arm in arms:
                 externals.append({"route": r, "label": arm["label"], "days": svc.get("days", ""),
                                   "bearing": arm["bearing"], "side": "up", "stops": arm["stops"],
                                   "_from": arm["fromStop"], "_to": arm["toStop"],
                                   "_own": arm.get("endOwn")})
                 if "<check>" in arm["label"]:
                     unnamed.append(f"external spoke {r} -> {arm['label']}")
-            primary_of[r] = externals[-1 - len(sp.get("arms", []))]
-            drawn = {arm["label"] for arm in sp.get("arms", [])}
-            for arm in sp.get("arms", []):
+            drawn = {arm["label"] for arm in arms[1:]}
+            for arm in arms[1:]:
                 through.append(f"{r} runs THROUGH the town: it has a spoke to {sp['label']} "
                                f"and a second to {arm['label']}")
             if sp.get("otherEnd") and sp["otherEnd"] not in drawn and not any(
-                    sp["otherEnd"] in arm["stops"] for arm in sp.get("arms", [])):
+                    sp["otherEnd"] in arm["stops"] for arm in arms[1:] + inward):
                 through.append(f"{r} also reaches {sp['otherEnd']}, which no spoke draws "
                                f"(it is on no arm that leaves the town by its own road)")
             # OA-436, in place of A13: the label is a CHOICE wherever the route's
@@ -2747,7 +3108,7 @@ def main():
                                  for c in sp["endChoice"])
                 end_choices.append(f"**{r}** is labelled **{sp['label']}** "
                                    f"({sp['far_km']} km) -- it could also have been {alts}")
-        else:
+        elif not inward:
             # A ROUTE THAT GOT NO SPOKE AT ALL, when its own patterns reach out of
             # town. spoke_for_route() measures a direction by its LAST stop, so a
             # circular that returns to the bus station reads as never leaving --
@@ -2765,6 +3126,11 @@ def main():
                                    f"leaving town. Decide whether it needs one")
         t = termini_for_route(ch, ll, prefixes, namer, a.town,
                               path=(paths.get("routes") or {}).get(r), notes=end_notes)
+        # A through route can loop at one end only, and then one side of either direction is a way
+        # in: its name comes off, and the external sheet still says the bus goes there.
+        if t and t.get("start") and only_comes_in((paths.get("routes") or {}).get(r), ch.get("ways"),
+                                                  way_paths.get(r) or [], anchor_ll, reach_km):
+            end_notes.append(f"**{r}**: \"to {t.pop('start')}\" was left off the road the bus only comes in by")
         if t:
             termini[r] = t
             for v in t.values():
@@ -2774,13 +3140,11 @@ def main():
     # ---- merge GTFS-declared route variants onto ONE spoke / ONE internal line.
     #      s3-config.md: "Pick the same lead as external[].routes" so a family keeps
     #      the same colour on both sheets.
-    all_services = list(facts_by_route.values())
     # A12: the test is the MATCHED PATH the sheet will draw (S2's routes_paths.json,
     # measured exactly as corridors_report.json measures it), and where each route
     # goes, taken from the spokes before the merge removes the members' own
     # entries. See variant_families() for why the stop list was not enough.
-    spoke_dest = dict(primary_of)
-    families, fam_rejected = variant_families(all_services, paths, spoke_dest)
+    families, fam_rejected = families_now()
     for lead, member, why in fam_rejected:
         print(f"  NOT merged onto {lead}: {member} -- {why}")
     externals, merged_away = merge_variant_families(draft, externals, families)
@@ -2820,11 +3184,12 @@ def main():
         draft["features"] = [{"key": "_none", "type": "generic", "label": "", "labelPos": None}]
     lead_of = {m: lead for lead, members in families.items() for m in members}
     through = through_routes(chains, prefixes, town_stops)
+    titles = {r: title_facts(chains[r], x, ll, prefixes, anchor_ll, namer, a.town) for r, x in arms_of.items()}
     via_of = {}
     for r in list(draft.get("internalDesc", {})):
         f = facts_by_route.get(r, {})
         via_of[r] = describe_via(r, a.town, externals, lead_of)
-        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of, through),
+        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of, through, titles),
                                     panel_subtitle(f.get("days", ""), via_of[r], "")]
     # THE SHARED-ROAD PANEL ROW (plan C16 item 10, engine 1.2). A merged variant is drawn as its
     # lead's line and nowhere else -- no line, no badge of its own -- and the merge took its panel
@@ -2834,8 +3199,11 @@ def main():
     # draft's map does not draw the member, which T6's panel-undrawn check refused on the first
     # try. "The same way" is what the merge established (variant_families: the same matched path
     # to the same place), so it is a fact, not a guess.
-    also_of = {lead: f"{' & '.join(sorted(members))} {'runs' if len(members) == 1 else 'run'} the same way"
+    also_of = {lead: family_note(lead, members, {r: f.get("days", "") for r, f in facts_by_route.items()})
                for lead, members in families.items() if members}
+    for r, (out_arms, inward) in arms_of.items():
+        if inward and not out_arms and str(titles.get(r) or "").endswith(f" – {a.town}"):
+            also_of[r] = " · ".join(x for x in (INWARD_NOTE, also_of.get(r)) if x)
     for lead, also in also_of.items():
         if lead in draft.get("internalDesc", {}):
             draft["internalDesc"][lead][1] = panel_subtitle(facts_by_route.get(lead, {}).get("days", ""),
@@ -2852,6 +3220,16 @@ def main():
     con.close()
     for e in externals:
         e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None); e.pop("_own", None)
+    for e in externals:
+        if part_week([e["route"], *[r for r in e.get("routes", []) if r != e["route"]]], families, facts_by_route):
+            e["limited"] = True
+    loops = local_loops(draft.get("panelOrder") or draft.get("routeOrder") or [], externals, draft["internalDesc"], a.town)
+    if loops:
+        draft["localLoops"] = loops
+    # Headed by company where the panel has the room (panel_groups.js). One company too, since Peter
+    # missed "Dews" on Ramsey's sheet: without it the sheet never says whose buses they are.
+    if draft.get("operators"):
+        draft.setdefault("panelGroups", "ifRoom")
     pin_north(draft)
     frame_the_town(draft)
     # NOT SHOWN, DECLARED. A panel route with no stop in town has nothing to draw, and
@@ -2914,7 +3292,7 @@ def main():
     # ---- buses the feed lacks (plan C15 item 4): the register's sheet lines for this town.
     lacks = (json.load(open(a.feed_lacks, encoding="utf-8")) if a.feed_lacks and os.path.isfile(a.feed_lacks)
              else {}) or {}
-    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town)
+    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town, on_demand.note_lines(left_off))
     if lack_notes:
         draft["mapNotes"] = (draft.get("mapNotes") or []) + lack_notes
 

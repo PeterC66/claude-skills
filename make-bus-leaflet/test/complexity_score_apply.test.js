@@ -66,3 +66,19 @@ test('--apply writes complexity.json, and it is the score the run printed', (t) 
   assert.ok(fs.existsSync(file), '--apply did not write complexity.json');
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), JSON.parse(r.stdout));
 });
+
+test('--corridors scores a family as the one line it will be drawn as, and a configured routes.json wins', (t) => {
+  const dir = s2Copy(t);
+  const paths = JSON.parse(fs.readFileSync(path.join(dir, 'routes_paths.json'), 'utf8'));
+  const lead = Object.keys(paths.routes)[0];
+  for (const v of ['S', 'V', 'X']) paths.routes[lead + v] = paths.routes[lead];   // Ramsey's 301, 301S, 301V, 301X
+  fs.writeFileSync(path.join(dir, 'routes_paths.json'), JSON.stringify(paths));
+  const fam = path.join(dir, 'fam.json');
+  fs.writeFileSync(fam, JSON.stringify({ [lead]: [lead + 'S', lead + 'V', lead + 'X'] }));
+  const R = (...f) => JSON.parse(score(dir, '--json', ...f).stdout).metrics;
+  const apart = R(), folded = R('--corridors', fam);
+  assert.strictEqual(apart.R - folded.R, 3);
+  assert.ok(folded.maxRoutesPerCell < apart.maxRoutesPerCell);
+  fs.writeFileSync(path.join(dir, 'routes.json'), JSON.stringify({ internalCorridors: { [lead]: [lead + 'S'] } }));
+  assert.strictEqual(apart.R - R('--corridors', fam).R, 1);
+});

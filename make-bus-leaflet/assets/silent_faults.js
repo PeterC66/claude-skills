@@ -47,6 +47,11 @@
  *                    in a panel, or under the footer — or not drawn at all where nothing
  *                    else stands in for it. Matlock and Nailsworth in T1.
  *   empty-external   An external sheet with no spoke on it. East Rainton in T1.
+ *   inward-exit      An internal "to X" at an exit no journey leaves by, only arrives by.
+ *                    Ramsey's X31 (17 December 2026) goes out by Bury and Upwood and
+ *                    comes in by Forty Foot; its line was drawn along the way in, with
+ *                    "to Peterborough" where no bus goes to Peterborough. wrong-arm
+ *                    passed it because the way in, read backwards, is an arm too.
  *
  * WHAT IT DOES NOT CHECK, from the same list in the plan: one destination in several
  * boxes (gone by construction since #418) and a centre box named after a stop (a
@@ -86,6 +91,9 @@ const T = {
   clipSlackMm: 1.0,       // text may cross the frame or trim by this much
   edgeStripMm: 40,        // an edge strip this long…
   edgeDepthMm: 12,        // …and this deep…
+  inwardOffKm: 0.4,       // an exit this far from every way out is not one…
+  inwardGainKm: 0.3,      // …when the way in runs this much nearer to it
+  exitBearingDeg: 60,     // a printed "to X" this near an exit's bearing is that exit's
   edgeCrowdMarks: 8,      // …holding this many marks is crowded (third sample: usable max 7)
 };
 
@@ -427,6 +435,64 @@ function checkWrongArm(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', labels: labels.length, checked, reachKm: +reach.toFixed(2), findings, unplaced, unmeasured };
 }
 
+/* Distance from p to the stretch a-b, in km. */
+function kmToLeg(p, a, b) {
+  const kx = 111.32 * Math.cos(p[0] * RAD), ky = 111.32;
+  const ax = (a[1] - p[1]) * kx, ay = (a[0] - p[0]) * ky, dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * ky;
+  const L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+/* A DRAFTED SHEET ONLY (internalRoads.terminiLiteral): there each side of a line carries
+ * its own end's name, so a caption can be traced to the road it sits on. In a hand
+ * config the name belongs to the route and the engine chooses the cut.
+ *
+ * The ways out are `ways` of routes_full_atco.json where the drafter wrote it -- every
+ * distinct journey from its first stop in the town onward -- and the usual journey of
+ * each direction where it did not. Read stop to stop, not along the road the drafter
+ * matched, so that this does not repeat the drafter's own test (only_comes_in()). */
+function checkInwardExit(b) {
+  const id = 'inward-exit';
+  const P = b.internal, IR = b.routes && b.routes.internalRoads;
+  if (!P) return { id, verdict: 'blind', why: 'no internal.svg' };
+  if (!IR || IR.terminiLiteral !== true) return { id, verdict: 'pass', why: 'not a drafted sheet: its captions are not tied to a side' };
+  const printed = P.texts.filter(t => /^to\s+\S/i.test(t.text) && (!P.mapFrame || t.x <= P.mapFrame.x1) && !t.afterPlate)
+    .map(t => ({ key: normPlace(t.text.replace(/^to\s+/i, '')), at: cutOf(quadCentre(t), P.mapFrame) }));
+  if (!printed.length) return { id, verdict: 'pass', why: 'no "to X" label on the internal sheet', exits: 0 };
+  const ancSheet = anchorOf(P), anc = b.ll[(b.intownCfg && b.intownCfg.anchor) || b.routes.anchor];
+  if (ancSheet.length !== 1 || !anc) return { id, verdict: 'blind', why: 'no anchor to measure an exit from' };
+  if (!b.paths || !b.full) return { id, verdict: 'blind', why: 'no routes_paths.json or routes_full_atco.json, so no exit can be placed on a road' };
+  const reach = frameReach(b.intownCfg), findings = [];
+  let exits = 0;
+  for (const [route, t] of Object.entries(IR.termini || {})) {
+    const pts = (b.paths[route] || {}).pts || [];
+    if (pts.length < 2) continue;
+    const dirs = stopsOf(b.full[route]).map(s => s.map(a => b.ll[a]).filter(Boolean));
+    const legs = (chains) => chains.flatMap(c => c.slice(1).map((q, i) => [c[i], q]));
+    const out = legs((b.full[route] || {}).ways || dirs), inn = legs(dirs);
+    // THE START SIDE ONLY. match_routes.js lays the line in the direction's own order, so
+    // its end is always a way out; read stop to stop, Brant Broughton's 1K leaves for
+    // Newark 1.15 km from the road it takes, over one long leg.
+    if (t && t.start) {
+      const side = 'start', line = [...pts].reverse();
+      let i = line.length - 1;
+      while (i >= 0 && km(anc, line[i]) > reach) i--;
+      if (i < 0) continue;                                    // never on the sheet
+      const ex = line[Math.min(i + 1, line.length - 1)];
+      const brg = geoBearing(anc, ex), key = normPlace(t[side]);
+      if (!printed.some(l => l.key === key && angDiff(sheetBearing(ancSheet[0], l.at), brg) <= T.exitBearingDeg)) continue;
+      exits++;
+      // Which way the line runs as it leaves: the bearing over the last stretch to the exit.
+      let j = Math.min(i + 1, line.length - 1) - 1;
+      while (j > 0 && km(line[j], ex) < 0.2) j--;
+      const away = geoBearing(line[Math.max(j, 0)], ex);
+      const near = (ls, same) => Math.min(Infinity, ...ls.filter(([p, q]) => (angDiff(geoBearing(p, q), away) < 90) === same).map(([p, q]) => kmToLeg(ex, p, q)));
+      const o = near(out, true), n = near(inn, false);
+      if (o > T.inwardOffKm && n < o - T.inwardGainKm) findings.push({ route, label: `to ${t[side]}`, side, bearing: Math.round(brg), outKm: Number.isFinite(o) ? +o.toFixed(2) : null, inKm: +n.toFixed(2) });
+    }
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', exits, findings };
+}
+
 function checkPanelNoSpoke(b) {
   const id = 'panel-no-spoke';
   if (!b.internal || !b.external) return { id, verdict: 'blind', why: 'needs both sheets' };
@@ -439,7 +505,9 @@ function checkPanelNoSpoke(b) {
   const onSpoke = new Set(X.spokeBadges.map(s => s.label));
   const findings = [];
   for (const row of rows) {
-    const dests = destinationsOf(row.desc);
+    // "Winstanley Park – Worthington" names no way OUT: it is a bus that only comes in
+    // (draft_town.py title_facts), and a sheet of buses FROM the town must not draw it.
+    const dests = destinationsOf(row.desc).filter(d => d !== (b.routes && b.routes.town));
     if (!dests.length) continue;
     const chain = b.full && (b.full[row.route] || Object.entries(b.full).find(([k]) => k.toUpperCase() === row.route.toUpperCase())?.[1]);
     const dists = stopsOf(chain).flat().filter(a => b.ll[a]).map(a => km(anc, b.ll[a]));
@@ -671,7 +739,7 @@ function checkIndexDuplicate(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings };
 }
 
-const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal,
+const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal, checkInwardExit,
   checkTextOverText, checkPanelUndrawn, checkTextClipped, checkIndexDuplicate, checkEdgeCrowd];
 
 /* Read one build folder and run every check. `opts.naptan` names the register. */
@@ -685,6 +753,7 @@ function checkBuild(dir, opts = {}) {
     routes: readJson(dir, 'routes.json'),
     full: readJson(dir, 'routes_full_atco.json'),
     intown: readJson(dir, 'routes_intown_atco.json'),
+    paths: (readJson(dir, 'routes_paths.json') || {}).routes || null,
     ll: readJson(dir, 'atco2ll.json') || {},
     intownCfg: readJson(dir, 'intown_cfg.json'),
     rotationDeg: meta.sheet === 'internal' ? (+meta.rotationDeg || 0) : 0,
@@ -702,6 +771,7 @@ function summaryLine(c) {
   const f = c.findings.map(x => {
     if (c.id === 'wrong-arm' && !x.arms.length) return `"${x.label}" points off the sheet, but ${x.how.replace(/^on-sheet: /, '')}`;
     if (c.id === 'wrong-arm') return `"${x.label}" printed at ${x.labelBearing}°, its arm${x.arms.length > 1 ? 's' : ''} ${x.arms.map(a => a.route + ' ' + a.bearing + '°').join(', ')} (${x.off}° off)`;
+    if (c.id === 'inward-exit') return `${x.route}'s "${x.label}" at ${x.bearing}° is on a road it only comes in by (nearest way out ${x.outKm === null ? 'none' : x.outKm + ' km'} off)`;
     if (c.id === 'panel-no-spoke') return `${x.route} "${x.panel}" reaches ${x.farKm} km and has no external spoke`;
     if (c.id === 'spoke-under-panel') return `${x.what} "${x.name}" at ${x.at} under the ${x.under}`;
     if (c.id === 'badge-no-panel') return `${x.sheet} badge ${x.badge} (x${x.times}) in no panel`;

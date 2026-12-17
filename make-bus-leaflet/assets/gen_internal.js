@@ -3071,7 +3071,7 @@ if(LAB){
 // (rung 3), because the orientation route then wears a shared corridor hue that
 // has nothing to do with the sheet's identity (High Wycombe's title turned red
 // when 32A joined the Booker–Micklefield corridor). Absent => byte-identical.
-out(`<text x="6" y="16" font-family="Arial" font-weight="bold" font-size="11" fill="${RJ.internalTitleColor||C[ORI]}">Buses within ${esc(RJ.town)}</text>`);
+out(`<text x="6" y="16" font-family="Arial" font-weight="bold" font-size="${require(_dep('page.js')).titleSize(FONT, 'Buses within '+RJ.town, 6, ((OV.panel||{}).x??200)-4)}" fill="${RJ.internalTitleColor||C[ORI]}">Buses within ${esc(RJ.town)}</text>`);
 // The subtitle carries the DATA's validity (routes.json `validFrom`), which is a
 // different claim from the footer's cross-check date — see CHECKED_AT above. It
 // fell back to a hardcoded 'June 2026' until 2026-08-28, the same fault as the
@@ -3084,9 +3084,9 @@ for(const f of FEATURES) drawFeatureLabel(f);
 if(POINTER) out(POINTER.svg);                   // last on the map, so nothing paints over it
 
 // ---------- right service panel ----------
-// The whole right-hand column is in services_panel.js: the Services list in its
-// four layouts, the pictogram Key, the frequency-tier rows and the fare note. It
-// draws through `out` and returns nothing — no name it declares is read below.
+// The whole right-hand column is in services_panel.js: the Services list in its four layouts, the Key, the
+// frequency-tier rows and the fare note. `panelGroups: "ifRoom"` is measured first (panel_groups.js).
+if(RJ.panelGroups==='ifRoom') RJ.panelGroups = require(_dep('panel_groups.js')).groupsFit({ names: LAB ? LAB.unplaced().length : 0, heads: (RJ.operators||[]).map(o=>FONT.textWidth(String(o.name).toUpperCase(),2.9,true)), notesWaiting: NOTES_LATER.length>0, footerTop: FOOTER_PLATE_TOP, measure: (g)=>{ const drawn=s; RJ.panelGroups=g; try { return quietPanel(); } finally { s=drawn; } } });
 const PANEL = drawServicesPanel({ ...panelDeps(out), KEY_LIFT: panelLift({ notes:NOTES_LATER, panel:()=>{ const drawn=s; try { return quietPanel(); } finally { s=drawn; } }, footerTop:FOOTER_PLATE_TOP, measure:(ln,z)=>FONT.textWidth(ln,z,false) }) });
 placeNotesInColumn({ notes:NOTES_LATER, panel:PANEL, blocks:whatBlocksInk, frame:{x0:MX0,y0:MY0,x1:MX1,y1:MY1}, footerTop:FOOTER_PLATE_TOP, esc, reserve, refuse, measure:(ln,z)=>FONT.textWidth(ln,z,false), warn:m=>process.stderr.write(m) }).forEach(out);   // the frame had no room: under the Key (note_place.js)
 

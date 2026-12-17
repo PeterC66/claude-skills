@@ -191,6 +191,17 @@ test('subFit refuses to go under 2.4mm, draws at 2.4 and names the route', () =>
   assert.match(svg, new RegExp(`font-size="2.4" fill="#555">${huge.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}<`));
 });
 
+test('a drafted through title too long at any legible size loses the sheet\'s own town', () => {
+  const long = 'Bridgwater – Winscombe and Sandford – Weston-super-Mare';
+  const desc = { 1: [long, 'Mon–Fri'], 2: ['Plymouth – Yarm – Bristol', ''], 3: ['3 T–H', ''] };
+  const draft = run({ INTDESC: desc, RJ: { panelRow: 8, keyRow: 4.4, panelBadge: 4, subtitleViaOptional: true } });
+  assert.match(draft.svg, />Bridgwater – Weston-super-Mare</);
+  assert.match(draft.svg, />Plymouth – Yarm – Bristol</, 'a through title that fits keeps all three names');
+  assert.strictEqual(draft.err, '', 'and nothing is below the floor');
+  const hand = run({ INTDESC: desc, RJ: { panelRow: 8, keyRow: 4.4, panelBadge: 4 } });
+  assert.ok(hand.svg.includes(`>${long}<`), 'a hand title is left as written');
+});
+
 test('a subtitle that fits is not touched at all', () => {
   const { err, svg } = run();
   assert.strictEqual(err, '', 'a comfortable panel is silent');

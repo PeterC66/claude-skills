@@ -2215,12 +2215,13 @@ class TheExternalSheetSaysWhatItHasNoSpokeFor(unittest.TestCase):
         self.assertFalse(dt.part_week(["9", "odd"], {}, self.FACTS))
 
     def test_a_town_service_and_a_loop_are_captioned_and_an_inward_bus_is_not(self):
-        titles = {"300": "St Ives Town Service", "7": "Circular via Houghton", "C2": "Hatley – St Ives", "B": "St Ives – Huntingdon"}
-        got = dt.local_loops(["300", "7", "C2", "B"], [{"route": "B", "routes": ["B"]}], titles, "St Ives")
+        descs = {"300": ["St Ives Town Service", "Mon-Fri"], "7": ["Circular via Houghton", ""],
+                 "C2": ["Hatley – St Ives", "Thu"], "B": ["St Ives – Huntingdon", "Daily"]}
+        got = dt.local_loops(["300", "7", "C2", "B"], [{"route": "B", "routes": ["B"]}], descs, "St Ives")
         self.assertEqual(got, [{"route": "300", "label": "town service"}, {"route": "7", "label": "circular via Houghton"}])
 
     def test_a_loop_that_has_a_spoke_needs_no_caption(self):
-        got = dt.local_loops(["7"], [{"route": "B", "routes": ["B", "7"]}], {"7": "Circular via Houghton"}, "St Ives")
+        got = dt.local_loops(["7"], [{"route": "B", "routes": ["B", "7"]}], {"7": ["Circular via Houghton", ""]}, "St Ives")
         self.assertEqual(got, [])
 
 

@@ -1517,16 +1517,17 @@ def part_week(routes, families, facts):
     return 0 < sum(days) < WEEK_DAYS
 
 
-def local_loops(order, externals, titles, town):
+def local_loops(order, externals, descs, town):
     """routes.json localLoops[]: the town's own buses that no spoke can draw, captioned.
 
     The external list badges only a route some spoke carries (legend_key.js), so St Ives' 300 was
     missing from it with nothing to say the town has such a bus. A bus that only comes INTO town
-    is left off on purpose: the sheet is of buses from the town."""
+    is left off on purpose: the sheet is of buses from the town. `descs` is internalDesc, so this
+    list says what the Services panel says (Alton's 206 was a Town Service on one sheet only)."""
     on_spoke = {r for e in externals for r in [e["route"], *e.get("routes", [])]}
     out = []
     for r in order:
-        title = (titles.get(r) or "") if r not in on_spoke else ""
+        title = (descs.get(r) or [""])[0] if r not in on_spoke else ""
         if title == f"{town} Town Service":
             out.append({"route": r, "label": "town service"})
         elif title.startswith("Circular via "):
@@ -3218,7 +3219,7 @@ def main():
     for e in externals:
         if part_week([e["route"], *[r for r in e.get("routes", []) if r != e["route"]]], families, facts_by_route):
             e["limited"] = True
-    loops = local_loops(draft.get("panelOrder") or draft.get("routeOrder") or [], externals, titles, a.town)
+    loops = local_loops(draft.get("panelOrder") or draft.get("routeOrder") or [], externals, draft["internalDesc"], a.town)
     if loops:
         draft["localLoops"] = loops
     # Headed by company where there is more than one and the panel has the room (panel_groups.js).

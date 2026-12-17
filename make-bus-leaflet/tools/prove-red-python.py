@@ -2492,6 +2492,66 @@ MUTATIONS = [
      "find": "        if registered < n and registered >= 2 and wks >= registered - 1:",
      "to": "        if False:"},
 
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: X31: a line is drawn along a road the bus only comes in by",
+     "find": "        if not only_comes_in(paths.get(r), ways, lines[r], anchor_ll, reach_km):\n            continue",
+     "to": "        if True:\n            continue"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: X31: a road a journey does leave by is taken for a way in, and a true caption comes off",
+     "find": "            if _km_to_leg(at, a, b) <= WAY_KM and _bearing_gap(_bearing(*a, *b), away) < 90:",
+     "to": "            if False:"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: X31: a way out not matched as far as it goes counts as evidence against the line",
+     "find": "        if beyond and km_between(*anchor_ll, *seen) <= reach_km and any(",
+     "to": "        if False and any("},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: X31: a line is turned round to a direction that ends in the town",
+     "find": "if i != drawn and judge(i) is False), None)",
+     "to": "if i != drawn and not judge(i)), None)"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: Troon 49S: a line starting at its own terminus off the sheet is never judged",
+     "find": "    if not inside or (inside[-1] == len(out) - 1\n                      and not",
+     "to": "    if not inside or (True\n                      and not"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: X31: a journey's way out stops at the last town stop, so no road out is known",
+     "find": "way = tuple(stops[here:last + 1 + WAY_STOPS])",
+     "to": "way = tuple(stops[here:last + 1])"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: a village bus that runs once has no journey time",
+     "find": "    if not durs:\n        return None, \"no trip",
+     "to": "    if len(durs) < 3:\n        return None, \"no trip"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: a part-week bus is judged on its lead number's days alone",
+     "find": "        for m in [r, *families.get(r, [])]:\n            flags",
+     "to": "        for m in [r]:\n            flags"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: a Monday to Friday bus is dashed as part-week",
+     "find": "    return 0 < sum(days) < WEEK_DAYS",
+     "to": "    return 0 < sum(days) <= WEEK_DAYS"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: a bus S1 gives no days for is dashed on the days of another",
+     "find": "            if not flags:\n                return False",
+     "to": "            if not flags:\n                continue"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: the town service is missing from the external list with nothing said",
+     "find": "        if title == f\"{town} Town Service\":",
+     "to": "        if False:"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.7: the grey edge follows every bus matched to the road, not the lines drawn",
+     "find": "             \"caseDrawnLanes\": True}",
+     "to": "             \"caseDrawnLanes\": False}"},
+
 ]
 
 

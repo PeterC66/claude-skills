@@ -1,6 +1,6 @@
 'use strict';
 /*
- * silent_faults.js — each of the six checks against a synthetic build, drawn in the
+ * silent_faults.js — each of its checks against a synthetic build, drawn in the
  * marks the generators draw (gen_internal.js's anchor square and frame clip,
  * gen_external_radial.js's spokes, boxes and panel), with a five-stop NaPTAN register.
  * One clean build passes every check; one change per check makes exactly that check
@@ -112,7 +112,8 @@ function build(o = {}) {
   fs.writeFileSync(path.join(s4, 'internal.svg'), internalSvg(o));
   fs.writeFileSync(path.join(s4, 'external.svg'), externalSvg(o));
   const w = (f, v) => fs.writeFileSync(path.join(s4, f), JSON.stringify(v));
-  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton' });
+  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton',
+    ...(o.drafted ? { internalRoads: { terminiLiteral: true, termini: { R1: { start: 'Eastham', end: 'Westville' } } } } : {}) });
   w('intown_cfg.json', { anchor: 'A', coreRadiusKm: 1.2 });
   w('atco2ll.json', o.loop ? { ...LL, N1: [52.015, 0], N2: [52.015, 0.01], A2: [52.001, 0.003] } : LL);
   w('routes_full_atco.json', {
@@ -120,16 +121,24 @@ function build(o = {}) {
     R2: { directions: [{ name: 'Farville', stops: ['A', 'E1', 'E2', 'F1'] }] },
     ...(o.loop ? { R1: { directions: [{ name: 'Eastham', stops: ['W2', 'W1', 'A', 'N1', 'N2', 'A2', 'E1', 'E2'] }] } } : {}),
   });
+  // A drafted R1 is drawn from Eastham's side in, westwards; `waysOut` are the roads its journeys leave by.
+  if (o.drafted) {
+    const R1 = { directions: [{ name: 'Westville', stops: ['E2', 'E1', 'A', 'W1', 'W2'] }] };
+    if (o.waysOut) R1.ways = o.waysOut.map(way => way.map(s => LL[s]));
+    if (o.bothWays) R1.directions.push({ name: 'Eastham', stops: ['W2', 'W1', 'A', 'E1', 'E2'] });
+    w('routes_full_atco.json', { R1 });
+    if (!o.noPaths) w('routes_paths.json', { routes: { R1: { pts: [0.05, 0.04, 0.03, 0.02, 0.01, 0, -0.01, -0.02, -0.03].map(x => [52, x]) } } });
+  }
   w('routes_intown_atco.json', { R1: ['W1', 'A', 'E1'], R2: ['A', 'E1'] });
   w('build-meta.json', { sheet: 'internal', rotationDeg: 0 });
   return s4;
 }
 const verdicts = (r) => Object.fromEntries(r.checks.map(c => [c.id, c.verdict]));
-const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass',
+const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass', 'inward-exit': 'pass',
   'text-over-text': 'pass', 'panel-undrawn': 'pass', 'text-clipped': 'pass', 'index-duplicate': 'pass', 'edge-crowd': 'pass' };
 const onlyFails = (r, id) => assert.deepStrictEqual(verdicts(r), { ...ALL_PASS, [id]: 'fail' });
 
-test('a clean build passes all eleven, and the wrong-arm check judged its label', () => {
+test('a clean build passes every check, and the wrong-arm check judged its label', () => {
   const r = checkBuild(build());
   assert.deepStrictEqual(verdicts(r), ALL_PASS);
   assert.strictEqual(r.verdict, 'pass');
@@ -160,7 +169,7 @@ test('panel-no-spoke: a row that says the bus only comes in owes no spoke (Worth
   assert.deepStrictEqual(verdicts(checkBuild(build({ panelR2: true, inwardR2: true }))), ALL_PASS);
 });
 
-test('pill badges are read like discs: a pill sheet passes all eleven, and a missing spoke still fails (Mepal, East Hanney)', () => {
+test('pill badges are read like discs: a pill sheet passes every check, and a missing spoke still fails (Mepal, East Hanney)', () => {
   assert.deepStrictEqual(verdicts(checkBuild(build({ pill: true }))), ALL_PASS);
   onlyFails(checkBuild(build({ pill: true, panelR2: true })), 'panel-no-spoke');
   assert.deepStrictEqual(verdicts(checkBuild(build({ pill: true, panelR2: true, r2Spoke: true }))), ALL_PASS);
@@ -226,7 +235,8 @@ test('wrong-arm: a loop that leaves the reach and comes back before leaving for 
 test('text-over-text: two names printed at one spot fail (Frodsham)', () => {
   const r = checkBuild(build({ doubledName: true }));
   onlyFails(r, 'text-over-text');
-  assert.deepStrictEqual([r.checks[6].findings[0].a, r.checks[6].findings[0].b], ['Railway', 'Halton Curve']);
+  const f = r.checks.find(x => x.id === 'text-over-text').findings[0];
+  assert.deepStrictEqual([f.a, f.b], ['Railway', 'Halton Curve']);
 });
 
 test('panel-undrawn: a panel route whose line is all off the frame fails, and passes once its row says so (Siddick)', () => {
@@ -256,4 +266,27 @@ test('index-duplicate: two numbered places shortened to one text fail (Market Ha
 test('edge-crowd: eight marks in one 40 x 12 mm edge strip fail, seven pass (Yeadon, Wrecclesham)', () => {
   onlyFails(checkBuild(build({ crowd: 8 })), 'edge-crowd');
   assert.deepStrictEqual(verdicts(checkBuild(build({ crowd: 7 }))), ALL_PASS);
+});
+
+// ---- Ramsey's X31 (17 December 2026): a one-way loop drawn along its way in -------
+test('inward-exit: "to Eastham" on a road the bus only comes in by fails, though wrong-arm passes it', () => {
+  const r = checkBuild(build({ drafted: true, waysOut: [['A', 'W1', 'W2']] }));
+  onlyFails(r, 'inward-exit');
+  const c = r.checks.find(x => x.id === 'inward-exit');
+  assert.deepStrictEqual([c.findings[0].route, c.findings[0].label, c.exits], ['R1', 'to Eastham', 1]);
+});
+
+test('inward-exit: one journey leaving by that road makes the caption true', () => {
+  const r = checkBuild(build({ drafted: true, waysOut: [['A', 'W1', 'W2'], ['A', 'E1', 'E2']] }));
+  assert.deepStrictEqual(verdicts(r), ALL_PASS);
+  assert.strictEqual(r.checks.find(x => x.id === 'inward-exit').exits, 1);
+});
+
+test('inward-exit: a build with no `ways` is judged on its directions', () => {
+  onlyFails(checkBuild(build({ drafted: true })), 'inward-exit');
+  assert.deepStrictEqual(verdicts(checkBuild(build({ drafted: true, bothWays: true }))), ALL_PASS);
+});
+
+test('inward-exit: a drafted sheet with no drawn line to measure is blind, never a pass', () => {
+  assert.strictEqual(verdicts(checkBuild(build({ drafted: true, waysOut: [['A', 'E1', 'E2']], noPaths: true })))['inward-exit'], 'blind');
 });

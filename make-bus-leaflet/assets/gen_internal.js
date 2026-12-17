@@ -3084,9 +3084,9 @@ for(const f of FEATURES) drawFeatureLabel(f);
 if(POINTER) out(POINTER.svg);                   // last on the map, so nothing paints over it
 
 // ---------- right service panel ----------
-// The whole right-hand column is in services_panel.js: the Services list in its
-// four layouts, the pictogram Key, the frequency-tier rows and the fare note. It
-// draws through `out` and returns nothing — no name it declares is read below.
+// The whole right-hand column is in services_panel.js: the Services list in its four layouts, the Key, the
+// frequency-tier rows and the fare note. `panelGroups: "ifRoom"` is measured first (panel_groups.js).
+if(RJ.panelGroups==='ifRoom') RJ.panelGroups = require(_dep('panel_groups.js')).groupsFit({ names: LAB ? LAB.unplaced().length : 0, notesWaiting: NOTES_LATER.length>0, footerTop: FOOTER_PLATE_TOP, measure: (g)=>{ const drawn=s; RJ.panelGroups=g; try { return quietPanel(); } finally { s=drawn; } } });
 const PANEL = drawServicesPanel({ ...panelDeps(out), KEY_LIFT: panelLift({ notes:NOTES_LATER, panel:()=>{ const drawn=s; try { return quietPanel(); } finally { s=drawn; } }, footerTop:FOOTER_PLATE_TOP, measure:(ln,z)=>FONT.textWidth(ln,z,false) }) });
 placeNotesInColumn({ notes:NOTES_LATER, panel:PANEL, blocks:whatBlocksInk, frame:{x0:MX0,y0:MY0,x1:MX1,y1:MY1}, footerTop:FOOTER_PLATE_TOP, esc, reserve, refuse, measure:(ln,z)=>FONT.textWidth(ln,z,false), warn:m=>process.stderr.write(m) }).forEach(out);   // the frame had no room: under the Key (note_place.js)
 

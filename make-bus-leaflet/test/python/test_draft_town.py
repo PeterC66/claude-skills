@@ -464,6 +464,10 @@ class TheTailsUnderInternalRoads(unittest.TestCase):
         ir = dt.internal_roads_block({"B1": {"start": "Worle", "end": "Bristol"}})
         self.assertIs(ir["sheetEndNames"], True)
 
+    def test_the_drafted_block_cases_the_lines_it_draws(self):
+        """St Ives' Somersham Road had a grey band for the five buses matched to it, round the two drawn."""
+        self.assertIs(dt.internal_roads_block({})["caseDrawnLanes"], True)
+
 
 # --------------------------------------------------------------------------
 # What is merged, and what is only moved apart
@@ -1477,10 +1481,17 @@ class TheTimeIsTheJourneyDrawn(unittest.TestCase):
         self.assertIsNone(mins)
         self.assertIn("km/h", why)
 
-    def test_too_few_trips_is_no_time(self):
+    def test_no_trip_is_no_time(self):
         mins, why = dt.arm_minutes(self.con.cursor(), "99", "E001", "T001", self.ll, self.namer)
         self.assertIsNone(mins)
-        self.assertIn("trip", why)
+        self.assertIn("no trip", why)
+
+    def test_one_trip_is_a_time(self):
+        """84 of 238 boxes had none (17 Dec 2026), nearly all for a bus that runs once or twice."""
+        cur = self.con.cursor()
+        cur.execute("DELETE FROM trips WHERE trip_id IN ('out1', 'out2', 'out3')")
+        cur.execute("DELETE FROM stop_times WHERE trip_id IN ('out1', 'out2', 'out3')")
+        self.assertEqual(dt.arm_minutes(cur, "99", "T001", "E001", self.ll, self.namer), (10, None))
 
 
 class TheDraftRetractsALabelItCannotPlace(unittest.TestCase):
@@ -2098,6 +2109,119 @@ class WhereEachBusGoesIsKnownBeforeAnyRefusal(unittest.TestCase):
         self.assertLess(main.index("dest = route_destinations("), commit)
         for refusal in ("if census_code == 1:", 'if band == "RED":', "t6_refused, t6_lines ="):
             self.assertLess(commit, main.index(refusal), refusal)
+
+
+class ALoopIsDrawnByItsWayOut(unittest.TestCase):
+    """Ramsey's X31 (17 Dec 2026) comes in by Forty Foot and goes out by Bury. Its line was drawn along
+    the way in, so "to Peterborough" stood on a road no bus goes to Peterborough by."""
+
+    REACH = 1.5
+    OUT = [[52.45, -0.11], [52.45, -0.14], [52.45, -0.17]]       # west, and away
+    NORTH = [[52.49, -0.11], [52.48, -0.11], [52.47, -0.11], [52.46, -0.11], [52.45, -0.11]]   # in from the north
+
+    def _path(self, *legs, start=True, end=True):
+        return {"pts": [p for leg in legs for p in leg], "contStart": start, "contEnd": end}
+
+    def _in(self, path, ways, lines):
+        return dt.only_comes_in(path, ways, lines, ANCHOR, self.REACH)
+
+    def test_a_start_no_journey_leaves_by_is_the_way_in(self):
+        self.assertTrue(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT], [self.OUT]))
+
+    def test_a_start_one_journey_does_leave_by_is_a_way_out(self):
+        back = self.NORTH[::-1]
+        self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT, back], [self.OUT, back]))
+
+    def test_a_way_out_that_was_not_matched_as_far_as_it_goes_is_judged_by_its_bearing(self):
+        back = self.NORTH[::-1]
+        self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT, back], [self.OUT, None]))
+        self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT, back], [self.OUT, back[:2]]))
+
+    def test_a_route_with_no_known_way_out_is_left_alone(self):
+        self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [], []))
+
+    def test_a_line_starting_at_its_own_terminus_off_the_sheet_is_judged_too(self):
+        """Troon's 49S starts at a real terminus 2.8 km out, so nothing is said to continue."""
+        path = self._path(self.NORTH, self.OUT[1:], start=False, end=False)
+        self.assertTrue(self._in(path, [self.OUT], [self.OUT]))
+
+    def test_an_end_inside_the_town_is_no_exit(self):
+        inside = self._path(self.NORTH[3:], self.OUT[1:], start=False)
+        self.assertIsNone(dt.line_exit(inside, "start", ANCHOR, self.REACH))
+        self.assertIsNotNone(dt.line_exit(inside, "end", ANCHOR, self.REACH))
+
+    def test_the_other_direction_is_drawn_only_where_it_is_known_to_go_out(self):
+        self.assertEqual(dt.way_to_draw(["in", "ends in town", "out"], 0, {1: None, 2: False}.get), 2)
+        self.assertIsNone(dt.way_to_draw(["in", "ends in town"], 0, {1: None}.get))
+        self.assertIsNone(dt.way_to_draw(["in", "also in"], 0, {1: True}.get))
+
+    def _ways_out(self, ways):
+        """Two directions: 0 in from the north to the town, 1 from the town out to the west."""
+        s2 = _stubs.scratch("draft-town-ways-")
+        with open(os.path.join(s2, "routes_paths.json"), "w", encoding="utf-8") as fh:
+            json.dump({"routes": {"X31": self._path(self.NORTH, end=False)}}, fh)
+        ll = {f"N{i}": p for i, p in enumerate(self.NORTH)}
+        ll.update({f"W{i}": p for i, p in enumerate(self.OUT)})
+        chains = {"X31": {"directions": [{"name": "in", "stops": [f"N{i}" for i in range(5)]},
+                                         {"name": "out", "stops": [f"W{i}" for i in range(3)]}], "ways": ways}}
+        laid = dt.way_lines
+        self.addCleanup(setattr, dt, "way_lines", laid)
+        dt.way_lines = lambda _s2, jobs: {k: self._path(v, start=False) for k, v in jobs.items()}
+        return dt.ways_out(s2, chains, ll, ANCHOR, self.REACH)
+
+    def test_the_x31_is_turned_round_and_an_ordinary_route_is_not(self):
+        first, lines = self._ways_out([self.OUT])
+        self.assertEqual((first, lines), ({"X31": 1}, {"X31": [self.OUT]}))
+        self.assertEqual(self._ways_out([self.OUT, self.NORTH[::-1]])[0], {})
+
+
+class TheFeedsWaysOutAreKept(unittest.TestCase):
+    """gtfs_full_chains keeps one pattern per direction; `ways` is every road a journey leaves by."""
+
+    def test_each_distinct_stretch_from_town_outward_commonest_first(self):
+        trips, times = [], []
+        runs = [["N1", "T001", "W1", "W2", "W3", "W4"]] * 3 + [["T001", "T002", "E1"]] * 1 + [["E1", "T001"]] * 5
+        for n, stops in enumerate(runs):
+            trips.append({"route_id": "R", "service_id": "S", "trip_id": f"t{n}", "trip_headsign": "x", "direction_id": "0"})
+            times += [{"trip_id": f"t{n}", "stop_id": s, "stop_sequence": str(i), "arrival_time": "09:00:00",
+                       "departure_time": "09:00:00"} for i, s in enumerate(stops)]
+        ids = sorted({s for r in runs for s in r})
+        db = os.path.join(_stubs.scratch("draft-town-ways-db-"), "g.sqlite")
+        _stubs.gtfs_db(db, {"routes": [{"route_id": "R", "route_short_name": "X31"}], "trips": trips, "stop_times": times,
+                            "stops": [{"stop_id": s, "stop_name": s, "stop_lat": str(50 + i), "stop_lon": "0"}
+                                      for i, s in enumerate(ids)]})
+        ways = dt.gtfs_full_chains(db, ["X31"], ("T00",))["X31"]["ways"]
+        named = [[ids[round(p[0] - 50)] for p in w] for w in ways]
+        # WAY_STOPS past the last town stop, and a journey that ends in town is no way out
+        self.assertEqual(named, [["T001", "W1", "W2", "W3"], ["T001", "T002", "E1"]])
+
+
+class TheExternalSheetSaysWhatItHasNoSpokeFor(unittest.TestCase):
+    """The comparison of 17 Dec 2026: a dashed spoke for a part-week bus, and St Ives' 300 captioned."""
+
+    FACTS = {"9": {"daysFlags": [1, 0, 0, 0, 1, 0, 0]}, "301S": {"daysFlags": [0, 0, 0, 0, 0, 1, 0]},
+             "301": {"daysFlags": [1, 1, 1, 1, 1, 0, 0]}, "T": {"daysFlags": [0, 1, 1, 1, 0, 0, 0]}, "odd": {}}
+
+    def test_fewer_than_five_days_is_part_week_and_weekdays_are_not(self):
+        self.assertTrue(dt.part_week(["9"], {}, self.FACTS))
+        self.assertTrue(dt.part_week(["301S"], {}, self.FACTS))
+        self.assertFalse(dt.part_week(["301"], {}, self.FACTS))
+
+    def test_the_days_are_those_of_every_bus_and_variant_on_the_spoke_together(self):
+        self.assertFalse(dt.part_week(["9", "T"], {}, self.FACTS))             # Mon, Fri and Tue to Thu
+        self.assertFalse(dt.part_week(["301S"], {"301S": ["301"]}, self.FACTS))
+
+    def test_a_bus_with_no_days_given_is_not_claimed_to_be_part_week(self):
+        self.assertFalse(dt.part_week(["9", "odd"], {}, self.FACTS))
+
+    def test_a_town_service_and_a_loop_are_captioned_and_an_inward_bus_is_not(self):
+        titles = {"300": "St Ives Town Service", "7": "Circular via Houghton", "C2": "Hatley – St Ives", "B": "St Ives – Huntingdon"}
+        got = dt.local_loops(["300", "7", "C2", "B"], [{"route": "B", "routes": ["B"]}], titles, "St Ives")
+        self.assertEqual(got, [{"route": "300", "label": "town service"}, {"route": "7", "label": "circular via Houghton"}])
+
+    def test_a_loop_that_has_a_spoke_needs_no_caption(self):
+        got = dt.local_loops(["7"], [{"route": "B", "routes": ["B", "7"]}], {"7": "Circular via Houghton"}, "St Ives")
+        self.assertEqual(got, [])
 
 
 if __name__ == "__main__":

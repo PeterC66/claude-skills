@@ -23,6 +23,19 @@
  *   node "%SK%\complexity_score.js" --json          # machine output only (stdout)
  *   node "%SK%\complexity_score.js" --no-fail       # never exit non-zero
  *   node "%SK%\complexity_score.js" --core-radius 800   # rung-2 probe radius, m
+ *   node "%SK%\complexity_score.js" --frame <file>      # count K5/D5 in this frame
+ *   node "%SK%\complexity_score.js" --whole             # count every matched point
+ *
+ * K5 AND D5 ARE COUNTED OVER THE SHEET'S FRAME (engine release 3, buses-data plan
+ * item 19). They were counted over the whole matched length of every route, so a
+ * place could be refused for a knot of buses drawn off the paper: on 17 December
+ * 2026 a 2 km clip round the anchor took 12 of 27 refused sample places out of RED.
+ * The frame is sheet_frame.js's internalFrame(), the function gen_internal.js draws
+ * with, so the gate and the sheet agree by construction. It is worked out from
+ * `--frame <file>`, a routes.json-shaped object (draft_town.py writes one before S3
+ * exists: anchor, atcoPrefix, internalRoads, design, publicSheet), or else from the
+ * town's S3 routes.json; with neither, or under `--whole`, every point counts as it
+ * did. R and S are not clipped: a route drawn anywhere on the sheet takes a colour.
  *
  * REPORT BY DEFAULT, WRITE ONLY UNDER --apply (buses-data OA-493, 2026-09-28).
  * complexity.json is a TRACKED S2 output, and a run made only to read a score
@@ -193,9 +206,23 @@ function round(n, d) { const f = 10 ** d; return Math.round(n * f) / f; }
  * Everything downstream (the ladder predictions included) goes through here, so
  * a predicted score is computed exactly the same way as the real one.
  */
-function scorePaths(paths, stopCount) {
-  const keys = Object.keys(paths);
+// The frame clip: each route's points the sheet shows. Memoised on the array,
+// because every rung of the ladder re-scores the same polylines.
+let inFrame = null;
+const framed = new WeakMap();
+function shown(pts) {
+  if (!inFrame) return pts;
+  let f = framed.get(pts);
+  if (!f) { f = pts.filter(inFrame); framed.set(pts, f); }
+  return f;
+}
+
+function scorePaths(allPaths, stopCount) {
+  const keys = Object.keys(allPaths);
   if (!keys.length) return null;
+  // K5, D5 and their diagnostics are measured on what the frame shows; R on every line.
+  const paths = {};
+  for (const k of keys) paths[k] = { pts: shown(allPaths[k].pts) };
 
   let minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
   for (const k of keys) for (const p of paths[k].pts) {
@@ -213,7 +240,8 @@ function scorePaths(paths, stopCount) {
   let totalKm = 0;
   for (const k of keys) {
     const pts = paths[k].pts;
-    for (let i = 0; i < pts.length - 1; i++) totalKm += havKm(pts[i], pts[i + 1]);
+    // a step longer than 1 km joins two points either side of a stretch off the frame
+    for (let i = 0; i < pts.length - 1; i++) { const d = havKm(pts[i], pts[i + 1]); if (!inFrame || d < 1) totalKm += d; }
     for (const p of pts) {
       const key = Math.floor(p[0] / CELL_DEG) + ',' + Math.floor(p[1] / cellLo);
       let s = cells.get(key);
@@ -281,6 +309,7 @@ function scorePaths(paths, stopCount) {
   const bv = Object.values(buried).sort((a, b) => a - b);
   const medBuried = bv.length ? bv[Math.floor(bv.length / 2)] : 0;
 
+  if (minLa > maxLa) { minLa = maxLa = midLa; minLo = maxLo = 0; }   // nothing in the frame
   const extentW = havKm([midLa, minLo], [midLa, maxLo]);
   const extentH = havKm([minLa, minLo], [maxLa, minLo]);
   const area = extentW * extentH;
@@ -479,6 +508,7 @@ let pathsFile = readJson(dir, 'routes_paths.json', false);
 const cfg = readJson(dir, 'intown_cfg.json', false);
 const palette = readJson(dir, 'palette.json', false);
 let routesJson = readStageJson(dir, 'routes.json', ['S3']);
+const routesOnDisk = routesJson;   // the frame is drawn from this, never from the --corridors stand-in
 
 /*
  * P — the POI load, measured through the ENGINE'S OWN selection module rather
@@ -628,6 +658,30 @@ const stopCount = intown
       .filter(a => !(cfgCore && anchorLL0 && atco2ll[a] && havKm(atco2ll[a], anchorLL0) <= cfgCore))
       .filter(a => !thinKeep || thinKeep.has(a))).size
   : null;
+// The frame the internal sheet will be drawn in (sheet_frame.js), so K5 and D5 count
+// only what it shows. See the header: --frame, else S3's routes.json, else every point.
+const frameInfo = (function () {
+  if (has('whole')) return { source: 'whole matched length (--whole)' };
+  const ff = opt('frame', null);
+  const rj = ff ? JSON.parse(fs.readFileSync(path.resolve(ff), 'utf8'))
+           : routesOnDisk;
+  if (!rj) return { source: 'whole matched length (no routes.json or --frame to draw the frame from)' };
+  let fr = null;
+  try {
+    const { internalFrame } = require('./sheet_frame.js');
+    fr = internalFrame({ RJ: rj, dir, overrides: readStageJson(dir, 'overrides.json', ['S3']) });
+  } catch (e) { die('could not work out the sheet\'s frame: ' + e.message); }
+  // --frame was asked for, so a frame that cannot be worked out is an error; a routes.json
+  // that gives none (a stub, or a town drawn some other way) is counted whole, and says so.
+  if (!fr && ff) die('could not work out the sheet\'s frame from ' + ff
+             + ': its anchor, routes or road-matched paths are missing in ' + dir);
+  if (!fr) return { source: 'whole matched length (routes.json gives no frame: no anchor in atco2ll, or no routes or matched paths)' };
+  inFrame = fr.inFrame;
+  let all = 0, kept = 0;
+  for (const k of Object.keys(paths)) { all += paths[k].pts.length; kept += shown(paths[k].pts).length; }
+  return { source: ff ? '--frame ' + path.basename(ff) : 'routes.json', pointsShown: kept, pointsMatched: all,
+           mm: [fr.MX0, fr.MY0, fr.MX1, fr.MY1], viewport: fr.viewport };
+})();
 const metrics = scorePaths(paths, stopCount);
 if (!metrics) die('no drawable routes found in ' + dir);
 // rung 3 redefines R as distinct colours (see cfgPal above). Do it after
@@ -870,6 +924,8 @@ const out = {
   dir,
   geometrySource: geomSource,
   geometryApproximate: /straight stop-to-stop/.test(geomSource),
+  // what K5 and D5 were counted over: the sheet's frame, or every matched point
+  frame: frameInfo,
   metrics: {
     R: metrics.R, S: metrics.S, K5: metrics.K5, D5: metrics.D5, P: metrics.P,
     // PI - what those symbols reserve, as a share of the map frame. Derived from
@@ -918,6 +974,10 @@ if (jsonOnly) {
   console.log('');
   console.log('COMPLEXITY TRIAGE  ' + out.band + (out.band === 'GREEN' ? '' : '   <- ' + verdict.failed.join('; ')));
   console.log('  geometry: ' + geomSource);
+  console.log('  K5/D5 counted over: ' + (frameInfo.pointsShown !== undefined
+    ? 'the sheet\'s frame, from ' + frameInfo.source + ' (' + frameInfo.pointsShown + ' of '
+      + frameInfo.pointsMatched + ' matched points shown)'
+    : frameInfo.source));
   {
     const ap = Object.keys(out.applied).filter(k => out.applied[k]);
     if (ap.length) console.log('  already applied: ' + ap.join(', ') + ' (not re-proposed below)');

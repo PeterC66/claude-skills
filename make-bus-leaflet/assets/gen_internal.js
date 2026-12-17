@@ -199,6 +199,7 @@ const { selectPois, placerIds, mergePoiOverlay, printsName, labelPriority, poiLa
 const { fitSet } = require(_dep('fit_set.js'));
 const { projection } = require(_dep('projection.js'));
 const { internalRoadsConfig } = require(_dep('internal_roads_config.js'));
+const { fixedOrientation, internalFooter, frameFrom } = require(_dep('sheet_frame.js'));
 const { svgPrimitives } = require(_dep('svg_primitives.js'));
 const { linearFeatures } = require(_dep('linear_features.js'));
 const { labelPlacer } = require(_dep('label_placer.js'));
@@ -326,30 +327,7 @@ const DESIGN = RJ.design || {};
  * turns that recorded number into an explicit `fixedOrientation: <deg>` here. The
  * config then says the angle out loud rather than referring to something absent.
  */
-const FIXED_ORIENTATION = (function () {
-  const raw = DESIGN.fixedOrientation;
-  if (raw == null) return null;                       // auto — the default path
-  if (typeof raw === 'string') {
-    const w = raw.trim().toLowerCase();
-    if (w === 'auto') return null;                    // explicit opt-out, same as absent
-    if (w === 'north') return 0;
-    // A bare numeric string ("-66") is a config-file typo worth accepting rather
-    // than silently ignoring — JSON makes it far too easy to quote a number.
-    if (w !== '' && Number.isFinite(Number(w))) return Number(w);
-    // Anything else is a mistake, and a mistake that would SILENTLY fall back to
-    // auto and draw a plausible sheet at the wrong angle. Refuse loudly instead.
-    throw new Error(`design.fixedOrientation: "${raw}" is not understood. `
-      + 'Use "north", "auto", or a number of degrees (0 = north up).');
-  }
-  // NOT normalised to 0–360, deliberately. -66 and 294 are the same bearing to a
-  // reader and NOT the same to the FPU: Math.cos(-66°) and Math.cos(294°) differ in
-  // the last bits, so normalising would silently change the drawn coordinates, break
-  // byte-identity against a sheet built with the equivalent internalRoads.rotationDeg,
-  // and make freeze_orientation.js's capture→write→rebuild round trip move the map.
-  // The trig below is happy with any angle; leave the author's number alone.
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-  throw new Error(`design.fixedOrientation must be "north", "auto" or a number — got ${JSON.stringify(raw)}.`);
-})();
+const FIXED_ORIENTATION = fixedOrientation(DESIGN);   // sheet_frame.js (engine release 3): the gate reads the same rule
 /* ---- G5: twelve keys promoted from per-town config to engine DEFAULTS
  * (2026-08-17, plan Phase 8 item 5) -------------------------------------
  *
@@ -419,19 +397,9 @@ const PRINT_SAFE = DESIGN.printSafe === false ? null : (DESIGN.printSafe != null
  * is why every one of the 20 maps is re-rendered and re-gated in the same commit.
  */
 const CHECKED_AT = RJ.checkedAt ? ` (${RJ.checkedAt})` : '';
-const PUB = require(_dep('page.js')).publicSheet(RJ), INTERNAL_FOOTER_NOTES = [PUB ? PUB.sources : RJ.unreviewedDraft ? require(_dep('page.js')).DRAFT_SOURCES_NOTE : `Routes & stops: UK Bus Open Data Service, cross-checked at bustimes.org${CHECKED_AT}, Open Government Licence v3.0.`,
-          'Places: © OpenStreetMap contributors (ODbL). Stop positions are approximate' + (PUB ? '. ' + PUB.checkTimes : '; check live times at bustimes.org.')];   // PUB: routes.json publicSheet (page.js, engine 1.0.1); null => unchanged
-const FOOTER_OPTS = { notes: INTERNAL_FOOTER_NOTES, safe: PRINT_SAFE,
-  url: DESIGN.sheetUrl || null, qr: DESIGN.sheetQr === false ? null : (DESIGN.sheetQr || { mm: 14 }),
-  // design.sheetQr DEFAULTS to a 14mm code (2026-08-24). It was opt-in, all 20 maps
-  // set exactly {mm:14}, and a key every target repeats is a default in disguise. It
-  // only fires where design.sheetUrl is set — qrBox() returns null without a url — so
-  // this cannot put a code on a sheet that has no address to point at. `sheetQr:false`
-  // switches it off. Proved byte-inert on all 20 maps before the keys were stripped.
-  // design.sheetVersion — the PUBLISHED version, printed in the gap the QR left beside
-  // the credit line (footer.js). Absent => no row, byte-identical.
-  sheetVersion: PUB ? PUB.stamp : DESIGN.sheetVersion || null,
-  ...(DESIGN.sheetUrlLabel !== undefined ? { urlLabel: DESIGN.sheetUrlLabel } : {}) };
+// The notes and options now come from sheet_frame.js, because the plate's top is the frame's
+// bottom and the complexity gate must work the frame out the same way (engine release 3).
+const { PUB, notes: INTERNAL_FOOTER_NOTES, opts: FOOTER_OPTS } = internalFooter(RJ);   // PUB: routes.json publicSheet (page.js, engine 1.0.1); null => unchanged
 FOOTER_PLATE_TOP = footerPlateTop(FOOTER_OPTS);
 // labels{}: which label placer to use.
 //   engine:"v2"  hand point labels to the shared labeller.js — real Arial widths, an
@@ -877,8 +845,10 @@ if((poiReport.namelessKeptByTier||[]).length) process.stderr.write('poi.tiers: '
 // WHICH STOPS THE FRAME IS FITTED TO now lives in fit_set.js, with the Ramsey
 // measurement that produced the off-path rule. The warning stays here so it sits
 // with the other build messages, and so the module itself writes nothing.
-const _fit = fitSet({ routes, atco2ll, ir: IR, intownCfg: ICFG, routePaths: RP, prefix: PREFIX, anchor: atco2ll[ANCHOR] });   // anchor: internalRoads.fitAround (plan T3)
-const stopPts = partnerBoxFit({ PBOX: DESIGN.partnerBox, atco2ll, refuse, say: m=>console.error(m), core: _fit.stopPts.length }) || _fit.stopPts;  // OA-089
+// fitSet (anchor: internalRoads.fitAround, plan T3), partnerBoxFit (OA-089) and projection,
+// in sheet_frame.js since engine release 3 so complexity_score.js counts the same frame.
+const { fit: _fit, stopPts, proj: _proj } = frameFrom({ routes, atco2ll, IR, ICFG, RP, PREFIX, ANCHOR, ZOOM, OV, DESIGN,
+  FIXED_ORIENTATION, FOOTER_SAFE, FOOTER_PLATE_TOP, refuse, say: m=>console.error(m) });
 if (_fit.excluded) {
   process.stderr.write('fit: '+_fit.excluded+' core stop'+(_fit.excluded>1?'s':'')+' more than '
     +_fit.limit+' m from any drawn route line — excluded from the fit, which would otherwise '
@@ -890,8 +860,7 @@ if (_fit.excluded) {
 // only what the drawing code below actually asks for -- measured, the
 // intermediate steps (planar, rot, tform0, compress, lens, tform) are never
 // called downstream, and every later mention of them is a comment.
-const _proj = projection({ stopPts, atco2ll, ANCHOR, IR, ZOOM, OV, FIXED_ORIENTATION,
-                           FOOTER_SAFE, FOOTER_PLATE_TOP, DESIGN });
+// The fit and projection are frameFrom() in sheet_frame.js, called above.
 const { XY, MX0, MX1, MY0, MY1, sc, theta, APPLIED_ROTATION_DEG, CPF, R1, LENSES } = _proj;
 /* design.landmarkRule (buses-data plan T5): candidates, scores and a per-sheet budget in landmark_rule.js; every symbol then gives way. */
 const LMR = DESIGN.landmarkRule ? landmarkRule({ pois, elements: POI_ELS.flat(),

@@ -1781,6 +1781,21 @@ const MUTATIONS = [
     find: "if (apply) fs.writeFileSync(path.join(dir, 'complexity.json'), JSON.stringify(out, null, 2));",
     to: "fs.writeFileSync(path.join(dir, 'complexity.json'), JSON.stringify(out, null, 2));" },
 
+  // K5 and D5 are counted over the sheet's frame (engine release 3, buses-data plan
+  // item 19), and the frame is the generator's own (sheet_frame.js).
+  { suite: 'sheet_frame.test.js', file: 'complexity_score.js',
+    what: "the gate counts every matched point again, so a place is refused for crowding drawn off the paper",
+    find: "  if (!inFrame) return pts;",
+    to: "  return pts;" },
+  { suite: 'sheet_frame.test.js', file: 'sheet_frame.js',
+    what: "the gate works the footer out differently from the generator, so it counts a frame nobody draws",
+    find: "  const FOOTER_PLATE_TOP = footerPlateTop(internalFooter(RJ).opts);",
+    to: "  const FOOTER_PLATE_TOP = footerPlateTop(internalFooter(RJ).opts) - 2;" },
+  { suite: 'spread_choice.test.js', file: 'spread_choice.js',
+    what: "the spread is chosen on silent faults and soft defects alone, so artwork it buries under the legend is not counted",
+    find: "  for (const k of ['silent', 'hard', 'soft']) {",
+    to: "  for (const k of ['silent', 'soft']) {" },
+
   { suite: 'lane_normals.test.js', file: 'lane_normals.js',
     what: "every member's blocks land in the same place — the phase is lost, which is what a dropped stroke-dashoffset would do on the web",
     find: "  return phase > 0 ? `0 ${f(phase)} ${f(block)} ${f(P - block - phase)}` : `${f(block)} ${f(P - block)}`;",

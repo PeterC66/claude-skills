@@ -2552,6 +2552,47 @@ MUTATIONS = [
      "find": "             \"caseDrawnLanes\": True}",
      "to": "             \"caseDrawnLanes\": False}"},
 
+    # ------------------------------------------- 1.2.7: a dial-a-ride is named, not drawn
+    {"suite": "test_on_demand.py", "file": "on_demand.py",
+     "what": "1.2.7: Tallington 4S: a string of dummy stops is a bus route again",
+     "find": ">= AREA_SHARE * len(c)}",
+     "to": "> len(c)}"},
+
+    {"suite": "test_on_demand.py", "file": "on_demand.py",
+     "what": "1.2.7: Rutland 4R: ten villages in one minute are believed",
+     "find": "statistics.median(speeds) > IMPOSSIBLE_KMH",
+     "to": "statistics.median(speeds) < 0"},
+
+    {"suite": "test_on_demand.py", "file": "on_demand.py",
+     "what": "1.2.7: a real bus that touches one zone is taken for a dial-a-ride",
+     "find": "AREA_SHARE = 0.5",
+     "to": "AREA_SHARE = 0.1"},
+
+    {"suite": "test_on_demand.py", "file": "on_demand.py",
+     "what": "1.2.7: a route left off for any other reason is named as one you book",
+     "find": "        if d.get(\"onDemand\"):",
+     "to": "        if True:"},
+
+    {"suite": "test_on_demand.py", "file": "bootstrap_town.py",
+     "what": "1.2.7: S1 keeps a bus nobody can catch without booking",
+     "find": "                dropped.append((s[\"route\"],BOOKED))\n                continue",
+     "to": "                pass"},
+
+    {"suite": "test_on_demand.py", "file": "services_census.py",
+     "what": "1.2.7: the census calls a dial-a-ride lost, so every town with one is refused",
+     "find": "        if r[\"route\"] not in runs:",
+     "to": "        if False:"},
+
+    {"suite": "test_on_demand.py", "file": "draft_town.py",
+     "what": "1.2.7: Centrebus 367: the line drawn is the booked journey, because it is the commonest",
+     "find": "            route_ids + args)} - booked",
+     "to": "            route_ids + args)}"},
+
+    {"suite": "test_on_demand.py", "file": "draft_town.py",
+     "what": "1.2.7: a real bus's line runs to the middle of a zone",
+     "find": "(tid,)) if row[0] not in zones]",
+     "to": "(tid,))]"},
+
 ]
 
 

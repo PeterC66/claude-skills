@@ -65,6 +65,7 @@ import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
 from datetime import date, datetime, timedelta
 import gtfs_regions
 import index_guard
+import on_demand
 import overpass_fetch
 import services_census
 
@@ -545,7 +546,8 @@ def build_verified_services(gtfs_services_path, out_path, dropped=()):
     not_on = [{"route": d.get("route"), "operator": d.get("operator", ""),
                "days": d.get("days", ""), "name": d.get("longName", ""),
                "servesTown": True, "source": "gtfs",
-               "reason": d.get("reason", "")} for d in (dropped or ())]
+               "reason": d.get("reason", ""),
+               **({"onDemand": True} if d.get("onDemand") else {})} for d in (dropped or ())]
     out = {"services": verified}
     if not_on:
         out["notOnLeaflet"] = not_on
@@ -588,8 +590,9 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
     # chain scoped to the blocks alone would find no in-town trip for a route that
     # calls only at another block's stops -- Saffron Walden's 301, T4 (buses-data plan,
     # 30 Nov 2026) -- and draw nothing for a route the panel lists.
-    town_set = set(town_stops or ())
     con = sqlite3.connect(db); cur = con.cursor()
+    zones, booked = on_demand.booked(cur)     # a booked journey follows no road, and a zone is no stop
+    town_set = set(town_stops or ()) - zones
     if town_set:
         cur.execute("CREATE TEMP TABLE _town_stops(stop_id TEXT PRIMARY KEY)")
         cur.executemany("INSERT OR IGNORE INTO _town_stops VALUES (?)", [(s,) for s in town_set])
@@ -615,7 +618,7 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
             "SELECT DISTINCT t.trip_id FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id "
             "JOIN stops s ON s.stop_id=st.stop_id "
             "WHERE t.route_id IN (%s) AND (%s)" % (ph, like),
-            route_ids + args)}
+            route_ids + args)} - booked
         groups = {}
         reach = set()            # every stop some journey calls at AFTER calling in the town
         ways = {}                # ...and each distinct road out those journeys take: WAY_STOPS
@@ -627,7 +630,7 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
                     continue
                 stops = [row[0] for row in cur.execute(
                     "SELECT stop_id FROM stop_times WHERE trip_id=? "
-                    "ORDER BY CAST(stop_sequence AS INT)", (tid,))]
+                    "ORDER BY CAST(stop_sequence AS INT)", (tid,)) if row[0] not in zones]
                 if len(stops) < 2:
                     continue
                 here = next((i for i, x in enumerate(stops)
@@ -701,7 +704,7 @@ def gtfs_full_chains(db, routes, prefix, town_stops=()):
         for tid in in_town:
             for (sid,) in cur.execute(
                     "SELECT stop_id FROM stop_times WHERE trip_id=?", (tid,)):
-                if (sid.startswith(prefixes) or sid in town_set) and sid not in kept:
+                if (sid.startswith(prefixes) or sid in town_set) and sid not in kept | zones:
                     missed[sid] = missed.get(sid, 0) + 1
         for sid, n in sorted(missed.items(), key=lambda kv: -kv[1]):
             nm = cur.execute("SELECT stop_name FROM stops WHERE stop_id=?", (sid,)).fetchone()
@@ -2353,14 +2356,15 @@ def frequency_tiers(s3, s1_services):
     return json.loads(p.stdout)
 
 
-def feed_lacks_notes(entries, town):
-    """mapNotes listing the buses the feed lacks that buses-data's register knows (plan C15 item 4).
+def feed_lacks_notes(entries, town, booked=()):
+    """mapNotes listing the buses the feed lacks that buses-data's register knows (plan C15 item 4),
+    then the dial-a-rides it does carry (`booked`, on_demand.note_lines).
 
     `entries` are the town's rows of busmaps' towns/feed-lacks.json, each carrying the
     register's `sheetLine`, the sentence written for printing. One searched note (no x or y:
     note_place.js finds it clear ground), its lines as `then` paragraphs.
     """
-    lines = [e["line"] for e in entries or [] if isinstance(e, dict) and e.get("line")]
+    lines = [e["line"] for e in entries or [] if isinstance(e, dict) and e.get("line")] + list(booked)
     if not lines:
         return []
     return [{"text": f"Also serving {town}, not on this map:", "size": 2.6, "color": "#333", "w": 70,
@@ -2763,9 +2767,9 @@ def main():
     # ---- S1: GTFS-only verified-services.json (no bustimes/operator cross-check)
     # A5: bootstrap's drops travel in routes.draft.json and land in the S1 record's
     # notOnLeaflet[], so the S1 record and the config agree about what is drawn.
+    left_off = draft.pop("_droppedServices", [])
     routes = build_verified_services(os.path.join(s1, "gtfs-services.json"),
-                                     os.path.join(s1, "verified-services.json"),
-                                     draft.pop("_droppedServices", []))
+                                     os.path.join(s1, "verified-services.json"), left_off)
     # THE CENSUS AND THE DESTINATIONS ARE TAKEN BEFORE S1 IS COMMITTED (16 December 2026), so
     # that the S1 record of a town refused at any later step says where its buses go. The
     # census itself is explained where it refuses, below. A route it finds LOST is not in
@@ -3222,8 +3226,9 @@ def main():
     loops = local_loops(draft.get("panelOrder") or draft.get("routeOrder") or [], externals, draft["internalDesc"], a.town)
     if loops:
         draft["localLoops"] = loops
-    # Headed by company where there is more than one and the panel has the room (panel_groups.js).
-    if len(draft.get("operators") or []) > 1:
+    # Headed by company where the panel has the room (panel_groups.js). One company too, since Peter
+    # missed "Dews" on Ramsey's sheet: without it the sheet never says whose buses they are.
+    if draft.get("operators"):
         draft.setdefault("panelGroups", "ifRoom")
     pin_north(draft)
     frame_the_town(draft)
@@ -3287,7 +3292,7 @@ def main():
     # ---- buses the feed lacks (plan C15 item 4): the register's sheet lines for this town.
     lacks = (json.load(open(a.feed_lacks, encoding="utf-8")) if a.feed_lacks and os.path.isfile(a.feed_lacks)
              else {}) or {}
-    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town)
+    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town, on_demand.note_lines(left_off))
     if lack_notes:
         draft["mapNotes"] = (draft.get("mapNotes") or []) + lack_notes
 

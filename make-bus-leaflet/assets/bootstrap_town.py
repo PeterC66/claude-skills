@@ -32,6 +32,7 @@ sys.path.insert(0, HERE)
 import gtfs_query  # reuse the BODS facts query
 import gtfs_regions
 import overpass_fetch
+import on_demand
 import publication_horizon
 
 TOL_BRIGHT=["#4477AA","#EE6677","#228833","#CCBB44","#66CCEE","#AA3377","#EE7733","#BBBBBB"]
@@ -233,6 +234,10 @@ def stand_groups(stops, link_km=STAND_KM):
             out.append([s[0] for s in grp])
     return out
 
+BOOKED=("it runs only when somebody books it -- the feed files it as a string of 'Demand Responsive "
+        "Area' stops, not a road a bus follows, so it is named in the map's note and not drawn.")
+
+
 def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None, serve_km=None, today=None):
     """A5 -- the services a draft should never have carried, all read off GTFS.
 
@@ -283,6 +288,10 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None,
        line #412 uses for the anchor, would have dropped those four as well. With
        no centre (no caller does this) the rule is off; --serve-km at or past
        --radius-km turns it off too.
+
+    4. IT IS A BUS YOU BOOK. Every journey that calls here is a dial-a-ride, filed as a
+       string of dummy stops (on_demand.py). A line drawn through them is a route no bus
+       runs, so it is left off, and draft_town.py names it in the "Also serving" note.
     """
     today=today or time.strftime("%Y%m%d")
     horizon=(None if expiring_days<0
@@ -295,6 +304,7 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None,
         dist={s[0]:_km(centre[0],centre[1],s[2],s[3]) for s in stops}
     name={s[0]:s[1] for s in stops}
     published=publication_horizon.Horizons(cur)
+    areas,booked=on_demand.booked(cur)
     kept,dropped=[],[]
     for s in services:
         vt=s.get("validTo")
@@ -338,6 +348,13 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None,
                         f"{reach:g} km a service must reach to be this town's, so it never "
                         f"enters the town. Use --serve-km {dist[near]+0.05:.2f} to draft it anyway."))
                     continue
+            # asked only of a number some zone-calling route bears: `called` is national
+            if called & areas and not any(
+                    x in in_radius and x not in areas and t not in booked for x,t in cur.execute(
+                        f"SELECT st.stop_id, st.trip_id FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id "
+                        f"WHERE t.route_id IN ({ph})",rids)):
+                dropped.append((s["route"],BOOKED))
+                continue
         kept.append(s)
     return kept,dropped
 
@@ -595,8 +612,12 @@ def main():
     con=sqlite3.connect(a.db); cur=con.cursor()
     stops=in_town_stops(cur,geo["lat"],geo["lon"],a.radius_km)
     if not stops: raise SystemExit(f"No GTFS stops within {a.radius_km} km of {geo['lat']},{geo['lon']} -- widen --radius-km or check --db region.")
-    prefixes,prefix_counts=dominant_prefixes(stops)
-    anchor=pick_anchor(cur,stops,(geo["lat"],geo["lon"]),a.radius_km)
+    # A dial-a-ride's zone is not a stop (on_demand.py), so it neither centres the sheet nor
+    # says which block the town is filed under. Where there is nothing else it is all there is.
+    zones=on_demand.area_stops(cur)
+    real=[s for s in stops if s[0] not in zones] or stops
+    prefixes,prefix_counts=dominant_prefixes(real)
+    anchor=pick_anchor(cur,real,(geo["lat"],geo["lon"]),a.radius_km)
     # SERVICES FROM EVERY STOP WITHIN REACH, not from the dominant ATCO blocks. The
     # blocks are an authority's filing system: Saffron Walden's 51 stops within 1 km
     # carry 29 nine-character prefixes, and with services read off the one block
@@ -705,7 +726,7 @@ def main():
       # then re-proposes it every month. Underscored because it is scaffolding for
       # the S1 record and not a key of the shipped config. OA-436.
       "_droppedServices":[{**next((s for s in facts["services"] if s["route"]==r), {"route":r}),
-                           "reason":why} for r,why in dropped]
+                           "reason":why, **({"onDemand":True} if why==BOOKED else {})} for r,why in dropped]
     }
     rp=os.path.join(a.out,"routes.draft.json")
     json.dump(draft,open(rp,"w",encoding="utf-8"),indent=2,ensure_ascii=False)

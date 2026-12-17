@@ -27,6 +27,9 @@ PERSON has written it into `notOnLeaflet[]` (an entry whose `source` is not "gtf
 An automatic drop is not a decision -- the expiry rule's own entries are exactly what
 lost Wooler its routes -- so it is reported with the reason S1 gave and still refuses.
 
+A DIAL-A-RIDE IS NOT LOST. A route whose every journey here is one you book (on_demand.py)
+is left off the sheet on purpose and named in its note, so it is listed as not live.
+
 WHAT IT DOES NOT SHARE WITH S1. S1 selects stops by bootstrap_town.py's circle and
 gtfs_query.py's town_stops table, and before T4's fix by ATCO prefix; the census
 walks the stops table itself, at its own radius, and groups trips by route itself.
@@ -54,6 +57,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import on_demand  # noqa: E402
 import publication_horizon  # noqa: E402
 
 CENSUS_KM = 1.0
@@ -85,12 +89,18 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
     cur.execute("DROP TABLE IF EXISTS _census_stops")
     cur.execute("CREATE TEMP TABLE _census_stops(stop_id TEXT PRIMARY KEY)")
     cur.executemany("INSERT OR IGNORE INTO _census_stops VALUES (?)", [(s,) for s in near])
+    zones, booked = on_demand.booked(cur)
     rows = cur.execute(
-        """SELECT DISTINCT r.route_short_name, a.agency_name, t.service_id, st.stop_id
+        """SELECT DISTINCT r.route_short_name, a.agency_name, t.service_id, st.stop_id, %s
            FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
            JOIN routes r ON r.route_id=t.route_id
            LEFT JOIN agency a ON a.agency_id=r.agency_id
-           WHERE st.stop_id IN (SELECT stop_id FROM _census_stops)""").fetchall()
+           WHERE st.stop_id IN (SELECT stop_id FROM _census_stops)"""
+        % ("t.trip_id" if booked else "NULL")).fetchall()
+    runs = {str(r) for r, _o, _v, sid, tid in rows if sid not in zones and tid not in booked}
+    rows = sorted({(r, o, v, sid) for r, o, v, sid, tid in rows
+                   if str(r) not in runs or (sid not in zones and tid not in booked)},
+                  key=lambda x: tuple(str(y) for y in x))
     ends = {}
 
     def end_of(svc):
@@ -122,7 +132,9 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
         # LIVE MEANS IT RUNS TODAY OR LATER, and nothing else: whether a route ending
         # inside the window is being withdrawn is exactly what the feed cannot always
         # say (Wooler's), so the census does not guess, and the horizon only explains.
-        if not vt:
+        if r["route"] not in runs:
+            live, why = False, "runs only when somebody books it, so it is named in the map's note"
+        elif not vt:
             live, why = False, "no calendar date in the feed"
         elif vt < today:
             live, why = False, f"ran out on {vt}"

@@ -51,7 +51,7 @@ const { assertNoCollision } = require('./index_guard');
 const { knownOff } = require('./known_off');
 const { checkDrawnWindow } = require('./window_contiguity');
 const { displayedRoutes } = require('./displayed_routes');
-const { continuationBearing } = require('./direction_continuation');
+const { continuationBearing, comesBack } = require('./direction_continuation');
 const { trunkFindings } = require('./trunk_segments');
 const { viaOnChain, openRegister } = require('./via_on_chain');
 const { frameWindow } = require('./frame_window');
@@ -878,7 +878,7 @@ if (anchorLL) {
     const corePrefix = intownCfg.prefix || null;
     const extraCore = new Set(intownCfg.extraCore || []);
     const isCore = FRAME ? FRAME.isCore : (a => (corePrefix && a.startsWith(corePrefix)) || extraCore.has(a));
-    const edgeCands = corePrefix || FRAME ? seq.filter(a => !isCore(a)) : [];
+    const edgeCands = corePrefix || FRAME ? seq.filter(a => !isCore(a) && !comesBack(fullDirections(fe), a, isCore)) : [];
     /*
      * THE CHECK NEEDS AT LEAST TWO BUFFER STOPS TO ASSERT ANYTHING (added 2026-08-27).
      *

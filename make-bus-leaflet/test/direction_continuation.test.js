@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { continuationBearing } = require('./_engine.js').load('direction_continuation.js');
+const { continuationBearing, comesBack } = require('./_engine.js').load('direction_continuation.js');
 
 // Flat-earth helpers are enough for a unit test, in km.
 const geo = (ll) => ({
@@ -42,4 +42,14 @@ test('a drawn stop or one without coordinates is never counted as the continuati
   const dirs = [{ stops: ['T0', 'E', 'X', 'C1', 'C2', 'C3'] }];
   const r = continuationBearing(dirs, 'E', new Set(['T0', 'E', 'C1']), 135, geo(ll));
   assert.deepStrictEqual(r.stops, ['C2', 'C3']);
+});
+
+test('a stop the route comes back from is no way out, and the last stop before it leaves is', () => {
+  const core = (a) => a.startsWith('T');
+  const there = { stops: ['T1', 'T0', 'E', 'T2', 'C1', 'C2'] };
+  const back = { stops: [...there.stops].reverse() };
+  assert.strictEqual(comesBack([there, back], 'E', core), true);     // St Neots' 150 at the station
+  assert.strictEqual(comesBack([there, back], 'C1', core), false);
+  assert.strictEqual(comesBack([there, { stops: ['T1', 'E', 'C1'] }], 'E', core), false);  // one journey does leave by it
+  assert.strictEqual(comesBack([there], 'X', core), false);
 });

@@ -65,26 +65,46 @@ The name is checked through the NaPTAN register (no Nominatim):
   7. A CENTRE CHOSEN BY HAND. resolve_town() puts a person's point in place of the rule's answer,
      for the few towns the rule gets wrong. draft_town.py (--centres) and busmaps' town count both
      call it, so the count and the build cannot use different points.
+  8. EVERY OTHER PLACE IS CENTRED WHERE ITS BUSES MEET TOO, when OpenStreetMap agrees that is its
+     centre (17 December 2026, plan item 17; `_meet`). The hub is the anchor rule again, over the
+     stops of the place's own locality, counting only routes REGULAR at the stop. It replaces the
+     centre chosen above when all of these hold, and otherwise the centre stays:
+       - it is more than HUB_MOVE_KM away, so the build's own anchor search does not reach it;
+       - it has at least as many regular routes as the best own stop inside that reach;
+       - it is within NODE_KM of the OpenStreetMap place node of the town's name, and at least
+         NODE_GAIN_KM nearer to it than the centre is. This is what tells a town centre from a
+         stand on the main road, or a retail park, with more buses than the village it is named after;
+       - it has no fewer routes than the centre when it only ties, and never leaves fewer than
+         two, or two thirds or less of them.
+     Over the 7,101 towns, 195 move and 63 more were doubtful. Each of those was judged on a map:
+     27 were moved, and are in the hand file. It needs the bus database and the OpenStreetMap index.
+
+THE STOP GOES WITH THE CENTRE. `stop` is the hub's ATCO code, or the one the hand file names, and
+draft_town.py roots the sheet on it. Left to itself pick_anchor takes the busiest stop of ANY
+locality within 0.8 km of the centre, and drew Caversham round Reading station.
 
 The answer is a dict: `centre` ([lat, lon], or None when refused), `source` ("ons", "name",
-"hub", "hand" or "refused"), `why` (one sentence), and the evidence (`onsNearestLocalities`,
-`onsInOwnLocality`, `nameCentre`, `notOwn`, `hub`, `large`, `looseName`, `ruleAnswer`).
+"hub", "meet", "hand" or "refused"), `why` (one sentence), `stop` where one was chosen, and the
+evidence (`onsNearestLocalities`, `onsInOwnLocality`, `nameCentre`, `notOwn`, `hub`, `large`,
+`looseName`, `meet`, `ruleAnswer`).
 
 Run from any folder; draft_town.py imports resolve() instead:
 
   python centre_check.py --naptan "<naptan.sqlite>" --name "<Place>" --ons LAT,LON
-         [--district "<District>"] [--ipn "<IPN csv>"] [--gtfs "<bus sqlite>"]
+         [--district "<District>"] [--ipn "<IPN csv>"] [--gtfs "<bus sqlite>"] [--osm "<osm sqlite>"]
 
 prints one JSON object and exits 0, or 1 when the place is refused. <naptan.sqlite> is the NaPTAN
 register naptan_build.py writes; <Place> the place's name without any bracketed suffix; LAT,LON the
 ONS built-up-area centroid; <District> its local authority district as the ONS index spells it
 (several joined by " / "); <IPN csv> the ONS Index of Place Names; <bus sqlite> the region's bus
-database. Without --district and --ipn the district test is skipped; without --gtfs a large place
-is reported and not moved.
+database; <osm sqlite> the OpenStreetMap index osm_index.py writes. Without --district and --ipn the district test is skipped; without --gtfs a large place
+is reported and not moved; without --gtfs and --osm rule 8 is not asked.
 """
-import argparse, csv, json, math, re, sqlite3, statistics, sys
+import argparse, csv, datetime, json, math, os, re, sqlite3, statistics, sys
+from collections import Counter
 
 import bootstrap_town  # the engine's own anchor rule, so a large place's hub is the build's
+import on_demand
 
 MOVE_KM = 1.0
 AGREE_OF_FIVE = 3
@@ -93,6 +113,16 @@ SPREAD_KM = 1.6        # the drawing radius: a locality spreading further is lar
 LARGE_STOPS = 100      # ...and only a town's locality: a rural parish spreads as far on a dozen stops
 HUB_MOVE_KM = 0.8      # half the radius, which pick_anchor already searches round the centre
 PLAIN_STOPS = 10       # a locality matched only when punctuation is ignored: Newark-on-Trent's stray has 2
+NODE_KM = 0.6          # a hub further than this from the town's OpenStreetMap node is not its centre
+NODE_GAIN_KM = 0.3     # ...and it must be nearer to the node than the centre it replaces by this much
+NODE_REACH_KM = 5.0    # a node of the name further off is another place's
+NODE_KINDS = ("city", "town", "village", "suburb", "hamlet", "neighbourhood", "quarter")
+REGULAR_DAYS, REGULAR_CALLS = 5, 10    # in the week, at one stop: half the town count's 20, both ways
+COUNT_JOURNEYS = 20    # the town count's own line for a route round a point
+WEEKS = 4              # the feed's first whole weeks, of which the first FULL_WEEK full one is read
+FULL_WEEK = 0.8        # ...so a feed published at Christmas is not read in the week the buses stop.
+#                        In the feed of 27 November 2026 that week has 0.89 of the fullest near it,
+#                        and the two Christmas weeks 0.67 and 0.77 of a January one.
 
 
 def _km(a, b, c, d):
@@ -215,7 +245,207 @@ def _localities(index, spell, name, ons_lat, ons_lon, district, ipn_path):
     return cands, elsewhere
 
 
-def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None):
+def _loosely(by_plain, name, ons_lat, ons_lon, district, ipn_path):
+    """Rule 6: the localities of the name when its punctuation is ignored."""
+    found, _ = _localities(by_plain, plain, name, ons_lat, ons_lon, district, ipn_path)
+    return [(c, w) for c, w in found if c["district"] is not None and c["stops"] >= PLAIN_STOPS]
+
+
+def _feed_monday(gtfs_path):
+    """The first Monday on or after the feed's own date (feed_info.json beside it), or after today."""
+    day = datetime.date.today()
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(gtfs_path)), "feed_info.json"), encoding="utf-8") as f:
+            day = datetime.datetime.strptime(str(json.load(f)["feed_info"]["feed_version"])[:8], "%Y%m%d").date()
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return day + datetime.timedelta(-day.weekday() % 7)
+
+
+def _full_monday(cur, monday):
+    """The first of the WEEKS weeks from `monday` with FULL_WEEK of the fullest's journeys.
+
+    Asked of the whole feed, once. Asked of one town's stops it moved 34 of the 7,101 towns: a
+    village's few buses vary that much from week to week (17 December 2026)."""
+    key = (_path(cur), monday)
+    if key not in _WEEK:
+        journeys = dict(cur.execute("SELECT service_id, COUNT(*) FROM trips GROUP BY service_id"))
+        weeks = [monday + datetime.timedelta(7 * w) for w in range(WEEKS)]
+        size = [sum(n * len(on) for sid, on in _days_on(cur, journeys, w).items() for n in (journeys[sid],)) for w in weeks]
+        _WEEK[key] = next(w for w, n in zip(weeks, size) if n >= FULL_WEEK * max(size))
+    return _WEEK[key]
+
+
+def _days_on(cur, services, monday):
+    """{service: the weekdays (0 to 6) it runs on in that week}."""
+    key = (_path(cur), monday)
+    if key not in _DAYS:
+        days = [(monday + datetime.timedelta(d)).strftime("%Y%m%d") for d in range(7)]
+        on = {r[0]: {i for i, d in enumerate(days) if str(r[i + 1]) == "1" and str(r[8]) <= d <= str(r[9])}
+              for r in cur.execute("SELECT service_id, monday, tuesday, wednesday, thursday, friday, saturday, "
+                                   "sunday, start_date, end_date FROM calendar")}
+        for sid, d, kind in cur.execute("SELECT service_id, date, exception_type FROM calendar_dates "
+                                        "WHERE date BETWEEN ? AND ?", (days[0], days[-1])):
+            (on.setdefault(sid, set()).add if str(kind) == "1" else on.setdefault(sid, set()).discard)(days.index(d))
+        _DAYS[key] = on
+    return {sid: _DAYS[key].get(sid, set()) for sid in services}
+
+
+def _path(cur):
+    return cur.execute("PRAGMA database_list").fetchone()[2]
+
+
+_WEEK, _DAYS = {}, {}
+
+
+def regular_routes(cur, ids, monday, together=False):
+    """{stop: {route: calls}} of the buses running REGULAR_DAYS days and REGULAR_CALLS calls in the week.
+
+    `together` counts the stops as one, each journey once, and asks for COUNT_JOURNEYS: the rule
+    busmaps' town count uses for the routes round a point."""
+    ids, groups = sorted(ids), {}
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for stop, route, sid, trip in cur.execute(
+                "SELECT st.stop_id, COALESCE(NULLIF(r.route_short_name,''), NULLIF(r.route_long_name,''), r.route_id), "
+                "t.service_id, t.trip_id FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id "
+                "JOIN routes r ON r.route_id=t.route_id WHERE st.stop_id IN (%s) AND "
+                "(COALESCE(NULLIF(r.route_type,''),'3')='3' OR CAST(r.route_type AS INT) BETWEEN 700 AND 799)"
+                % ",".join("?" * len(part)), part):
+            g = groups.setdefault(("" if together else stop, route), {}).setdefault(sid, Counter())
+            g[trip] = 1 if together else g[trip] + 1
+    runs = _days_on(cur, {sid for g in groups.values() for sid in g}, monday)
+    out = {}
+    for (stop, route), g in groups.items():
+        calls = sum(sum(trips.values()) * len(runs[sid]) for sid, trips in g.items())
+        if calls >= (COUNT_JOURNEYS if together else REGULAR_CALLS) and len(set().union(*(runs[s] for s in g))) >= REGULAR_DAYS:
+            out.setdefault(stop, {})[route] = calls
+    return out
+
+
+_FEED = {}
+
+
+def _feed_stops(cur):
+    """Every stop of the feed once: (id, name, lat, lon). `stops` has no index on position."""
+    key = _path(cur)
+    if key not in _FEED:
+        _FEED[key] = [(i, nm, float(la), float(lo)) for i, nm, la, lo in cur.execute(
+            "SELECT stop_id, stop_name, stop_lat, stop_lon FROM stops WHERE stop_lat<>'' AND stop_lon<>''")]
+    return _FEED[key]
+
+
+def place_node(osm_path, name, lat, lon):
+    """The nearest OpenStreetMap place node of the name within NODE_REACH_KM: (lat, lon), or None."""
+    dy = NODE_REACH_KM / 111.0
+    dx = dy / math.cos(math.radians(lat))
+    con = sqlite3.connect(f"file:{osm_path}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT nodes.lat, nodes.lon, tags FROM node_rt JOIN nodes ON nodes.id=node_rt.id "
+                           "WHERE node_rt.minlat<=? AND node_rt.maxlat>=? AND node_rt.minlon<=? AND node_rt.maxlon>=? "
+                           "AND instr(tags, '\"place\"')>0", (lat + dy, lat - dy, lon + dx, lon - dx)).fetchall()
+    finally:
+        con.close()
+    best = None
+    for la, lo, tags in rows:
+        t = json.loads(tags)
+        if t.get("place") in NODE_KINDS and plain(t.get("name")) == plain(name):
+            d = _km(lat, lon, la / 1e7, lo / 1e7)
+            if d < NODE_REACH_KM and (best is None or d < best[0]):
+                best = (d, la / 1e7, lo / 1e7)
+    return best and best[1:]
+
+
+def _own_stops(naptan_path, name, ons, centre, district, ipn_path):
+    """(stops, locality) of the one settlement the centre is in: the nearest locality of the name and
+    its Town Centre child, or with none of the name the locality of the five stops nearest the centre
+    when the place's name contains its name ("Brighton" for "Brighton and Hove")."""
+    by_name, by_plain, grid = _register(naptan_path)
+    cands = [c for c, _w in _localities(by_name, exact, name, *ons, district, ipn_path)[0]]
+    if not cands:
+        cands = [c for c, _w in _loosely(by_plain, name, *ons, district, ipn_path)]
+    if cands:
+        own = min(cands, key=lambda c: _km(*centre, c["lat"], c["lon"]))
+        return ([s for c in cands if c is own or "cent" in c["locality"].lower() for s in c["_stops"]], own["locality"])
+    near = _nearest_stops(grid, *centre, 5)
+    if not near:
+        return [], None
+    code = Counter(r[2] for r in near).most_common(1)[0][0]
+    stops = [r for r in _nearest_stops(grid, *centre, 4000) if r[2] == code]
+    inside = set(plain(stops[0][3]).split()) <= set(plain(name).split())
+    return (stops if inside else []), stops[0][3]
+
+
+def _meet(out, naptan_path, name, ons, district, ipn_path, gtfs_path, osm_path):
+    """Rule 8, on an answer the rules above have given: moved to where the buses meet, or as it was."""
+    c = out["centre"]
+    stops, locality = _own_stops(naptan_path, name, ons, c, district, ipn_path)
+    if not stops:
+        return out
+    con = sqlite3.connect(gtfs_path)
+    try:
+        cur = con.cursor()
+        week = _full_monday(cur, _feed_monday(gtfs_path))
+        regular = regular_routes(cur, [s[0] for s in stops], week)
+        rows = {}
+        for i in sorted(regular):
+            r = cur.execute("SELECT stop_id, stop_name, stop_lat, stop_lon FROM stops WHERE stop_id=?", (i,)).fetchone()
+            if r and not on_demand.is_area(r[1]):
+                rows[i] = (r[0], r[1], float(r[2]), float(r[3]))
+        if not rows:
+            return out
+        h, reach = bootstrap_town.rank_hubs(list(rows.values()), regular, c, HUB_MOVE_KM)
+        d = round(_km(*c, h["lat"], h["lon"]), 2)
+        if d <= HUB_MOVE_KM:
+            return out
+        node = place_node(osm_path, name, *c)
+        inner = reach["routes"] if reach else 0
+        was = _routes_round(cur, c, week, together=True)     # as the town list counts it
+        now = _routes_round(cur, (h["lat"], h["lon"]), week)
+    finally:
+        con.close()
+    out["meet"] = m = {"stop": h["atco"], "name": h["name"], "locality": locality, "routes": h["routes"],
+                       "inReach": inner, "routesRound": [was, now], "lat": round(h["lat"], 5),
+                       "lon": round(h["lon"], 5), "km_from_centre": d}
+    if node:
+        near, far = round(_km(h["lat"], h["lon"], *node), 2), round(_km(*c, *node), 2)
+        m["km_from_node"] = [far, near]
+    if h["routes"] < inner:
+        m["stays"] = "a stop in reach of the centre has more routes"
+    elif not node:
+        m["stays"] = "OpenStreetMap has no place of the name near"
+    elif not (near <= NODE_KM and near <= round(far - NODE_GAIN_KM, 2)):
+        m["stays"] = "it is not clearly nearer the town's place on OpenStreetMap"
+    elif h["routes"] == inner and now < was:
+        m["stays"] = "it only ties, and has fewer routes round it"
+    elif (now < 2 <= was) or now <= 0.67 * was:
+        m["stays"] = "too many of the routes would be lost"
+    else:
+        out.update(centre=[m["lat"], m["lon"]], source="meet", stop=h["atco"],
+                   why=f"the centre is where {locality}'s buses meet: {h['name']} ({h['routes']} regular routes, "
+                       f"{inner} at the best stop in reach before), {m['km_from_centre']} km away and "
+                       f"{m['km_from_node'][1]} km from the town's place on OpenStreetMap")
+    return out
+
+
+def _routes_round(cur, at, monday, km=1.0, together=False):
+    """How many routes are regular at a stop within `km` of a point, or at all its stops together."""
+    dy = km / 111.0
+    dx = dy / math.cos(math.radians(at[0]))
+    ids = [i for i, nm, la, lo in _feed_stops(cur)
+           if abs(la - at[0]) <= dy and abs(lo - at[1]) <= dx and _km(*at, la, lo) <= km and not on_demand.is_area(nm)]
+    return len(set().union(*regular_routes(cur, ids, monday, together).values())) if ids else 0
+
+
+def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None, osm_path=None):
+    """Rules 1 to 6, then rule 8 when there is a bus database and an OpenStreetMap index to ask."""
+    out = _by_name(naptan_path, name, ons_lat, ons_lon, district, ipn_path, gtfs_path)
+    if out["centre"] is None or not (gtfs_path and osm_path):
+        return out
+    return _meet(out, naptan_path, name, (ons_lat, ons_lon), district, ipn_path, gtfs_path, osm_path)
+
+
+def _by_name(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None):
     by_name, by_plain, grid = _register(naptan_path)
     cands, elsewhere = _localities(by_name, exact, name, ons_lat, ons_lon, district, ipn_path)
     near = _nearest_stops(grid, ons_lat, ons_lon, 5)
@@ -226,8 +456,7 @@ def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, g
 
     in_own, loose = among(cands + elsewhere), False
     if not cands and in_own < AGREE_OF_FIVE:
-        found, _ = _localities(by_plain, plain, name, ons_lat, ons_lon, district, ipn_path)
-        found = [(c, w) for c, w in found if c["district"] is not None and c["stops"] >= PLAIN_STOPS]
+        found = _loosely(by_plain, name, ons_lat, ons_lon, district, ipn_path)
         if found:
             cands, in_own, loose = found, among(found), True
     out = {"name": name, "ons": [ons_lat, ons_lon], "onsNearestLocalities": [r[3] for r in near],
@@ -275,7 +504,7 @@ def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, g
             out["hub"] = {"stop": h[4], "name": h[2], "routes": h[3], "lat": round(h[0], 5), "lon": round(h[1], 5),
                           "km_from_centre": round(d, 2)}
             if d > HUB_MOVE_KM:
-                out.update(centre=[round(h[0], 5), round(h[1], 5)], source="hub",
+                out.update(centre=[round(h[0], 5), round(h[1], 5)], source="hub", stop=h[4],
                            why=f"{own['locality']} spreads {own['spread_km']} km, wider than the sheet, so the "
                                f"centre is where its buses meet: {h[2]} ({h[3]} routes), {round(d, 2)} km from "
                                f"the centre the name gave")
@@ -284,7 +513,8 @@ def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, g
 
 def read_hand(path):
     """The hand file: the town's full name in the town list -> its row (code, name, lat, lon, why).
-    Every row needs its point and its reason: a centre nobody can explain is not used."""
+    Every row needs its point and its reason: a centre nobody can explain is not used. `stop` may
+    name the bus stop (ATCO code) the sheet is rooted on; without it the build picks one."""
     with open(path, encoding="utf-8", newline="") as f:
         rows = {r["name"]: r for r in csv.DictReader(f)}
     for name, r in rows.items():
@@ -295,7 +525,7 @@ def read_hand(path):
 
 
 def resolve_town(naptan_path, full_name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None,
-                 hand=None):
+                 hand=None, osm_path=None):
     """resolve(), then the town's row of the hand file, when it has one (rule 7).
 
     `full_name` is the town list's name, its bracketed district included: the bracket tells two
@@ -303,13 +533,16 @@ def resolve_town(naptan_path, full_name, ons_lat, ons_lon, district=None, ipn_pa
     is kept as `ruleAnswer`, and a town the rule refused takes its `nameCentre` from round the
     chosen point, because the near-copy rule counts the stops of the place's own locality."""
     name = re.sub(r"\s*\(.*\)", "", full_name).strip()
-    r = resolve(naptan_path, name, ons_lat, ons_lon, district, ipn_path, gtfs_path)
+    r = resolve(naptan_path, name, ons_lat, ons_lon, district, ipn_path, gtfs_path, osm_path)
     row = (hand or {}).get(full_name)
     if row is None:
         return r
     at = [float(row["lat"]), float(row["lon"])]
     out = dict(r, centre=at, source="hand", why=f"chosen by hand: {row['why'].strip()}",
                ruleAnswer={k: r[k] for k in ("centre", "source", "why")})
+    out.pop("stop", None)          # the rule's stop belongs to the rule's centre
+    if (row.get("stop") or "").strip():
+        out["stop"] = row["stop"].strip()
     if "nameCentre" not in out:
         near = resolve(naptan_path, name, at[0], at[1], district, ipn_path)
         if "nameCentre" in near:
@@ -324,10 +557,11 @@ def main():
     ap.add_argument("--ons", required=True, help="LAT,LON of the ONS built-up-area centroid")
     ap.add_argument("--district", default=None, help="the place's district as the ONS index spells it")
     ap.add_argument("--ipn", default=None, help="the ONS Index of Place Names CSV")
-    ap.add_argument("--gtfs", default=None, help="the region's bus database, for a large place's hub")
+    ap.add_argument("--gtfs", default=None, help="the region's bus database, for where the buses meet")
+    ap.add_argument("--osm", default=None, help="the OpenStreetMap index osm_index.py writes, for rule 8")
     a = ap.parse_args()
     la, lo = [float(x) for x in a.ons.split(",")]
-    r = resolve(a.naptan, a.name, la, lo, a.district, a.ipn, a.gtfs)
+    r = resolve(a.naptan, a.name, la, lo, a.district, a.ipn, a.gtfs, a.osm)
     print(json.dumps(r, indent=1, ensure_ascii=False))
     return 1 if r["source"] == "refused" else 0
 

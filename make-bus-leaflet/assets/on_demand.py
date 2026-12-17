@@ -39,6 +39,11 @@ def area_stops(cur):
         "SELECT stop_id FROM stops WHERE " + " OR ".join("stop_name LIKE ?" for _ in AREA_NAMES), AREA_NAMES)}
 
 
+def is_area(name):
+    """Is a stop of this name one of them? The same test, for a name already read."""
+    return any(a.strip("%") in (name or "").lower() for a in AREA_NAMES)
+
+
 def _secs(t):
     try:
         h, m, s = str(t).split(":")

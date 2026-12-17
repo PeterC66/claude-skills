@@ -24,11 +24,16 @@ samples met:
   * Far-Holt -- the only match is in another district: not taken.
   * Twin-Holt -- the exact name is usable, so the bigger looser match is not looked at.
 
+Rule 8, where the buses meet, has its own towns and its own feed (MeetFixture), each a
+shape the 7,101-town list held on 17 December 2026.
+
 0.009 degrees of latitude is very nearly 1 km.
 """
 import contextlib
 import csv
+import datetime
 import io
+import json
 import os
 import sqlite3
 import tempfile
@@ -39,6 +44,7 @@ import _stubs
 
 cc = _engine.load("centre_check")
 dt = _engine.load("draft_town")
+oi = _engine.load("osm_index")
 
 NORTH, OTHER = "Northshire", "Otherdale"
 
@@ -236,6 +242,166 @@ class CentreCheck(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             cc.read_hand(p)
         self.assertIn("Movesby", str(cm.exception))
+
+
+# Each town: ONS point at (lat, 1.0) among five quiet stops of its own (one regular route), its
+# busy stop 1.5 km north. `node` is where OpenStreetMap puts the name, in km north of the ONS point.
+HUB_KM = 1.5
+MEET = {"Meetham": (51.0, 1.5), "Roadton": (51.1, 0.0), "Halfway": (51.2, 0.75), "Nodeless": (51.3, None),
+        "Losing": (51.4, 1.5), "Seldom": (51.5, 1.5), "Edgeton": (51.6, 1.5), "Tying": (51.7, 1.5)}
+
+
+def _north(lat, km):
+    return round(lat + km / 111.195, 6)
+
+
+def _meet_fixture(d, version="20261127_042338", start="20260101", exceptions=()):
+    """The towns above, their feed and their OpenStreetMap nodes."""
+    reg, stops, calls, nodes = [], [], [], []
+
+    def stop(code, name, loc, la, routes, lo=1.0):
+        reg.append((code, name, loc[:3].upper(), loc, la, lo))
+        stops.append({"stop_id": code, "stop_name": name, "stop_lat": str(la), "stop_lon": str(lo)})
+        calls.extend((r, svc, n, code) for r, svc, n in routes)
+    for town, (lat, node) in MEET.items():
+        t = town[:4].upper()
+        quiet = [(f"{t}1", "ALL", 2)]
+        if town == "Tying":
+            quiet = [(f"{t}1", "ALL", 2), (f"{t}2", "ALL", 2)]
+        if town == "Losing":                     # five routes round the centre, two at the hub
+            quiet = [(f"{t}{i}", "ALL", 2) for i in range(1, 6)]
+        for i in range(5):
+            stop(f"{t}Q{i}", f"{town} Road {i}", town, _north(lat, 0.05 * i), quiet if i != 1 or town != "Losing" else [])
+        hub = [(f"{t}1", "ALL", 2), (f"{t}8", "ALL", 2), (f"{t}9", "ALL", 2)]
+        if town == "Losing":
+            # each quiet stop keeps one route, so the hub's two beat the best of them
+            calls[:] = [c for c in calls if not c[3].startswith(t)]
+            calls.extend((f"{t}{i}", "ALL", 3, f"{t}Q{i % 5}") for i in range(1, 6))
+            hub = [(f"{t}1", "ALL", 2), (f"{t}8", "ALL", 2)]
+        if town == "Seldom":                     # one day a week, and five days of one bus
+            hub = [(f"{t}7", "SAT", 30), (f"{t}8", "MF", 1), (f"{t}9", "MF", 1)]
+        if town == "Tying":
+            hub = [(f"{t}1", "ALL", 2), (f"{t}2", "ALL", 2)]
+        stop(f"{t}HUB", f"{town} {'Bus Station' if town == 'Tying' else 'Square'}", town, _north(lat, HUB_KM), hub)
+        if node is not None:
+            nodes.append((len(nodes) + 1, round(_north(lat, node) * 1e7), 10000000,
+                          {"place": "village", "name": town}))
+    # a neighbour's bus station 0.4 km past Edgeton's hub, with more routes than all of Edgeton
+    stop("NEIGHBUS", "Bus Station", "Neighbour", _north(51.6, 1.9), [(f"N{i}", "ALL", 5) for i in range(9)])
+    # the name again on a shop and on a farm, neither of which is the town
+    nodes += [(101, round(_north(51.3, 1.5) * 1e7), 10000000, {"shop": "bakery", "name": "Nodeless"}),
+              (102, round(_north(51.3, 1.5) * 1e7), 10000000, {"place": "farm", "name": "Nodeless"})]
+    naptan, gtfs, osm = (os.path.join(d, f) for f in ("naptan.sqlite", "bus.sqlite", "osm.sqlite"))
+    con = sqlite3.connect(naptan)
+    con.execute("CREATE TABLE naptan (ATCOCode TEXT, CommonName TEXT, NptgLocalityCode TEXT, "
+                "LocalityName TEXT, lat REAL, lon REAL, Status TEXT)")
+    con.executemany("INSERT INTO naptan VALUES (?,?,?,?,?,?,'active')", reg)
+    con.commit(); con.close()
+    week = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    cal = [{"service_id": s, "start_date": start, "end_date": "20271231",
+            **{day: str(int(i in on)) for i, day in enumerate(week)}}
+           for s, on in (("ALL", range(7)), ("MF", range(5)), ("SAT", (5,)))]
+    trips, times, routes = [], [], []
+    for r, svc, n, code in calls:
+        if not any(x["route_id"] == r for x in routes):
+            routes.append({"route_id": r, "agency_id": "OP", "route_short_name": r, "route_type": "3"})
+        for k in range(n):
+            tid = f"{r}-{code}-{k}"
+            trips.append({"route_id": r, "service_id": svc, "trip_id": tid})
+            times.append({"trip_id": tid, "stop_id": code, "stop_sequence": "1"})
+    _stubs.gtfs_db(gtfs, {"agency": [{"agency_id": "OP", "agency_name": "Op"}], "stops": stops, "routes": routes,
+                          "trips": trips, "stop_times": times, "calendar": cal, "calendar_dates": list(exceptions)})
+    with open(os.path.join(d, "feed_info.json"), "w", encoding="utf-8") as fh:
+        json.dump({"feed_info": {"feed_version": version}}, fh)
+    con = sqlite3.connect(osm)
+    oi.create_schema(con)
+    oi.insert(con, [oi.node_row(*n) for n in nodes], [])
+    con.close()
+    return naptan, gtfs, osm
+
+
+class WhereTheBusesMeet(unittest.TestCase):
+    """Rule 8."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.naptan, cls.gtfs, cls.osm = _meet_fixture(cls.tmp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cc._REG.clear(); cc._FEED.clear(); cc._WEEK.clear(); cc._DAYS.clear()
+        cls.tmp.cleanup()
+
+    def ask(self, town, osm=True, hand=None):
+        return cc.resolve_town(self.naptan, town, MEET[town][0], 1.0, None, None, self.gtfs, hand,
+                               self.osm if osm else None)
+
+    def stays(self, town, because):
+        r = self.ask(town)
+        self.assertEqual((r["source"], r["centre"]), ("ons", [MEET[town][0], 1.0]))
+        self.assertNotIn("stop", r)
+        self.assertIn(because, r["meet"]["stays"])
+
+    def test_a_town_is_centred_where_its_buses_meet_and_rooted_there(self):
+        r = self.ask("Meetham")
+        self.assertEqual((r["source"], r["stop"]), ("meet", "MEETHUB"))
+        self.assertAlmostEqual(r["centre"][0], _north(51.0, HUB_KM), places=4)
+        self.assertEqual((r["meet"]["routes"], r["meet"]["inReach"]), (3, 1))
+
+    def test_a_busier_stop_away_from_the_towns_own_place_is_a_main_road(self):
+        self.stays("Roadton", "not clearly nearer")
+
+    def test_a_hub_past_the_middle_of_the_town_is_not_its_centre(self):
+        self.stays("Halfway", "not clearly nearer")
+
+    def test_with_no_place_of_the_name_nothing_moves(self):
+        self.stays("Nodeless", "no place of the name")
+
+    def test_a_move_that_loses_most_of_the_routes_is_not_made(self):
+        self.stays("Losing", "would be lost")
+
+    def test_a_bus_that_seldom_runs_does_not_make_a_hub(self):
+        r = self.ask("Seldom")
+        self.assertEqual(r["source"], "ons")
+        self.assertNotIn("meet", r)
+
+    def test_a_neighbours_bus_station_is_not_the_towns_hub(self):
+        self.assertEqual(self.ask("Edgeton")["stop"], "EDGEHUB")
+
+    def test_a_tie_moves_when_the_place_is_there(self):
+        self.assertEqual(self.ask("Tying")["source"], "meet")
+
+    def test_without_openstreetmap_the_rule_is_not_asked(self):
+        r = self.ask("Meetham", osm=False)
+        self.assertEqual(r["source"], "ons")
+        self.assertNotIn("meet", r)
+
+    def test_a_centre_chosen_by_hand_stands_and_brings_only_its_own_stop(self):
+        row = {"lat": "51.0", "lon": "1.0", "why": "its green"}
+        self.assertNotIn("stop", self.ask("Meetham", hand={"Meetham": row}))
+        r = self.ask("Meetham", hand={"Meetham": dict(row, stop="MEETQ1")})
+        self.assertEqual((r["source"], r["centre"], r["stop"]), ("hand", [51.0, 1.0], "MEETQ1"))
+
+    def test_a_week_the_buses_stop_is_not_the_week_that_is_read(self):
+        # a feed of Boxing Day: every bus is taken off from 28 December to 1 January
+        off = [{"service_id": "ALL", "date": str(d), "exception_type": "2"}
+               for d in (20261228, 20261229, 20261230, 20261231, 20270101)]
+        with tempfile.TemporaryDirectory() as d:
+            naptan, gtfs, osm = _meet_fixture(d, "20261226_040000", exceptions=off)
+            r = cc.resolve(naptan, "Meetham", 51.0, 1.0, None, None, gtfs, osm)
+            cc._REG.clear(); cc._FEED.clear(); cc._WEEK.clear(); cc._DAYS.clear()
+        self.assertEqual(r["source"], "meet")
+
+    def test_the_week_begins_on_the_feeds_own_first_monday(self):
+        self.assertEqual(cc._feed_monday(self.gtfs), datetime.date(2026, 11, 30))
+
+    def test_the_draft_is_given_the_stop(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            centre, answer = dt.checked_centre("Meetham", "51.0,1.0", None, self.naptan, None, self.gtfs, osm=self.osm)
+        self.assertEqual(answer["stop"], "MEETHUB")
+        self.assertIn('scaffold += ["--anchor", answer["stop"]]', open(dt.__file__, encoding="utf-8").read())
 
 
 class DraftTownChecksItsCentre(unittest.TestCase):

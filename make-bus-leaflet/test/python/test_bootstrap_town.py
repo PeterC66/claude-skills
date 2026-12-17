@@ -255,6 +255,19 @@ class PickAnchor(unittest.TestCase):
         self.assertFalse(got["namedStation"])
         self.assertEqual(got["routes"], 1)
 
+    def test_the_chosen_stop_is_the_root_however_busy_its_neighbour(self):
+        # Caversham's centre is its own; left to itself the build roots it on Reading station.
+        cur, stops = self._db(self._times(
+            [("t1", "S1"), ("t2", "S1"), ("t3", "S1"), ("t4", "S1"), ("t3", "S3")]))
+        self.assertEqual(bt.pick_anchor(cur, stops)["atco"], "S1")
+        got = bt.chosen_anchor(cur, stops, "S3", None, None)
+        self.assertEqual((got["atco"], got["routes"]), ("S3", 1))
+
+    def test_a_chosen_stop_no_bus_calls_at_leaves_the_choice_to_the_build(self):
+        cur, stops = self._db(self._times([("t1", "S1"), ("t2", "S1")]))
+        for gone in ("S3", "NOT-A-STOP", None):
+            self.assertEqual(bt.chosen_anchor(cur, stops, gone, None, None)["atco"], "S1")
+
     def test_it_carries_the_stop_position_through(self):
         cur, stops = self._db(self._times([("t1", "S2"), ("t2", "S2")]))
         got = bt.pick_anchor(cur, stops)

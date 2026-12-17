@@ -1853,18 +1853,18 @@ MUTATIONS = [
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the anchor candidates are ordered quietest-first, so the fallback picks the least-served stop in town and `nmax` -- which the naming gate is measured against -- becomes the minimum",
-     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
-     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(r[1],-hub(r[2]),dist(r[0]),r[0]))]'},
+     "find": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist',
+     "to": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a tie between equally served anchor candidates goes to the stop FARTHEST from the centre, so of two stops with the same routes the sheet is centred on the one nearer the circle's rim",
-     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
-     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),-dist(r[0]),r[0]))]'},
+     "find": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist',
+     "to": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),-round(dist(r[0]),places),r[0]))],stands,dist'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a bus station split over stands loses the tie to an equally served group with fewer stops, so Folkestone is drawn round its railway station's forecourt and the Town Hall falls in a corner (Phase 1 T2, 2026-11-29)",
-     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
-     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],0,dist(r[0]),r[0]))]'},
+     "find": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist',
+     "to": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],0,round(dist(r[0]),places),r[0]))],stands,dist'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "two stops either side of a street count as an interchange, so on a tie the pair beats the nearer single stop and Chard's sheet moves off Boden Street to St Mary's Church",
@@ -2353,6 +2353,47 @@ MUTATIONS = [
      "find": "    if centres and not os.path.isfile(centres):",
      "to": "    centres = centres if centres and os.path.isfile(centres) else None\n    if False:"},
 
+    # Rule 8, where the buses meet, and the stop that goes with the centre (17 December 2026).
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a stand on the main road is the centre whatever OpenStreetMap says, so a village is drawn round its bypass",
+     "find": "    elif not (near <= NODE_KM and near <= round(far - NODE_GAIN_KM, 2)):",
+     "to": "    elif False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a place OpenStreetMap does not have near is moved on the bus count alone",
+     "find": "    elif not node:\n        m[\"stays\"]",
+     "to": "    elif False:\n        m[\"stays\"]"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a town is moved to a hub that loses most of its routes",
+     "find": "    elif (now < 2 <= was) or now <= 0.67 * was:",
+     "to": "    elif False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "any bus makes a hub, so a Saturday market bus moves the town",
+     "find": "        if calls >= (COUNT_JOURNEYS if together else REGULAR_CALLS) and len(set().union(*(runs[s] for s in g))) >= REGULAR_DAYS:",
+     "to": "        if calls:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "the feed's first week is read whatever runs in it, so a feed of Boxing Day moves every centre back",
+     "find": "        _WEEK[key] = next(w for w, n in zip(weeks, size) if n >= FULL_WEEK * max(size))",
+     "to": "        _WEEK[key] = weeks[0]"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a shop of the town's name counts as the town's place",
+     "find": "        if t.get(\"place\") in NODE_KINDS and",
+     "to": "        if"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a hand centre keeps the rule's stop, so the sheet is rooted off the point the person chose",
+     "find": "    out.pop(\"stop\", None)",
+     "to": "    pass"},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "the chosen stop is not the root, so Caversham is drawn round Reading station",
+     "find": "        if got: return got\n",
+     "to": ""},
+
     # national_feed_build.py -- the one bus database per feed version (buses-data plan, stage B, 1 Dec 2026)
     {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
      "what": "the trips(trip_id) index is left out again, and a build takes ten minutes instead of seconds (T4's false start)",
@@ -2496,6 +2537,11 @@ MUTATIONS = [
      "what": "1.2.7: X31: a line is drawn along a road the bus only comes in by",
      "find": "        if not only_comes_in(paths.get(r), ways, lines[r], anchor_ll, reach_km):\n            continue",
      "to": "        if True:\n            continue"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.8: 301V: a journey in that ends in the town is taken for a way out, and a false caption stays",
+     "find": "for p in way[inside:] if km_between(",
+     "to": "for p in way if km_between("},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "1.2.7: X31: a road a journey does leave by is taken for a way in, and a true caption comes off",

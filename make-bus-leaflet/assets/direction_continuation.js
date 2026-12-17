@@ -62,4 +62,15 @@ function continuationBearing(dirs, edge, drawn, bEdge, geo) {
   return best;
 }
 
-module.exports = { continuationBearing };
+/**
+ * Does the route come BACK from this stop to the middle of the sheet, whichever way it runs? Then
+ * it is a dip over the edge and not the way out, and its bearing says nothing about where the
+ * route goes: St Neots' 150 runs east to the station, back through Duck Lane and south to Tesco
+ * (17 December 2026, the sheet rooted on Market Square), and was called drawn the wrong way.
+ */
+function comesBack(dirs, stop, isCore) {
+  const calls = dirs.map(d => [d.stops, d.stops.indexOf(stop)]).filter(([, i]) => i >= 0);
+  return calls.length > 0 && calls.every(([s, i]) => s.slice(0, i).some(isCore) && s.slice(i + 1).some(isCore));
+}
+
+module.exports = { continuationBearing, comesBack };

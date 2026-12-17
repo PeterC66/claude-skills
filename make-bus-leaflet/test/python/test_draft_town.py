@@ -2137,6 +2137,11 @@ class ALoopIsDrawnByItsWayOut(unittest.TestCase):
         self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT, back], [self.OUT, None]))
         self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT, back], [self.OUT, back[:2]]))
 
+    def test_a_journey_in_that_ends_in_the_town_is_no_way_out(self):
+        """St Ives' 301V, rooted on its Bus Station: one journey in from Holywell ends there."""
+        ends_here = self.NORTH + [ANCHOR]
+        self.assertTrue(self._in(self._path(self.NORTH, self.OUT[1:]), [self.OUT, ends_here], [self.OUT, ends_here]))
+
     def test_a_route_with_no_known_way_out_is_left_alone(self):
         self.assertFalse(self._in(self._path(self.NORTH, self.OUT[1:]), [], []))
 

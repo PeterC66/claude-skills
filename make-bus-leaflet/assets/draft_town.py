@@ -79,7 +79,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.7"  # 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.8"  # 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -737,7 +737,7 @@ def stops_within(db, lat, lon, km):
         con.close()
 
 
-def checked_centre(town, ons, district, naptan, ipn, db, centres=None, page_name=None):
+def checked_centre(town, ons, district, naptan, ipn, db, centres=None, page_name=None, osm=None):
     """--ons: the ONS centroid checked against the town's name (centre_check.py).
 
     Returns ("lat,lon", answer) for the build to draw round, or prints the refusal
@@ -761,7 +761,7 @@ def checked_centre(town, ons, district, naptan, ipn, db, centres=None, page_name
     if centres and not os.path.isfile(centres):
         raise SystemExit(f"--centres: {centres!r} is not a file")
     hand = centre_check.read_hand(centres) if centres else {}
-    r = centre_check.resolve_town(naptan, page_name or town, la, lo, district, ipn, db, hand)
+    r = centre_check.resolve_town(naptan, page_name or town, la, lo, district, ipn, db, hand, osm)
     print("CENTRE " + json.dumps(r, ensure_ascii=False))
     if r["source"] == "refused":
         print(f"REFUSED (centre check) -- {r['why']}. Nothing was drafted.")
@@ -1815,7 +1815,10 @@ def only_comes_in(path, ways, way_lines, anchor_ll, reach_km):
         for a, b in zip(line or [], (line or [])[1:]):
             if _km_to_leg(at, a, b) <= WAY_KM and _bearing_gap(_bearing(*a, *b), away) < 90:
                 return False
-        beyond = [p for p in way if km_between(*anchor_ll, *p) > reach_km]
+        # Only what comes AFTER the way has been in the town is out of it: St Ives' 301V has a
+        # journey in from Holywell that ends at the Bus Station, and it is no way out.
+        inside = next((i for i, p in enumerate(way) if km_between(*anchor_ll, *p) <= reach_km), 0)
+        beyond = [p for p in way[inside:] if km_between(*anchor_ll, *p) > reach_km]
         seen = line[-1] if line else anchor_ll
         if beyond and km_between(*anchor_ll, *seen) <= reach_km and any(
                 _bearing_gap(_bearing(*anchor_ll, *p), _bearing(*anchor_ll, *at)) < WAY_DEG for p in beyond[:1]):
@@ -2731,7 +2734,7 @@ def main():
             raise SystemExit("--ons and --centre: give the ONS point to be checked, or a chosen "
                              "centre, not both")
         a.centre, answer = checked_centre(a.town, a.ons, a.district or a.region, a.naptan, a.ipn, a.db,
-                                          a.centres, a.page_name)
+                                          a.centres, a.page_name, a.osm_db)
         centre_note = f"Centre: **{answer['source']}** -- {answer['why']}."
         print(centre_note)
 
@@ -2746,6 +2749,8 @@ def main():
                 "--expiring-days", str(a.expiring_days)]
     if a.centre:
         scaffold += ["--centre", a.centre]
+    if a.ons and answer.get("stop"):
+        scaffold += ["--anchor", answer["stop"]]     # the stop the centre was chosen for, not a neighbour's busier one
     if a.serve_km is not None:
         scaffold += ["--serve-km", str(a.serve_km)]
     if a.osm_db:

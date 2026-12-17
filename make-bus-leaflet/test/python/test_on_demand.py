@@ -91,7 +91,7 @@ class LeftOff(_Feed):
 
     def test_a_zone_never_centres_the_sheet(self):
         src = census._read(bt.__file__)
-        self.assertRegex(src, r'anchor=pick_anchor\(cur,real,')
+        self.assertRegex(src, r'anchor=chosen_anchor\(cur,real,')
         self.assertRegex(src, r'real=\[s for s in stops if s\[0\] not in zones\] or stops')
 
 

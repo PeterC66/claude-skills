@@ -2539,6 +2539,11 @@ MUTATIONS = [
      "to": "        if True:\n            continue"},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "1.2.8: 301V: a journey in that ends in the town is taken for a way out, and a false caption stays",
+     "find": "for p in way[inside:] if km_between(",
+     "to": "for p in way if km_between("},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "1.2.7: X31: a road a journey does leave by is taken for a way in, and a true caption comes off",
      "find": "            if _km_to_leg(at, a, b) <= WAY_KM and _bearing_gap(_bearing(*a, *b), away) < 90:",
      "to": "            if False:"},

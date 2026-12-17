@@ -1815,7 +1815,10 @@ def only_comes_in(path, ways, way_lines, anchor_ll, reach_km):
         for a, b in zip(line or [], (line or [])[1:]):
             if _km_to_leg(at, a, b) <= WAY_KM and _bearing_gap(_bearing(*a, *b), away) < 90:
                 return False
-        beyond = [p for p in way if km_between(*anchor_ll, *p) > reach_km]
+        # Only what comes AFTER the way has been in the town is out of it: St Ives' 301V has a
+        # journey in from Holywell that ends at the Bus Station, and it is no way out.
+        inside = next((i for i, p in enumerate(way) if km_between(*anchor_ll, *p) <= reach_km), 0)
+        beyond = [p for p in way[inside:] if km_between(*anchor_ll, *p) > reach_km]
         seen = line[-1] if line else anchor_ll
         if beyond and km_between(*anchor_ll, *seen) <= reach_km and any(
                 _bearing_gap(_bearing(*anchor_ll, *p), _bearing(*anchor_ll, *at)) < WAY_DEG for p in beyond[:1]):

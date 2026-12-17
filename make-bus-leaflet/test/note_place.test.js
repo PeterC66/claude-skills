@@ -10,7 +10,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { placeNote, wrapMeasured, placeSearchedNotes, placeNotesInColumn } = require('./_engine.js').load('note_place.js');
+const { placeNote, wrapMeasured, placeSearchedNotes, placeNotesInColumn, panelLift } = require('./_engine.js').load('note_place.js');
 
 const FRAME = { x0: 6, y0: 30, x1: 196, y1: 185 };
 const hit = (b, o) => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
@@ -259,4 +259,39 @@ test('given the panel, the column runs from under the Key to above the footer, a
   assert.ok(Math.abs(yOf(out[2]) - 193) < 1e-9, 'the last line sits 2 mm above the footer plate');
   const none = placeNotesInColumn({ notes: [], panel: null, blocks: () => [], frame: FRAME, footerTop: 195, measure, esc: (s) => s, reserve: () => {}, warn: () => {} });
   assert.deepStrictEqual(none, [], 'no notes, nothing drawn');
+});
+
+// ------------------------------------------------- a Key too long for the note (busmaps Wisbech, 13 December 2026)
+// Wisbech's Key ended at 172.5 and the footer plate starts at 187.6: the three-line note needed 8.1 mm and
+// the column offered 5, so it went to the last resort and printed over the arrow, the river and "to Peterborough".
+const WIS = { text: 'Also serving Wisbech, not on this map:', size: 2.6, w: 70, then: [{ text: 'x'.repeat(50) + ' ' + 'y'.repeat(40), size: 2.4 }] };
+const panelCol = (endY, note = WIS) => {
+  const refused = [];
+  const out = placeNotesInColumn({
+    notes: [note], panel: { x: 200, x1: 290, endY }, blocks: () => [], frame: FRAME, footerTop: 187.6, measure,
+    esc: (s) => s, reserve: () => {}, warn: () => {}, refuse: (m) => refused.push(m),
+  });
+  return { out, refused };
+};
+const lift = (endY, o = {}) => panelLift({ notes: [WIS], panel: () => ({ x: 200, x1: 290, endY }), footerTop: 187.6, measure, ...o });
+
+test('a note that clears the Key by a heading\'s air goes under it, not over the map', () => {
+  const { out, refused } = panelCol(172.5);
+  assert.deepStrictEqual(refused, []);
+  assert.match(out[0], /x="200.00"/);
+  assert.ok(yOf(out[0]) >= 172.5 + 5, `the heading keeps its air under the Key, got ${yOf(out[0])}`);
+});
+
+test('panelLift says how far the Key must rise, and the note then fits exactly where it ends', () => {
+  assert.strictEqual(lift(172.5), 0, 'room enough: the Key is left alone');
+  const up = lift(176.5);
+  assert.ok(up > 3.5 && up < 5, `got ${up}`);
+  assert.strictEqual(panelCol(176.5).refused.length, 1, 'without the lift there is no room');
+  assert.strictEqual(panelCol(176.5 - up).refused.length, 0, 'with it there is');
+});
+
+test('panelLift counts every deferred note, and draws nothing to learn it when there is none', () => {
+  const one = lift(176.5), two = lift(176.5, { notes: [WIS, WIS] });
+  assert.ok(two > one + 10, `two notes need two blocks, got ${two} against ${one}`);
+  assert.strictEqual(panelLift({ notes: [], panel: () => { throw new Error('drawn'); }, footerTop: 187.6, measure }), 0);
 });

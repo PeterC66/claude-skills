@@ -136,7 +136,10 @@ function drawServicesPanel(deps) {
     IR, ICON_INK, ICON_SET,            // internalRoads stroke width; the icon style
     MINORITY,                          // minorityNotes(): the workings the line leaves out (OA-452)
     ANCHOR_ENDS = null,                // design.anchorEndsKey: {label, routes} ending at the anchor, or null
+    KEY_LIFT = 0,                      // mm the Key must rise for a note placed under it (note_place.js panelLift)
   } = deps;
+  // The frequency tiers a drawn lane uses, in config order; the Key's tier block says why it asks `order`.
+  const keyTiers = () => { const used = new Set(order.map(r=>(RJ.frequency||{})[r]).filter(Boolean)); return Object.keys(FTIER).filter(t=>used.has(t)); };
   // The anchor row is drawn only when some drawn route ends there; null otherwise.
   const AE = (ANCHOR_ENDS && ANCHOR_ENDS.routes.length) ? ANCHOR_ENDS : null;
   // ---------- right service panel ----------
@@ -781,7 +784,7 @@ function drawServicesPanel(deps) {
    * will not do. Absent the tier rows this is arithmetically the old constant, so every
    * ungated sheet stays byte-identical.
    */
-  const KROW_FIT = (()=>{
+  const keyPitch = ()=>{
     // Rows deep, not rows total: with two columns the Key is half as tall, which is the
     // point of the whole change — pitching it as if it were still one column would keep
     // compressing a Key that now has room to breathe.
@@ -794,7 +797,11 @@ function drawServicesPanel(deps) {
     if(want >= 3.6) return Math.floor(want*100)/100;
     process.stderr.write(`key: ${rows} rows need ${want.toFixed(2)}mm pitch to clear the footer plate, below the 3.6mm pictogram floor — the Key is too long for this panel. Shorten it, or move it with panelCols.keyAt.\n`);
     return 3.6;
-  })();
+  };
+  // KEY_LIFT (note_place.js panelLift): close the rows up by this much in all, so a note fits under the Key; never past the floor.
+  const KROW_FIT = (()=>{ const fit = keyPitch(), steps = KEY_PER_COL - 1 + (FTIER ? keyTiers().length + 0.5 : 0) + (AE ? 1 + (FTIER ? 0 : 0.5) : 0);
+    const want = KEY_LIFT > 0 && steps > 0 ? Math.floor((fit - KEY_LIFT/steps)*100)/100 : fit;
+    return want >= 3.6 ? want : fit; })();
   // The bottom of the panel, carried through the three blocks that can extend it.
   // Each one updates it AFTER drawing, so the value is what was actually emitted
   // rather than what the branch would have emitted had it run.
@@ -827,8 +834,7 @@ function drawServicesPanel(deps) {
      * post-dropHidden draw order, so this is the same population the lanes come from.
      * Measured across all 20 maps on 2026-08-24: High Wycombe is the only one that loses
      * a row, and it loses exactly those two. */
-    const used = new Set(order.map(r=>(RJ.frequency||{})[r]).filter(Boolean));
-    const tiers = Object.keys(FTIER).filter(t=>used.has(t));
+    const tiers = keyTiers();
     // The sample occupies exactly the pictogram's footprint (kx±2.0) and the label
     // sits at kx+4.0, so these rows share the POI rows' column and the whole Key
     // reads as one list. A longer sample crowded the label — 1.2 mm of air against

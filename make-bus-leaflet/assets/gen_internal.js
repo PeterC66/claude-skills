@@ -210,7 +210,7 @@ const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, queueSheetEn
 const TS = require(_dep('trunk_segments.js'));
 const { featureLabels, autoFeatureSiting, resiteUnderLabels } = require(_dep('feature_labels.js'));
 const { placePointer, pointerOn, inkFromSvg } = require(_dep('place_pointer.js'));
-const { placeSearchedNotes, placeNotesInColumn } = require(_dep('note_place.js'));
+const { placeSearchedNotes, placeNotesInColumn, panelLift } = require(_dep('note_place.js'));
 const { roadLabels } = require(_dep('road_labels.js'));
 // wcag.js — the three DIFFERENT questions asked with the 0.2126/0.7152/0.0722
 // coefficients, named apart (OA-135). This file asks two of them: rawLumHex for
@@ -1725,6 +1725,7 @@ function panelDeps(sink){ return {
   // design.anchorEndsKey: one Key row, the anchor's square, naming the routes that end there
   ANCHOR_ENDS: (DESIGN.anchorEndsKey===true && ANCHOR_SQ) ? { label: ANCHOR_LABEL, routes: panelOrder.filter(r=>ANCHOR_ENDS.has(r)) } : null,
 }; }
+const quietPanel = ()=>{ const say=process.stderr.write; process.stderr.write=()=>true; try { return drawServicesPanel(panelDeps(()=>{})); } finally { process.stderr.write=say; } };   // badge() still draws, with the sheet's own pen: a caller that minds puts `s` back
 reserve(197,0,297,210,'the services panel', !EXIT_IN_PANEL);
 reserve(0,0,86,26,'the title block');
 // ---- the north arrow --------------------------------------------------------
@@ -3001,8 +3002,7 @@ if(LAB){
   if(NORTH.on) NORTH.site(spotSearch, reserve, m=>process.stderr.write(m));
   if(SCALE_BAR_ON) drawScaleDevice(spotSearch);
   // A silent dry run of the panel gives its endY; the real call below repeats its stderr.
-  if(EXIT_IN_PANEL){ const say=process.stderr.write; let P=null; process.stderr.write=()=>true;
-    try { P=drawServicesPanel(panelDeps(()=>{})); } finally { process.stderr.write=say; }
+  if(EXIT_IN_PANEL){ const P=quietPanel();
     LAB.block([197,0,297,(P && P.endY!=null ? P.endY : 210)+3],'the services panel'); }
   if(process.env.DBG_LABELS) for(const r of LAB.solve()){
     console.error('  '+(r.placed?'placed':'UNPLACED').padEnd(9)
@@ -3087,7 +3087,7 @@ if(POINTER) out(POINTER.svg);                   // last on the map, so nothing p
 // The whole right-hand column is in services_panel.js: the Services list in its
 // four layouts, the pictogram Key, the frequency-tier rows and the fare note. It
 // draws through `out` and returns nothing — no name it declares is read below.
-const PANEL = drawServicesPanel(panelDeps(out));
+const PANEL = drawServicesPanel({ ...panelDeps(out), KEY_LIFT: panelLift({ notes:NOTES_LATER, panel:()=>{ const drawn=s; try { return quietPanel(); } finally { s=drawn; } }, footerTop:FOOTER_PLATE_TOP, measure:(ln,z)=>FONT.textWidth(ln,z,false) }) });
 placeNotesInColumn({ notes:NOTES_LATER, panel:PANEL, blocks:whatBlocksInk, frame:{x0:MX0,y0:MY0,x1:MX1,y1:MY1}, footerTop:FOOTER_PLATE_TOP, esc, reserve, refuse, measure:(ln,z)=>FONT.textWidth(ln,z,false), warn:m=>process.stderr.write(m) }).forEach(out);   // the frame had no room: under the Key (note_place.js)
 
 /* ---- THE NUMBERED PLACE INDEX (2026-08-30, OA-078) -------------------------

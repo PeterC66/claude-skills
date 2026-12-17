@@ -2353,6 +2353,47 @@ MUTATIONS = [
      "find": "    if centres and not os.path.isfile(centres):",
      "to": "    centres = centres if centres and os.path.isfile(centres) else None\n    if False:"},
 
+    # Rule 8, where the buses meet, and the stop that goes with the centre (17 December 2026).
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a stand on the main road is the centre whatever OpenStreetMap says, so a village is drawn round its bypass",
+     "find": "    elif not (near <= NODE_KM and near <= round(far - NODE_GAIN_KM, 2)):",
+     "to": "    elif False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a place OpenStreetMap does not have near is moved on the bus count alone",
+     "find": "    elif not node:\n        m[\"stays\"]",
+     "to": "    elif False:\n        m[\"stays\"]"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a town is moved to a hub that loses most of its routes",
+     "find": "    elif (now < 2 <= was) or now <= 0.67 * was:",
+     "to": "    elif False:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "any bus makes a hub, so a Saturday market bus moves the town",
+     "find": "        if n >= REGULAR_CALLS and len(ran[(stop, route)]) >= REGULAR_DAYS:",
+     "to": "        if n:"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "the feed's first week is read whatever runs in it, so a feed of Boxing Day moves every centre back",
+     "find": "    _n, calls, ran = next(w for w in weeks if w[0] >= FULL_WEEK * most)",
+     "to": "    _n, calls, ran = weeks[0]"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a shop of the town's name counts as the town's place",
+     "find": "        if t.get(\"place\") in NODE_KINDS and",
+     "to": "        if"},
+
+    {"suite": "test_centre_check.py", "file": "centre_check.py",
+     "what": "a hand centre keeps the rule's stop, so the sheet is rooted off the point the person chose",
+     "find": "    out.pop(\"stop\", None)",
+     "to": "    pass"},
+
+    {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
+     "what": "the chosen stop is not the root, so Caversham is drawn round Reading station",
+     "find": "        if got: return got\n",
+     "to": ""},
+
     # national_feed_build.py -- the one bus database per feed version (buses-data plan, stage B, 1 Dec 2026)
     {"suite": "test_national_feed_build.py", "file": "national_feed_build.py",
      "what": "the trips(trip_id) index is left out again, and a build takes ten minutes instead of seconds (T4's false start)",

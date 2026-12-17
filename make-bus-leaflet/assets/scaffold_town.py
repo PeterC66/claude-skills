@@ -48,6 +48,7 @@ def main():
     ap.add_argument("town")
     ap.add_argument("--region",default="Cambridgeshire")
     ap.add_argument("--centre")
+    ap.add_argument("--anchor",default=None,help="passed to bootstrap_town.py: the stop to root the sheet on")
     ap.add_argument("--radius-km",type=float,default=1.6)
     ap.add_argument("--expiring-days",type=int,default=28,
                     help="passed to bootstrap_town.py (A5): drop a service whose GTFS "
@@ -90,6 +91,7 @@ def main():
           "--region", a.region, "--radius-km", str(a.radius_km),
           "--expiring-days", str(a.expiring_days), "--db", a.db, "--out", s1]
     if a.centre: boot += ["--centre", a.centre]
+    if a.anchor: boot += ["--anchor", a.anchor]
     if a.serve_km is not None: boot += ["--serve-km", str(a.serve_km)]
     if a.osm_db: boot += ["--osm-db", a.osm_db]
     if a.offline: boot += ["--offline"]

@@ -166,6 +166,27 @@ def pick_anchor(cur, stops, centre=None, radius_km=None):
     served={}
     for sid,route in pairs: served.setdefault(sid,set()).add(route)
     meta={s[0]:s for s in stops}
+    rows,stands,dist=_rank_groups(served,meta,centre)
+    pool=rows
+    if centre is not None and radius_km:
+        pool=[r for r in rows if dist(r[0])<=radius_km/2] or rows
+    sid,n,named=_prefer_named(pool,meta)
+    m=meta[sid]
+    return {"atco":sid,"name":m[1],"routes":n,"lat":m[2],"lon":m[3],
+            "namedStation":named,"stands":stands[sid]}
+
+def rank_hubs(stops, served, centre, reach_km):
+    """The same choice for centre_check.py's rule 8, which counts routes its own way: (the hub of
+    these stops, the busiest of them within reach_km of the centre or None). `served` is
+    {stop: its routes}, and a stop missing from it has none."""
+    meta={s[0]:s for s in stops if served.get(s[0])}
+    rows,_stands,dist=_rank_groups({s:set(served[s]) for s in meta},meta,centre)
+    def row(sid,n): return {"atco":sid,"name":meta[sid][1],"lat":meta[sid][2],"lon":meta[sid][3],"routes":n}
+    sid,n,_named=_prefer_named(rows,meta)
+    return row(sid,n), next((row(*r) for r in rows if round(dist(r[0]),2)<=reach_km),None)
+
+def _rank_groups(served, meta, centre):
+    """Stand groups best first, [(stop, routes)], with {stop: stands} and the distance used."""
     def dist(sid):
         if centre is None: return 0.0
         return _km(centre[0],centre[1],meta[sid][2],meta[sid][3])
@@ -184,18 +205,24 @@ def pick_anchor(cur, stops, centre=None, radius_km=None):
     # make an interchange: two are the two sides of a street, and preferring the
     # pair moved Chard's anchor off Boden Street to St Mary's Church.
     def hub(k): return k if k>=3 else 1
-    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]
-    pool=rows
-    if centre is not None and radius_km:
-        pool=[r for r in rows if dist(r[0])<=radius_km/2] or rows
+    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))],stands,dist
+
+def _prefer_named(pool, meta):
+    """(stop, routes, was it preferred for its name) from groups ranked best first."""
     STN=re.compile(r"bus\s*st(?:atio)?n|interchange|bus\s*stn", re.I)
     # candidates named like a station, with at least half the pool's max route count
     nmax=pool[0][1]
     named=[(sid,n) for sid,n in pool if STN.search(meta[sid][1] or "") and n>=max(2,nmax*0.5)]
-    sid,n=(named[0] if named else pool[0])
-    m=meta[sid]
-    return {"atco":sid,"name":m[1],"routes":n,"lat":m[2],"lon":m[3],
-            "namedStation":bool(named),"stands":stands[sid]}
+    return (*(named[0] if named else pool[0]),bool(named))
+
+def chosen_anchor(cur, stops, atco, centre, radius_km):
+    """The stop the centre check or a person chose (--anchor), or pick_anchor's when there is none,
+    or when no bus calls at it any more: a hand file outlives a bus stop."""
+    if atco:
+        got=pick_anchor(cur,[s for s in stops if s[0]==atco]) if any(s[0]==atco for s in stops) else None
+        if got: return got
+        print(f"  WARNING: the chosen root stop {atco} has no bus in this feed, so the build picks one")
+    return pick_anchor(cur,stops,centre,radius_km)
 
 STAND_KM=0.15
 # "Stand A", "Bay 12", "Setdown Stand Z", "Stance 3" at the END of a stop name (naptan_build.py STAND_RE)
@@ -566,6 +593,9 @@ def main():
     ap.add_argument("town")
     ap.add_argument("--region",default="Cambridgeshire")
     ap.add_argument("--centre",help="override geocode: 'lat,lon'")
+    ap.add_argument("--anchor",default=None,
+                    help="the ATCO code of the stop to root the sheet on, chosen with the centre; "
+                         "without it, or when no bus calls there, pick_anchor chooses")
     ap.add_argument("--radius-km",type=float,default=1.6)
     ap.add_argument("--expiring-days",type=int,default=28,
                     help="A5: drop a service whose GTFS registration ends within this "
@@ -617,7 +647,7 @@ def main():
     zones=on_demand.area_stops(cur)
     real=[s for s in stops if s[0] not in zones] or stops
     prefixes,prefix_counts=dominant_prefixes(real)
-    anchor=pick_anchor(cur,real,(geo["lat"],geo["lon"]),a.radius_km)
+    anchor=chosen_anchor(cur,real,a.anchor,(geo["lat"],geo["lon"]),a.radius_km)
     # SERVICES FROM EVERY STOP WITHIN REACH, not from the dominant ATCO blocks. The
     # blocks are an authority's filing system: Saffron Walden's 51 stops within 1 km
     # carry 29 nine-character prefixes, and with services read off the one block

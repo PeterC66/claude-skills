@@ -102,7 +102,7 @@ const DESIGN = D.design || {};
 // printSafe: keep drawn content this many mm from the trim. `false` => today's
 // geometry exactly; absent => 5. See footer.js's header.
 const PSAFE = DESIGN.printSafe === false ? null : (DESIGN.printSafe != null ? +DESIGN.printSafe : 5);
-const { W, H, svgOpen, draftWatermark, DRAFT_SOURCES_NOTE, publicSheet } = require(_dep('page.js'));
+const { W, H, svgOpen, draftWatermark, DRAFT_SOURCES_NOTE, publicSheet, titleSize } = require(_dep('page.js'));
 // Footer options and notes are hoisted to the top because the PLATE TOP has to be
 // known before any page furniture is placed, and design.sheetUrl/sheetQr can move
 // it. gen_internal.js has always computed this early for exactly that reason; this
@@ -289,7 +289,7 @@ function townNode(x,y,label,h=11,timeLabel,at){
 out(svgOpen(W, H));
 out(`<rect width="${W}" height="${H}" fill="#ffffff"/>`);
 const TITLE_COL = D.titleColor || Object.values(C)[0] || '#444';
-out(`<text x="10" y="17" font-family="Arial" font-weight="bold" font-size="11" fill="${TITLE_COL}">Buses from ${esc(D.town)} to nearby places</text>`);
+out(`<text x="10" y="17" font-family="Arial" font-weight="bold" font-size="${titleSize(FONT, `Buses from ${D.town} to nearby places`, 10, W-10)}" fill="${TITLE_COL}">Buses from ${esc(D.town)} to nearby places</text>`);
 out(`<text x="10" y="24" font-family="Arial" font-size="5" fill="#444">(from ${esc(D.validFrom)})</text>`);
 
 // ---- hub + radial spokes ----------------------------------------------------

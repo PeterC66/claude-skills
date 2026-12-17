@@ -439,7 +439,9 @@ function checkPanelNoSpoke(b) {
   const onSpoke = new Set(X.spokeBadges.map(s => s.label));
   const findings = [];
   for (const row of rows) {
-    const dests = destinationsOf(row.desc);
+    // "Winstanley Park – Worthington" names no way OUT: it is a bus that only comes in
+    // (draft_town.py title_facts), and a sheet of buses FROM the town must not draw it.
+    const dests = destinationsOf(row.desc).filter(d => d !== (b.routes && b.routes.town));
     if (!dests.length) continue;
     const chain = b.full && (b.full[row.route] || Object.entries(b.full).find(([k]) => k.toUpperCase() === row.route.toUpperCase())?.[1]);
     const dists = stopsOf(chain).flat().filter(a => b.ll[a]).map(a => km(anc, b.ll[a]));

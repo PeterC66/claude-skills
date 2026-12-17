@@ -478,7 +478,7 @@ const atco2ll = readJson(dir, 'atco2ll.json', false);
 let pathsFile = readJson(dir, 'routes_paths.json', false);
 const cfg = readJson(dir, 'intown_cfg.json', false);
 const palette = readJson(dir, 'palette.json', false);
-const routesJson = readStageJson(dir, 'routes.json', ['S3']);
+let routesJson = readStageJson(dir, 'routes.json', ['S3']);
 
 /*
  * P — the POI load, measured through the ENGINE'S OWN selection module rather
@@ -551,7 +551,14 @@ const cfgFamilies = (key, mapKey) => {
     .filter(g => g.length > 1 && g.every(r => paths[k(r)]));
 };
 
-// rung 1 — internalCorridors: members become ONE drawn line.
+// rung 1 — internalCorridors: members become ONE drawn line. `--corridors <file>` gives
+// the same {lead: [members]} before there is a routes.json to read it from: draft_town.py
+// scores S2, and S3 is where it would write the families it has already decided to draw as
+// one line. A configured routes.json wins.
+const corridorsFile = opt('corridors', null);
+if (corridorsFile && !(routesJson && routesJson.internalCorridors)) {
+  routesJson = Object.assign({}, routesJson, { internalCorridors: JSON.parse(fs.readFileSync(corridorsFile, 'utf8')) });
+}
 const cfgCorr = cfgFamilies('internalCorridors');
 let cfgCorrMembers = null;
 if (cfgCorr.length) {

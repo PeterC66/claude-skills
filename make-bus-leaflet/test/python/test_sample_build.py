@@ -266,6 +266,11 @@ class Inputs(unittest.TestCase):
         self.assertIn("osm.osmBase unknown", err)
         self.assertFalse(os.path.exists(os.path.join(self.root, "runs.json")))
 
+    def test_a_hand_file_that_is_not_there_is_refused_before_anything_is_built(self):
+        code, err = self.run_quiet(self.args("--centres", os.path.join(self.root, "absent.csv")))
+        self.assertEqual(code, 2)
+        self.assertIn("--centres", err)
+
     def test_a_resume_on_other_data_is_refused(self):
         rec = self.record()
         rec["ons"]["sha256"] = "0" * 64

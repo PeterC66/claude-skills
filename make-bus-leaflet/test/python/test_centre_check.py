@@ -17,6 +17,12 @@ samples met:
   * Midford -- "Midford" and "Midford Town Centre" both exist: the Town Centre child wins.
   * Bigtown -- 121 stops spread over 7 km (Nuneaton's shape): centred on its bus station,
     2 km from a centroid that agreed with the name; with no bus database, reported and kept.
+  * King's Holt -- NaPTAN files it as "Kings Holt" (King's Lynn, Newcastle-under-Lyme): found.
+  * Newton-le-Wood -- the exact name is another district's, the town's own is "Newton Le Wood"
+    (Newton-le-Willows): moved there, not refused.
+  * Stray-on-Wold -- the only match is a two-stop locality (Newark-on-Trent): not taken.
+  * Far-Holt -- the only match is in another district: not taken.
+  * Twin-Holt -- the exact name is usable, so the bigger looser match is not looked at.
 
 0.009 degrees of latitude is very nearly 1 km.
 """
@@ -49,6 +55,13 @@ STOPS = (
     + _cluster("OAK", "Oakley", 52.3, 0.0) + _cluster("FAR", "Farton", 52.39, 0.0)
     + _cluster("ROD", "Roadside", 52.45, 0.0) + _cluster("MID", "Midford", 52.43, 0.0)
     + _cluster("MTC", "Midford Town Centre", 52.475, 0.0)
+    + _cluster("KNE", "Kingsneighbour", 53.0, 0.0) + _cluster("KIN", "Kings Holt", 53.018, 0.0, 12)
+    + _cluster("WNE", "Woodneighbour", 53.1, 0.0) + _cluster("WNO", "Newton-le-Wood", 53.127, 0.0, 12)
+    + _cluster("WYE", "Newton Le Wood", 53.082, 0.0, 12)
+    + _cluster("SNE", "Strayneighbour", 53.2, 0.0) + _cluster("STR", "Stray On Wold", 53.218, 0.0, 2)
+    + _cluster("FNE", "Farneighbour", 53.3, 0.0) + _cluster("FHO", "Far Holt", 53.327, 0.0, 12)
+    + _cluster("TNE", "Twinneighbour", 53.4, 0.0) + _cluster("TEX", "Twin-Holt", 53.418, 0.0)
+    + _cluster("TLO", "Twin Holt", 53.382, 0.0, 12)
     # Bigtown: an 11 x 11 grid 0.006 degrees (about 0.67 km) apart, centred on the ONS point
     + [(f"BIG{i:02d}{j:02d}", f"Bigtown Road {i}-{j}", "BIG", "Bigtown", 52.6 + 0.006 * (i - 5),
         0.5 + 0.0098 * (j - 5)) for i in range(11) for j in range(11)]
@@ -58,7 +71,10 @@ STOPS = STOPS + [HUB]
 
 IPN = [(52.0, 0.0, NORTH), (52.1, 0.0, NORTH), (52.118, 0.0, NORTH), (52.15, 0.0, NORTH),
        (52.2, 0.0, NORTH), (52.2276, 0.0, OTHER), (52.3, 0.0, NORTH), (52.39, 0.0, NORTH),
-       (52.45, 0.0, NORTH), (52.6, 0.5, NORTH)]
+       (52.45, 0.0, NORTH), (52.6, 0.5, NORTH),
+       (53.0, 0.0, NORTH), (53.018, 0.0, NORTH), (53.082, 0.0, NORTH), (53.1, 0.0, NORTH),
+       (53.127, 0.0, OTHER), (53.2, 0.0, NORTH), (53.218, 0.0, NORTH), (53.3, 0.0, NORTH),
+       (53.327, 0.0, OTHER), (53.382, 0.0, NORTH), (53.4, 0.0, NORTH), (53.418, 0.0, NORTH)]
 
 
 def _fixtures(d):
@@ -170,6 +186,57 @@ class CentreCheck(unittest.TestCase):
         self.assertNotIn("hub", r)
         self.assertNotIn("large", r)
 
+    def test_a_name_spelt_without_its_apostrophe_is_found(self):
+        r = self.resolve("King's Holt", 53.0006, 0.0)
+        self.assertEqual((r["source"], r["nameCentre"]["code"]), ("name", "KIN"))
+        self.assertTrue(r["looseName"])
+
+    def test_a_name_whose_exact_match_is_elsewhere_is_found_by_the_other_spelling(self):
+        r = self.resolve("Newton-le-Wood", 53.1006, 0.0)
+        self.assertEqual((r["source"], r["nameCentre"]["code"]), ("name", "WYE"))
+
+    def test_a_stray_two_stop_match_is_not_the_town(self):
+        r = self.resolve("Stray-on-Wold", 53.2006, 0.0)
+        self.assertEqual((r["source"], r["centre"], r["why"]),
+                         ("ons", [53.2006, 0.0], "no NaPTAN locality of this name"))
+
+    def test_the_looser_match_must_be_known_to_be_in_the_district(self):
+        self.assertEqual(self.resolve("Far-Holt", 53.3006, 0.0)["source"], "ons")
+        r = cc.resolve(self.naptan, "King's Holt", 53.0006, 0.0, None, self.ipn, None)
+        self.assertEqual(r["source"], "ons")
+
+    def test_a_usable_exact_match_is_never_passed_over_for_a_looser_one(self):
+        r = self.resolve("Twin-Holt", 53.4006, 0.0)
+        self.assertEqual(r["nameCentre"]["code"], "TEX")
+        self.assertNotIn("looseName", r)
+
+    def town(self, full_name, lat, lon, **rows):
+        hand = {k.replace("_", " "): v for k, v in rows.items()}
+        return cc.resolve_town(self.naptan, full_name, lat, lon, NORTH, self.ipn, self.gtfs, hand)
+
+    def test_a_centre_chosen_by_hand_beats_the_rule_and_keeps_its_answer(self):
+        r = self.town("Movesby", 52.1006, 0.0, Movesby={"lat": "52.1006", "lon": "0.001", "why": "where the buses are"})
+        self.assertEqual((r["source"], r["centre"]), ("hand", [52.1006, 0.001]))
+        self.assertIn("where the buses are", r["why"])
+        self.assertEqual(r["ruleAnswer"]["source"], "name")
+
+    def test_a_refused_town_is_given_its_centre_and_its_own_stops(self):
+        r = self.town("Farton", 52.3006, 0.0, Farton={"lat": "52.39", "lon": "0", "why": "its high street"})
+        self.assertEqual((r["source"], r["ruleAnswer"]["source"]), ("hand", "refused"))
+        self.assertEqual(r["nameCentre"]["stops"], 5)
+
+    def test_the_hand_file_is_read_by_the_full_name(self):
+        row = {"lat": "52.0", "lon": "0.0", "why": "x"}
+        self.assertEqual(self.town("Movesby (Northshire)", 52.1006, 0.0, Movesby=row)["source"], "name")
+
+    def test_a_hand_centre_with_no_reason_is_refused(self):
+        p = os.path.join(self.tmp.name, "noreason.csv")
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("code,name,lat,lon,why\nE1,Movesby,52.1,0.0, \n")
+        with self.assertRaises(ValueError) as cm:
+            cc.read_hand(p)
+        self.assertIn("Movesby", str(cm.exception))
+
 
 class DraftTownChecksItsCentre(unittest.TestCase):
     """draft_town.py --ons: the check runs before the scaffold, and a refusal writes nothing."""
@@ -183,10 +250,10 @@ class DraftTownChecksItsCentre(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def call(self, town, ons):
+    def call(self, town, ons, *more):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            got = dt.checked_centre(town, ons, NORTH, self.naptan, self.ipn, self.gtfs)
+            got = dt.checked_centre(town, ons, NORTH, self.naptan, self.ipn, self.gtfs, *more)
         return got, buf.getvalue()
 
     def test_a_moved_centre_is_what_the_build_draws_round(self):
@@ -203,6 +270,18 @@ class DraftTownChecksItsCentre(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             self.call("Hardwick", "52.2006,0.0")
         self.assertEqual(cm.exception.code, 1)
+
+    def test_a_refused_place_with_a_centre_chosen_by_hand_is_drawn_round_it(self):
+        p = os.path.join(self.tmp.name, "hand.csv")
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write('code,name,lat,lon,why\nE1,Hardwick (Northshire),52.2276,0.0,"its green, by the pond"\n')
+        (centre, answer), _ = self.call("Hardwick", "52.2006,0.0", p, "Hardwick (Northshire)")
+        self.assertEqual((centre, answer["source"]), ("52.2276,0.0", "hand"))
+
+    def test_a_hand_file_that_is_not_there_stops_the_build(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.call("Movesby", "52.1006,0.0", os.path.join(self.tmp.name, "absent.csv"))
+        self.assertIn("--centres", str(cm.exception))
 
     def test_a_missing_register_stops_the_build_rather_than_skipping_the_check(self):
         with self.assertRaises(SystemExit) as cm:

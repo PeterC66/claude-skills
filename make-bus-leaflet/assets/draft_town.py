@@ -78,7 +78,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.4"  # 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.5"  # 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -708,7 +708,7 @@ def stops_within(db, lat, lon, km):
         con.close()
 
 
-def checked_centre(town, ons, district, naptan, ipn, db):
+def checked_centre(town, ons, district, naptan, ipn, db, centres=None, page_name=None):
     """--ons: the ONS centroid checked against the town's name (centre_check.py).
 
     Returns ("lat,lon", answer) for the build to draw round, or prints the refusal
@@ -716,7 +716,11 @@ def checked_centre(town, ons, district, naptan, ipn, db):
     trial's drivers recorded such a place without one, and a folder holding only
     a refusal would read to status.js as a town. The answer is printed as one
     `CENTRE {json}` line, which is what a driver records. The bracketed suffix of a
-    sample's name ("Tye Green (Colchester)") is not part of the name NaPTAN knows."""
+    sample's name ("Tye Green (Colchester)") is not part of the name NaPTAN knows.
+
+    --centres: a town listed there by its full name (--page-name) is drawn round the point a
+    person chose, whatever the check says. A file named and not there stops the build: the town
+    would otherwise be drawn, or refused, on the answer the file exists to correct."""
     la, lo = [float(x) for x in ons.split(",")]
     if not (naptan and os.path.isfile(naptan)):
         raise SystemExit(f"--ons: the NaPTAN register {naptan!r} is not a file, and the centre "
@@ -725,8 +729,10 @@ def checked_centre(town, ons, district, naptan, ipn, db):
         print(f"  centre check: no ONS index at {ipn!r}, so a same-name locality is not "
               f"tested for its district")
         ipn = None
-    name = re.sub(r"\s*\(.*\)", "", town).strip()
-    r = centre_check.resolve(naptan, name, la, lo, district, ipn, db)
+    if centres and not os.path.isfile(centres):
+        raise SystemExit(f"--centres: {centres!r} is not a file")
+    hand = centre_check.read_hand(centres) if centres else {}
+    r = centre_check.resolve_town(naptan, page_name or town, la, lo, district, ipn, db, hand)
     print("CENTRE " + json.dumps(r, ensure_ascii=False))
     if r["source"] == "refused":
         print(f"REFUSED (centre check) -- {r['why']}. Nothing was drafted.")
@@ -2372,6 +2378,9 @@ def main():
     ap.add_argument("--feed-lacks", default=None,
                     help="busmaps towns/feed-lacks.json: the buses the feed lacks that buses-data's "
                          "service-facts register knows, keyed by --page-name; printed as a map note")
+    ap.add_argument("--centres", default=None,
+                    help="with --ons: busmaps towns/centres-by-hand.csv, the towns whose centre a person "
+                         "chose, keyed by --page-name; such a town is drawn round that point")
     ap.add_argument("--page-name", default=None,
                     help="the place's catalogue name, bracketed district included, from which the "
                          "public page address on the sheet is made (public_page); defaults to the town")
@@ -2402,7 +2411,8 @@ def main():
         if a.centre:
             raise SystemExit("--ons and --centre: give the ONS point to be checked, or a chosen "
                              "centre, not both")
-        a.centre, answer = checked_centre(a.town, a.ons, a.district or a.region, a.naptan, a.ipn, a.db)
+        a.centre, answer = checked_centre(a.town, a.ons, a.district or a.region, a.naptan, a.ipn, a.db,
+                                          a.centres, a.page_name)
         centre_note = f"Centre: **{answer['source']}** -- {answer['why']}."
         print(centre_note)
 

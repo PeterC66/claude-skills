@@ -75,6 +75,9 @@ const MEANINGLESS = /\bnames nothing\b|\bhas no geometry\b/i;
 // is the precondition OA-065 named. tools/prove-red-build-log.js is the proof it
 // can still go red.
 const OVERFLOWED = /\bunder the footer plate\b|\binside\/near the footer plate\b|\btoo long for this panel\b|\bpast the frame edge\b/i;
+// A note drawn ON the map for want of anywhere clear (note_place.js drawFallback): what is under it cannot
+// be read. WARN until busmaps published Wisbech's over "to Peterborough" (13 December 2026).
+const OVERPRINTED = /\bover whatever is there\b/i;
 // A generator that DIED. Every rule above is a text rule and an uncaught exception
 // is not phrased like a guard, so before 2026-08-28 a stack trace scored WARN —
 // the mildest verdict this file has, for the one outcome where no sheet exists at
@@ -94,7 +97,7 @@ function severity(line) {
   // FIRST, and this order is load-bearing: a measurement's payload is arbitrary
   // text and may legitimately contain any of the phrases below.
   if (MEASURED.test(String(line))) return 'MEASURED';
-  return (REFUSED.test(line) || MEANINGLESS.test(line) || OVERFLOWED.test(line)
+  return (REFUSED.test(line) || MEANINGLESS.test(line) || OVERFLOWED.test(line) || OVERPRINTED.test(line)
           || CRASHED.test(line) || OFF_CHAIN.test(line)) ? 'BLOCKING' : 'WARN';
 }
 

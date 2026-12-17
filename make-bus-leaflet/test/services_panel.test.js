@@ -617,3 +617,16 @@ test('the anchor row sits below the line-weight rows, not on them', () => {
   const yOf = (words) => +new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${words}</text>`).exec(svg)[1];
   assert.ok(yOf('1 starts and finishes here') > yOf('Limited — check times') + 2, 'below the last tier row, a row apart');
 });
+
+// ------------------------------------------------- KEY_LIFT: the Key closes up for a note under it (busmaps Wisbech)
+const POIS8 = ['shop', 'gp', 'pharmacy', 'hospital', 'library', 'museum', 'theatre', 'cinema'].map((cat) => ({ cat }));
+test('KEY_LIFT raises the end of the Key by at least what was asked, and no row is lost', () => {
+  const plain = run({ pois: POIS8 }), up = run({ pois: POIS8, KEY_LIFT: 2 });
+  assert.ok(up.ret.endY <= plain.ret.endY - 2, `${plain.ret.endY} -> ${up.ret.endY}`);
+  assert.strictEqual(up.lines.length, plain.lines.length);
+  assert.strictEqual(run({ pois: POIS8, KEY_LIFT: 0 }).svg, plain.svg, 'nothing asked, nothing moved');
+});
+test('KEY_LIFT never sets the pictograms closer than 3.6 mm: past that the Key is left as it was', () => {
+  const plain = run({ pois: POIS8 }), up = run({ pois: POIS8, KEY_LIFT: 9 });
+  assert.strictEqual(up.svg, plain.svg);
+});

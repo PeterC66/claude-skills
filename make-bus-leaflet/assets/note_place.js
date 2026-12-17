@@ -176,8 +176,10 @@ function drawRows(d, x, y, rows, boxes) {
 /*
  * drawFallback(d, n) -> [svg <text> strings]: the last resort, a note with nowhere clear to go.
  * Drawn rather than dropped, because a reader who loses a fact has nothing to say so; and REFUSED
- * (d.refuse, strict_guards.js) where the caller passes it, so an unattended build stops instead
- * of publishing a sheet with a note over other ink.
+ * (d.refuse, strict_guards.js) where the caller passes it. THE WORDS "over whatever is there" STOP THE
+ * BUILD: build_log.js reads them as BLOCKING. refuse() alone did not, because it is the exit code only
+ * under STRICT_GUARDS, which no draft sets, so busmaps published Wisbech's sheet with the note over
+ * "to Peterborough" (13 December 2026).
  *
  * WITH NO `near` THE BLOCK'S LAST LINE SITS ON THE FOOTER'S EDGE, not its first. It used to put the
  * FIRST baseline at footerTop - 2 and run the rest downward, so every line after the heading went
@@ -194,6 +196,35 @@ function drawFallback(d, n) {
     + x.toFixed(1) + ',' + y.toFixed(1) + ' over whatever is there. Shorten it, or give it x and y.';
   if (typeof d.refuse === 'function') d.refuse(msg); else d.warn(msg + NL);
   return drawRows(d, x, y, rows, boxes);
+}
+
+const COLUMN_GAP = 5;   // mm between the Key's last row and the column's first baseline: 2.5 mm of clear air over a 2.6 mm heading
+// The note's width and rows in a column this wide: one calculation, for the room asked and the note drawn.
+function columnRows(d, n, colW) {
+  const sz = n.size || 2.4, width = Math.min(n.w != null ? n.w : Infinity, colW);
+  return { width, rows: layoutRows({ text: n.text, size: sz, lineGap: n.lineGap || sz * 1.35, color: n.color || '#333', then: n.then, measure: d.measure }, width) };
+}
+
+/*
+ * panelLift(deps) -> mm the Key must rise for the deferred notes to fit under it, 0 when they already do.
+ *   notes       the notes placeSearchedNotes put in `later` (none: 0, and `panel` is not called)
+ *   panel()     a silent dry run of the Services panel, returning what drawServicesPanel returns
+ *   footerTop, measure   as for placeSearchedNotes
+ * services_panel.js takes the answer as KEY_LIFT and closes the Key's rows up by it, down to their
+ * 3.6 mm floor. Why it exists: busmaps' Wisbech, 13 December 2026. Twelve services and a full Key left
+ * 4 mm for a note that needs 8, so the note went to the last resort and was printed over the north
+ * arrow, the River Nene and "to Peterborough", while the Key's rows stood 0.8 mm looser than they need.
+ */
+function panelLift(d) {
+  if (!d.notes || !d.notes.length) return 0;
+  const p = d.panel();
+  if (!p || p.endY == null) return 0;
+  let need = COLUMN_GAP + 0.01;
+  d.notes.forEach((n, i) => {
+    const { rows } = columnRows(d, n, p.x1 - p.x);
+    need += rows[rows.length - 1].dy + (i ? rows[0].size + 1 + PAD + 0.5 : 0);   // a further note clears the one below it
+  });
+  return Math.max(0, p.endY + need - (d.footerTop - 2));
 }
 
 /*
@@ -217,7 +248,6 @@ function drawFallback(d, n) {
  * 4 December 2026) found no clear ground on the map and was drawn under the footer plate, while the
  * paper under its Key was empty.
  */
-const COLUMN_GAP = 8;   // mm between the Key's last row and the column's first baseline
 function placeNotesInColumn(d) {
   const out = [];
   if (!d.notes || !d.notes.length) return out;
@@ -226,9 +256,7 @@ function placeNotesInColumn(d) {
     ? { x0: p.x, x1: p.x1, top: p.endY + COLUMN_GAP, bottom: d.footerTop - 2 }
     : { x0: 0, x1: 0, top: 1, bottom: 0 });
   for (const n of d.notes) {
-    const sz = n.size || 2.4, lineGap = n.lineGap || sz * 1.35;
-    const width = Math.min(n.w != null ? n.w : Infinity, d.column.x1 - d.column.x0);
-    const rows = layoutRows({ text: n.text, size: sz, lineGap, color: n.color || '#333', then: n.then, measure: d.measure }, width);
+    const { width, rows } = columnRows(d, n, d.column.x1 - d.column.x0);
     const x = d.column.x0, last = rows[rows.length - 1].dy;
     let placed = null;
     for (let y = d.column.bottom - last; y >= d.column.top; y -= 0.5) {
@@ -243,4 +271,4 @@ function placeNotesInColumn(d) {
   return out;
 }
 
-module.exports = { placeNote, wrapMeasured, noteInk, placeSearchedNotes, placeNotesInColumn, drawFallback };
+module.exports = { placeNote, wrapMeasured, noteInk, placeSearchedNotes, placeNotesInColumn, panelLift, drawFallback };

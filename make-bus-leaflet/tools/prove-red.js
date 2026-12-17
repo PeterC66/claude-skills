@@ -1736,8 +1736,8 @@ const MUTATIONS = [
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the tier rows are counted off the frequency block again, so a sheet explains a weight no drawn lane uses',
-    find: "    const used = new Set(order.map(r=>(RJ.frequency||{})[r]).filter(Boolean));",
-    to: "    const used = new Set(Object.values(RJ.frequency||{}));" },
+    find: "const used = new Set(order.map(r=>(RJ.frequency||{})[r]).filter(Boolean));",
+    to: "const used = new Set(Object.values(RJ.frequency||{}));" },
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the not-shown note loses its short fallback, so a row one word too long says nothing at all',
@@ -2272,8 +2272,8 @@ const MUTATIONS = [
   // classifies on a prefix, and both of its neighbours are phrase rules.
   { suite: 'build_log.test.js', file: 'build_log.js',
     what: 'the phrase rules are consulted before the measurement prefix, so a measurement whose payload says "not drawn" is filed as a refusal and blocks the build',
-    find: "  if (MEASURED.test(String(line))) return 'MEASURED';\n  return (REFUSED.test(line) || MEANINGLESS.test(line) || OVERFLOWED.test(line)\n          || CRASHED.test(line) || OFF_CHAIN.test(line)) ? 'BLOCKING' : 'WARN';",
-    to: "  const base = (REFUSED.test(line) || MEANINGLESS.test(line) || OVERFLOWED.test(line)\n          || CRASHED.test(line) || OFF_CHAIN.test(line)) ? 'BLOCKING' : 'WARN';\n  return base === 'WARN' && MEASURED.test(String(line)) ? 'MEASURED' : base;" },
+    find: "  if (MEASURED.test(String(line))) return 'MEASURED';\n  return (REFUSED.test(line) || MEANINGLESS.test(line) || OVERFLOWED.test(line) || OVERPRINTED.test(line)\n          || CRASHED.test(line) || OFF_CHAIN.test(line)) ? 'BLOCKING' : 'WARN';",
+    to: "  const base = (REFUSED.test(line) || MEANINGLESS.test(line) || OVERFLOWED.test(line) || OVERPRINTED.test(line)\n          || CRASHED.test(line) || OFF_CHAIN.test(line)) ? 'BLOCKING' : 'WARN';\n  return base === 'WARN' && MEASURED.test(String(line)) ? 'MEASURED' : base;" },
 
   { suite: 'build_log.test.js', file: 'build_log.js',
     what: 'the measurement pattern loses its start anchor, so any message merely CONTAINING "measure:" is reclassified as a number and stops being read as a fault',
@@ -3418,6 +3418,27 @@ const MUTATIONS = [
     what: 'the ink probe counts only routes again, so a note is parked on the river',
     find: "w >= 1.2 && stroke !== 'none' && !pale.has(stroke)",
     to: "w >= 1.2 && stroke === '#route' && !pale.has(stroke)" },
+
+  // A Key too long for the note (busmaps Wisbech, 13 December 2026): it closes up, and the last resort blocks.
+  { suite: 'note_place.test.js', file: 'note_place.js',
+    what: 'the Key is never asked to rise, so a full panel sends the note over the map',
+    find: "  return Math.max(0, p.endY + need - (d.footerTop - 2));",
+    to: "  return 0;" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: 'the Key closes up past its 3.6 mm floor, so its pictograms touch',
+    find: "    return want >= 3.6 ? want : fit; })();",
+    to: "    return want; })();" },
+
+  { suite: 'note_under_key.test.js', file: 'gen_internal.js',
+    what: 'the dry run that measures the panel leaves its badges on the sheet',
+    find: "try { return quietPanel(); } finally { s=drawn; }",
+    to: "try { return quietPanel(); } finally { }" },
+
+  { suite: 'build_log.test.js', file: 'build_log.js',
+    what: 'a note printed over the map is only a warning again, so the sheet is published',
+    find: " || OVERPRINTED.test(line)",
+    to: "" },
 
   // `then` — a heading and its lines are one block (buses-data OA-437, C4).
   { suite: 'note_place.test.js', file: 'note_place.js',

@@ -203,3 +203,14 @@ test('the old LANEFIELD wording had no colon, so it was not a message head at al
   assert.strictEqual(separate.length, 2);
   assert.deepStrictEqual(separate.map(x => x.severity), ['WARN', 'MEASURED']);
 });
+
+test('a note drawn over the map for want of room is BLOCKING, in the words note_place.js really uses (busmaps Wisbech)', () => {
+  // The live sheet of 13 December 2026 printed its note over the north arrow, the River Nene and
+  // "to Peterborough". The engine had said so, and it was filed WARN, so the build published it.
+  // The words come from drawFallback itself: a retyped copy would pass after they were reworded.
+  const { drawFallback } = require('./_engine.js').load('note_place.js');
+  let said = '';
+  drawFallback({ measure: (s) => s.length, footerTop: 187.6, frame: { x0: 6 }, esc: (s) => s, reserve() {}, warn: (m) => { said += m; } }, { text: 'Also serving Wisbech, not on this map:' });
+  assert.strictEqual(BL.severity(said.trim()), 'BLOCKING');
+  assert.strictEqual(BL.severity('mapNotes: "Also serving Wisbech" had no clear ground in the frame; placed under the Services panel at 200.0,177.6 (3 lines, 70 mm wrap).'), 'WARN');
+});

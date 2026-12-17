@@ -42,6 +42,7 @@ function draw(s2, rj, spread) {
   const { buildSheets } = require('./build_s4.js');
   const { analyse } = require('./quality_metrics.js');
   const { checkBuild } = require('./silent_faults.js');
+  const { generatedDate } = require('./sheet_stamps.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spread-' + (spread ? 'on-' : 'off-')));
   try {
     for (const f of fs.readdirSync(s2)) {
@@ -51,6 +52,12 @@ function draw(s2, rj, spread) {
     const routesJson = JSON.parse(JSON.stringify(rj));
     routesJson.design = Object.assign({}, routesJson.design || {});
     if (spread) routesJson.design.spokeSpread = true; else delete routesJson.design.spokeSpread;
+    // S3 is not stamped yet: `stage.js stamps` writes publicSheet.generated into S4, and
+    // page.js refuses a public sheet without it. Supply today's, in stamps' own words.
+    if (routesJson.publicSheet && !routesJson.publicSheet.generated) {
+      routesJson.publicSheet = Object.assign({}, routesJson.publicSheet,
+        { generated: generatedDate('v0_' + new Date().toISOString().slice(0, 10)) });
+    }
     fs.writeFileSync(path.join(dir, 'routes.json'), JSON.stringify(routesJson, null, 2));
     let r;
     try { r = buildSheets({ dir, level: 'area', routesJson, sheets: ['external'], buildMeta: false, write: false }); }

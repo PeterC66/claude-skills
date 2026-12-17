@@ -2051,11 +2051,20 @@ def frame_config(draft, s2, ll, anchor_ll, features_geo, namer, town, page_name,
     frame_the_town(rj)
     rj["unreviewedDraft"] = True
     public_sheet_keys(rj, page_name)
+    # `stage.js stamps` writes the date into S4's routes.json from the run folder's name,
+    # and page.js refuses a public sheet without it. Its line is in the footer, whose top is
+    # the frame's bottom, so the frame is worked out with today's, as S4 will carry it.
+    today = date.today()
+    rj["publicSheet"]["generated"] = f"{today.day} {MONTHS[today.month - 1]} {today.year}"
     rj["internalRoads"] = internal_roads_block({}, (), reach)
     include = town_frame_include(s2, ll, anchor_ll, draft.get("features"), features_geo, reach, namer, town)
     if include:
         rj["internalRoads"]["fitAround"]["include"] = include
     return rj
+
+
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+          "October", "November", "December"]   # sheet_stamps.js generatedDate()'s
 
 
 def check_frame(s4, complexity):
@@ -2068,7 +2077,8 @@ def check_frame(s4, complexity):
     frame_config(), the gate would have passed or refused a town on a frame nobody drew."""
     want = (complexity.get("frame") or {}).get("viewport")
     if want is None:
-        return
+        raise SystemExit("complexity gate: the score carries no frame, so it was not counted over the "
+                         "sheet: " + json.dumps(complexity.get("frame")))
     p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "complexity_score.js"),
                         "--dir", s4, "--json", "--no-fail"], capture_output=True, text=True, encoding="utf-8")
     try:
@@ -3094,15 +3104,23 @@ def main():
     def score():
         corridors = os.path.join(s2, "_variant_families.json")
         json.dump(families_now()[0], open(corridors, "w", encoding="utf-8"))
+        p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "complexity_score.js"),
+                            "--dir", s2, "--json", "--no-fail", "--apply", "--corridors", corridors,
+                            "--frame", frame_file], capture_output=True, text=True, encoding="utf-8")
         try:
-            return json.loads(node("complexity_score.js", "--dir", s2, "--json", "--no-fail", "--apply",
-                                   "--corridors", corridors, "--frame", frame_file, check=False))
-        except Exception:
-            return {"band": "UNKNOWN"}
+            return json.loads(p.stdout)
+        except ValueError:
+            return {"band": "UNKNOWN", "why": (p.stderr or p.stdout or "no output").strip()[-600:]}
 
     complexity = score()
     band = complexity.get("band", "UNKNOWN")
     print(f"complexity band: {band}")
+    if band not in ("GREEN", "AMBER", "RED"):
+        # A GATE THAT CANNOT SEE REFUSES (engine release 3). Until 1.2.9 an unscored town
+        # was drawn as if it had passed; the first cut of the frame clip made every town
+        # unscorable and the trial build drew all of them before anyone noticed.
+        raise SystemExit("complexity gate could not score this town, so it is not drawn: "
+                         + complexity.get("why", "no reason given"))
 
     # AMBER policy follows the skill's own rule (s2-geometry.md step 7): apply the
     # mechanical remedies and KEEP GOING -- "do not pause; an amber that interrupts
@@ -3117,6 +3135,9 @@ def main():
         node("match_routes.js", cwd=s2)                  # rung 0 changes the geometry
         complexity = score()
         newband = complexity.get("band", "UNKNOWN")
+        if newband not in ("GREEN", "AMBER", "RED"):
+            raise SystemExit("complexity gate could not score this town after rung 0, so it is not drawn: "
+                             + complexity.get("why", "no reason given"))
         curated.append(f"rung 0 auto-applied; band {band} -> {newband}")
         print(f"  after rung 0: {newband}")
         band = newband

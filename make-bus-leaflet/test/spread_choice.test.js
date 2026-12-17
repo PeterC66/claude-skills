@@ -42,3 +42,14 @@ test('on March both are drawn, a choice is made, and nothing in the town is writ
   assert.strictEqual(v.choice === 'spread', compare(v.spread, v.plain) < 0);
   assert.strictEqual(fs.readdirSync(ref).map(f => f + ':' + fs.statSync(path.join(ref, f)).mtimeMs).join(), before);
 });
+
+test('a drafted routes.json, which S3 has not stamped, is drawn both ways all the same', () => {
+  // page.js refuses a public sheet with no publicSheet.generated, which `stage.js stamps`
+  // writes into S4; the drafter chooses at S3. Ashorne's first trial drew neither.
+  const ref = path.join(__dirname, 'fixtures', 'estate', 'Areas', 'March', 'ci-reference');
+  const rj = JSON.parse(fs.readFileSync(path.join(ref, 'routes.json'), 'utf8'));
+  rj.unreviewedDraft = true;
+  rj.publicSheet = { page: 'busmaps.uk/march', release: '1.2.9' };
+  const v = choose(ref, rj);
+  assert.ok(v.plain.drawn && v.spread.drawn, JSON.stringify(v));
+});

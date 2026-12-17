@@ -2261,7 +2261,7 @@ class TheGateCountsTheSheetsFrame(unittest.TestCase):
     def test_s3_and_the_frame_set_the_public_keys_with_one_function(self):
         a, b = dt.public_sheet_keys({}, "St Ives"), self._rj()[1]
         self.assertEqual(a["design"], {k: b["design"][k] for k in a["design"]})
-        self.assertEqual(a["publicSheet"], b["publicSheet"])
+        self.assertEqual(a["publicSheet"], {k: v for k, v in b["publicSheet"].items() if k != "generated"})
 
     def _main(self):
         with open(dt.__file__, encoding="utf-8") as fh:
@@ -2277,6 +2277,18 @@ class TheGateCountsTheSheetsFrame(unittest.TestCase):
         self.assertGreater(stamps, 0)
         self.assertEqual(main.count('node("stage.js", "stamps", s4, cwd=town_dir)\n        check_frame(s4, complexity)')
                          + main.count('node("stage.js", "stamps", s4, cwd=town_dir)\n    check_frame(s4, complexity)'), stamps)
+
+    def test_a_town_the_gate_could_not_score_is_refused_not_drawn(self):
+        """The first cut of the frame clip made every town unscorable (page.js wants
+        publicSheet.generated), and the drafter drew them all as if they had passed."""
+        main = self._main()
+        after = main[main.index('band = complexity.get("band", "UNKNOWN")'):]
+        self.assertLess(after.index('if band not in ("GREEN", "AMBER", "RED"):'), after.index("raise SystemExit"))
+        self.assertLess(after.index("raise SystemExit"), after.index('if band == "AMBER":'))
+
+    def test_the_frame_carries_the_date_stamps_will_write(self):
+        rj = self._rj()[1]
+        self.assertRegex(rj["publicSheet"]["generated"], r"^\d{1,2} [A-Z][a-z]+ \d{4}$")
 
     def test_the_spread_is_chosen_before_s3_is_committed(self):
         main = self._main()

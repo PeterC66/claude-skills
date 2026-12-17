@@ -1795,6 +1795,10 @@ const MUTATIONS = [
     what: "the spread is chosen on silent faults and soft defects alone, so artwork it buries under the legend is not counted",
     find: "  for (const k of ['silent', 'hard', 'soft']) {",
     to: "  for (const k of ['silent', 'soft']) {" },
+  { suite: 'spread_choice.test.js', file: 'spread_choice.js',
+    what: "an unstamped draft is drawn without publicSheet.generated, page.js refuses both drawings, and no town is ever spread",
+    find: "    if (routesJson.publicSheet && !routesJson.publicSheet.generated) {",
+    to: "    if (false) {" },
 
   { suite: 'lane_normals.test.js', file: 'lane_normals.js',
     what: "every member's blocks land in the same place — the phase is lost, which is what a dropped stroke-dashoffset would do on the web",

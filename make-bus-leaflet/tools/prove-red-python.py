@@ -1853,18 +1853,18 @@ MUTATIONS = [
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "the anchor candidates are ordered quietest-first, so the fallback picks the least-served stop in town and `nmax` -- which the naming gate is measured against -- becomes the minimum",
-     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
-     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(r[1],-hub(r[2]),dist(r[0]),r[0]))]'},
+     "find": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist',
+     "to": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a tie between equally served anchor candidates goes to the stop FARTHEST from the centre, so of two stops with the same routes the sheet is centred on the one nearer the circle's rim",
-     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
-     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),-dist(r[0]),r[0]))]'},
+     "find": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist',
+     "to": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),-round(dist(r[0]),places),r[0]))],stands,dist'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "a bus station split over stands loses the tie to an equally served group with fewer stops, so Folkestone is drawn round its railway station's forecourt and the Town Hall falls in a corner (Phase 1 T2, 2026-11-29)",
-     "find": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))]',
-     "to": '    rows=[(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],0,dist(r[0]),r[0]))]'},
+     "find": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist',
+     "to": '    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],0,round(dist(r[0]),places),r[0]))],stands,dist'},
 
     {"suite": "test_bootstrap_town.py", "file": "bootstrap_town.py",
      "what": "two stops either side of a street count as an interchange, so on a tie the pair beats the nearer single stop and Chard's sheet moves off Boden Street to St Mary's Church",

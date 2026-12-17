@@ -172,3 +172,13 @@ test('every exemption is still earned, so a fixed generator retires its own entr
       + 'Delete its KNOWN_LITERAL entry and let the assertion above run over it. (' + why + ')');
   }
 });
+
+test('a title that fits is 11 mm; a longer one shrinks to its room, and stops at the floor', () => {
+  const { titleSize } = load('page.js'), font = load('font_metrics.js');
+  const from = (t) => `Buses from ${t} to nearby places`;
+  assert.strictEqual(titleSize(font, from('Chatteris'), 10, 287), 11);
+  const long = from('Great Shelford and Stapleford'), size = titleSize(font, long, 10, 287);
+  assert.ok(size < 11 && size > 9, `${size} mm`);
+  assert.ok(10 + font.textWidth(long, size, true) <= 287, 'it must end inside the page');
+  assert.strictEqual(titleSize(font, from('A'.repeat(200)), 10, 287), 6.5);
+});

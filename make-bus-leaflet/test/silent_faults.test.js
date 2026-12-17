@@ -69,7 +69,7 @@ function internalSvg(o) {
     '<text x="200" y="14" font-family="Arial" font-weight="bold" font-size="5" fill="#222">Services</text>',
     B(204, 22, 4, 'R1'),
     `<text x="210" y="21.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">${o.longTitle ? 'Middleton – Westville / Eastham / Newcastle upon Tyne' : 'Middleton – Westville / Eastham'}</text>`,
-    ...(o.panelR2 ? [B(204, 30, 4, 'R2', '#ee6677'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">Middleton – Farville</text>`] : []),
+    ...(o.panelR2 ? [B(204, 30, 4, 'R2', '#ee6677'), `<text x="210" y="29.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">${o.inwardR2 ? 'Farville – Middleton' : 'Middleton – Farville'}</text>`] : []),
     ...(o.undrawnR2 && o.saysNotShown ? ['<text x="210" y="33" font-family="Arial" font-size="2.8" fill="#555">Mon-Fri · not shown on this map</text>'] : []),
     ...(o.index ? ['<text x="204" y="100" font-family="Arial" font-weight="bold" font-size="3.4" fill="#111">Numbered on the map</text>',
                    ...o.index.map((t, i) => `<text x="210" y="${105 + 3.4 * i}" font-family="Arial" font-size="2.5" fill="#222">${t}</text>`)] : []),
@@ -112,7 +112,7 @@ function build(o = {}) {
   fs.writeFileSync(path.join(s4, 'internal.svg'), internalSvg(o));
   fs.writeFileSync(path.join(s4, 'external.svg'), externalSvg(o));
   const w = (f, v) => fs.writeFileSync(path.join(s4, f), JSON.stringify(v));
-  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton' });
+  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton' });
   w('intown_cfg.json', { anchor: 'A', coreRadiusKm: 1.2 });
   w('atco2ll.json', o.loop ? { ...LL, N1: [52.015, 0], N2: [52.015, 0.01], A2: [52.001, 0.003] } : LL);
   w('routes_full_atco.json', {
@@ -154,6 +154,10 @@ test('wrong-arm: "to Middleton" pointing off the sheet fails, Middleton being on
 test('panel-no-spoke: a panel route reaching 11 km with no external badge fails, and passes once it has one', () => {
   onlyFails(checkBuild(build({ panelR2: true })), 'panel-no-spoke');
   assert.deepStrictEqual(verdicts(checkBuild(build({ panelR2: true, r2Spoke: true }))), ALL_PASS);
+});
+
+test('panel-no-spoke: a row that says the bus only comes in owes no spoke (Worthington 961)', () => {
+  assert.deepStrictEqual(verdicts(checkBuild(build({ panelR2: true, inwardR2: true }))), ALL_PASS);
 });
 
 test('pill badges are read like discs: a pill sheet passes all eleven, and a missing spoke still fails (Mepal, East Hanney)', () => {

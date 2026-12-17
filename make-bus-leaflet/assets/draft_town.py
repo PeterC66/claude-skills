@@ -2078,6 +2078,21 @@ def text_mm(text, size):
     return sum(_ARIAL.get(ch, 0.556) for ch in str(text)) * size
 
 
+def family_note(lead, members, days_of):
+    """The words for the numbers merged onto `lead`'s line: "ZIP3 runs the same way".
+
+    The row opens with the LEAD'S days, so a member that runs on others must say so (engine
+    1.2.7): Ramsey's 301 is Mon-Fri and its 301S runs on Saturday, and "Mon-Fri · 301S & 301V &
+    301X run the same way" told a reader that no bus goes to St Ives on a Saturday."""
+    names = sorted(members)
+    other = {m: days_of[m] for m in names if days_of.get(m) and days_of[m] != days_of.get(lead)}
+    said = [f"{m} ({other[m]})" if m in other else m for m in names]
+    text = " & ".join(x for x in (", ".join(said[:-1]), said[-1]) if x)
+    if other:
+        return f"also {text}"
+    return f"{text} {'runs' if len(names) == 1 else 'run'} the same way"
+
+
 def panel_subtitle(days, places, phrase, also=""):
     """internalDesc's second line, "Mon–Sat · via X & Y · daytime only", in the hand maps' form,
     and no longer than its column (SUB_BUDGET_MM). The panel shrinks a long subtitle only to the
@@ -2964,7 +2979,7 @@ def main():
     # draft's map does not draw the member, which T6's panel-undrawn check refused on the first
     # try. "The same way" is what the merge established (variant_families: the same matched path
     # to the same place), so it is a fact, not a guess.
-    also_of = {lead: f"{' & '.join(sorted(members))} {'runs' if len(members) == 1 else 'run'} the same way"
+    also_of = {lead: family_note(lead, members, {r: f.get("days", "") for r, f in facts_by_route.items()})
                for lead, members in families.items() if members}
     for r, (out_arms, inward) in arms_of.items():
         if inward and not out_arms and str(titles.get(r) or "").endswith(f" – {a.town}"):

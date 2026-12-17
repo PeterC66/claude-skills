@@ -2857,6 +2857,19 @@ const MUTATIONS = [
     find: "  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];",
     to: "  return [116 * f(Y) - 16, 0, 0];" },
 
+  // Engine 1.2.7 (17 December 2026): long titles, the gate's families, rows that only come in.
+  { suite: 'page.test.js', file: 'page.js',
+    what: 'a long title is drawn at 11 mm whatever its room, so it runs off the page',
+    find: "  return want >= TITLE_MAX ? TITLE_MAX :",
+    to: "  return true ? TITLE_MAX :" },
+  { suite: 'complexity_score_apply.test.js', file: 'complexity_score.js',
+    what: 'the gate ignores the families the drafter has decided, so Ramsey stops RED for four lines it draws as one',
+    find: "if (corridorsFile && !(routesJson",
+    to: "if (false && !(routesJson" },
+  { suite: 'silent_faults.test.js', file: 'silent_faults.js',
+    what: 'a row saying the bus only comes in is refused for want of a spoke that would be false',
+    find: "destinationsOf(row.desc).filter(d => d !== (b.routes && b.routes.town))",
+    to: "destinationsOf(row.desc)" },
   // page.js — the sheet's own size (OA-224 Tier 3.4, engine F15).
   { suite: 'page.test.js', file: 'page.js',
     what: 'the raster size is DERIVED from the mm size, moving every sheet by a third of a pixel',

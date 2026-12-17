@@ -1859,6 +1859,18 @@ class AMergedVariantIsNamedOnItsLeadsRow(unittest.TestCase):
     def test_without_a_variant_nothing_changes(self):
         self.assertEqual(dt.panel_subtitle("Daily", ["Ely"], ""), "Daily · via Ely")
 
+    def test_a_variant_on_other_days_than_its_lead_says_which(self):
+        """Engine 1.2.7. Ramsey's row read "Mon-Fri · 301S & 301V & 301X run the same way", so a
+        reader took it that no bus runs on a Saturday, and the 301S runs on nothing else."""
+        days = {"301": "Mon-Fri", "301S": "Sat", "301V": "Mon-Fri", "301X": "Mon-Sat"}
+        self.assertEqual(dt.family_note("301", ["301X", "301S", "301V"], days),
+                         "also 301S (Sat), 301V & 301X (Mon-Sat)")
+
+    def test_variants_on_the_lead_s_days_keep_the_short_form(self):
+        self.assertEqual(dt.family_note("ZIP2", ["ZIP3"], {"ZIP2": "Mon-Fri", "ZIP3": "Mon-Fri"}),
+                         "ZIP3 runs the same way")
+        self.assertEqual(dt.family_note("7", ["7C", "7B"], {"7": "Daily"}), "7B & 7C run the same way")
+
 
 class TheFeaturesReachAsFarAsTheStreets(unittest.TestCase):
     """feature_box(): March's A141 on busmaps' 4 December 2026 sheet stopped 500 m short of Peas
@@ -1946,6 +1958,35 @@ class TheLineRunsToTheTownsTerminus(unittest.TestCase):
         self.assertEqual(dirs[1]["stops"], ["T003", "T002", "T001", "H2", "H1"])
 
 
+class TheTownsOwnRouteOfThatNumber(unittest.TestCase):
+    """Fulbeck's 1 (17 Dec 2026): its stop-number block reaches Skegness, whose own 1 runs more often."""
+
+    def setUp(self):
+        trips, times = [], []
+        def trip(tid, rid, did, stops):
+            trips.append({"route_id": rid, "service_id": "S", "trip_id": tid, "trip_headsign": "x", "direction_id": did})
+            for seq, sid in enumerate(stops):
+                times.append({"trip_id": tid, "stop_id": sid, "stop_sequence": str(seq),
+                              "arrival_time": "09:00:00", "departure_time": "09:00:00"})
+        trip("ours", "R1", "0", ["G1", "B00TOWN", "L1"])
+        for n in range(5):
+            trip(f"theirs{n}", "R2", "0", ["B00SKEG1", "B00SKEG2"])
+        self.db = os.path.join(_stubs.scratch("draft-town-circle-"), "g.sqlite")
+        _stubs.gtfs_db(self.db, {"routes": [{"route_id": r, "route_short_name": "1"} for r in ("R1", "R2")],
+                                 "stops": [{"stop_id": s, "stop_name": s, "stop_lat": "53.0", "stop_lon": "0.1"}
+                                           for s in ("G1", "L1", "B00TOWN", "B00SKEG1", "B00SKEG2")],
+                                 "trips": trips, "stop_times": times})
+
+    def test_only_a_journey_that_calls_in_the_circle_is_the_towns(self):
+        got = dt.gtfs_full_chains(self.db, ["1"], ("B00",), ["B00TOWN"])["1"]
+        self.assertEqual([d["stops"] for d in got["directions"]], [["G1", "B00TOWN", "L1"]])
+        self.assertEqual(sorted(got["reach"]), ["L1"])
+
+    def test_without_a_circle_the_block_is_still_asked(self):
+        got = dt.gtfs_full_chains(self.db, ["1"], ("B00",))["1"]
+        self.assertEqual([d["stops"] for d in got["directions"]], [["B00SKEG1", "B00SKEG2"]])
+
+
 class WhereEachBusGoesIsKnownBeforeAnyRefusal(unittest.TestCase):
     """16 Dec 2026: a town that is not drawn has a page too, and it lists where its buses go."""
 
@@ -1996,6 +2037,57 @@ class WhereEachBusGoesIsKnownBeforeAnyRefusal(unittest.TestCase):
 
     def test_a_route_with_no_journey_in_reach_is_left_out(self):
         self.assertEqual(self._dest(X=[]), {"where": {}, "spokes": []})
+
+    def _arms(self, dirs, reach):
+        chain = {"directions": [{"stops": list(d)} for d in dirs], "canonical": [{"stops": list(d)} for d in dirs]}
+        if reach is not None:
+            chain["reach"] = {s: self.ll[s] for s in reach}
+        arms = dt.route_arms(chain, self.ll, ("T00",), self.ll["T001"], self.namer, "Town")
+        title = dt.title_facts(chain, arms, self.ll, ("T00",), self.ll["T001"], self.namer, "Town")
+        return [[a["label"] for a in side] for side in arms], title, chain
+
+    def test_a_route_whose_usual_journeys_end_in_town_has_a_spoke_where_one_runs_out(self):
+        """St Ives' 69: the modal journeys both come in, and one a day goes back to Boxworth."""
+        got, title, _c = self._arms([["E001", "E000", "T001"]], ["T002", "E000", "E001"])
+        self.assertEqual((got, title), ([["Bby"], []], None))
+
+    def test_a_bus_that_only_comes_in_has_no_spoke_no_arrow_and_says_so(self):
+        """Worthington's 961: a spoke would send somebody to wait for a bus that never comes."""
+        got, title, chain = self._arms([["E001", "E000", "T001"]], [])
+        self.assertEqual((got, title), ([[], ["Bby"]], "Bby – Town"))
+        self.assertIsNone(dt.termini_for_route(chain, self.ll, ("T00",), self.namer, "Town"))
+        self.assertEqual(dt.describe_route("R", "Town", [], {}, None, None, {"R": title}), "Bby – Town")
+
+    def test_the_second_road_of_a_through_route_is_judged_the_same_way(self):
+        got, title, _c = self._arms([["W001", "T001", "E000"]], ["E000"])
+        self.assertEqual((got, title), ([["Aby"], ["Westby"]], None))
+
+    def test_out_to_another_stop_of_the_place_counts_and_a_town_page_lists_no_place_unreached(self):
+        self.namer.naptan["E901"] = ("Bby", None)
+        self.ll["E901"] = _at(2.2)
+        self.assertEqual(self._arms([["E001", "E000", "T001"]], ["E901"])[0], [["Bby"], []])
+        chain = self._arms([["E001", "E000", "T001"]], [])[2]
+        got = dt.route_destinations(["R"], {"R": chain}, self.ll, ("T00",), "T001", self.namer, "Town")
+        self.assertEqual(got, {"where": {"R": "Bby – Town"}, "spokes": []})
+
+    def test_a_route_that_ends_in_the_towns_own_outlying_part_is_a_town_service(self):
+        """St Neots' 61 ends in Eynesbury, which NaPTAN files under St Neots."""
+        self.namer.naptan["P001"] = ("Parton", "Town")
+        self.ll["P001"] = _at(0.8)
+        got, title, _c = self._arms([["T001", "P001"]], ["P001"])
+        self.assertEqual((got, title), ([[], []], "Town Town Service"))
+
+    def test_a_route_that_only_comes_in_folds_only_with_another_from_the_same_place(self):
+        out = ([{"label": "Bby", "stops": ["Aby", "Bby"]}], [])
+        inward = ([], [{"label": "Bby", "stops": ["Aby", "Bby"]}])
+        self.assertFalse(dt._same_road(dt.family_spoke(inward), dt.family_spoke(out)))
+        self.assertTrue(dt._same_road(dt.family_spoke(inward), dt.family_spoke(inward)))
+        self.assertIsNone(dt.family_spoke(([], [])))
+
+    def test_the_gate_is_told_the_families_before_it_can_stop_the_town(self):
+        with open(dt.__file__, encoding="utf-8") as fh:
+            main = fh.read().split("\ndef main():", 1)[1]
+        self.assertLess(main.index('"--corridors", corridors'), main.index('if band == "RED":'))
 
     def test_the_record_is_written_before_the_census_can_refuse(self):
         """Read off the source: no fixture runs main(). The three refusals all come after the S1

@@ -48,7 +48,7 @@ class _Feed(unittest.TestCase):
         trip("99", "touches", ["HIGH", "Z1", "V1", "V2", "CITY"], 60)                  # a real bus, 22 km/h
         trip("367", "timed", ["HIGH", "MILL", "V1", "V2"], 30)                         # a timetable...
         for n in range(3):
-            trip("367", f"tail{n}", ["HIGH", "Z0", "Z1", "Z2"], 60)                    # ...and bookings, more often
+            trip("367", f"tail{n}", ["HIGH", "Z0", "Z1", "V3"], 60)                    # ...and bookings, more often
         trip("12", "zoneonly", ["Z0", "V1", "V2", "V3", "CITY"], 60)                   # a real bus; here only a zone
         trip("7", "mad", ["HIGH", "V1", "V2", "CITY"], 1)                              # broken times and no zone
         self.db = os.path.join(_stubs.scratch("on-demand-"), "g.sqlite")

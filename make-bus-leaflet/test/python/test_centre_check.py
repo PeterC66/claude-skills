@@ -276,7 +276,7 @@ def _meet_fixture(d, version="20261127_042338", start="20260101", exceptions=())
         if town == "Losing":
             # each quiet stop keeps one route, so the hub's two beat the best of them
             calls[:] = [c for c in calls if not c[3].startswith(t)]
-            calls.extend((f"{t}{i}", "ALL", 2, f"{t}Q{i % 5}") for i in range(1, 6))
+            calls.extend((f"{t}{i}", "ALL", 3, f"{t}Q{i % 5}") for i in range(1, 6))
             hub = [(f"{t}1", "ALL", 2), (f"{t}8", "ALL", 2)]
         if town == "Seldom":                     # one day a week, and five days of one bus
             hub = [(f"{t}7", "SAT", 30), (f"{t}8", "MF", 1), (f"{t}9", "MF", 1)]
@@ -330,7 +330,7 @@ class WhereTheBusesMeet(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cc._REG.clear(); cc._FEED.clear(); cc._EXC.clear()
+        cc._REG.clear(); cc._FEED.clear(); cc._WEEK.clear(); cc._DAYS.clear()
         cls.tmp.cleanup()
 
     def ask(self, town, osm=True, hand=None):
@@ -390,7 +390,7 @@ class WhereTheBusesMeet(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             naptan, gtfs, osm = _meet_fixture(d, "20261226_040000", exceptions=off)
             r = cc.resolve(naptan, "Meetham", 51.0, 1.0, None, None, gtfs, osm)
-            cc._REG.clear(); cc._FEED.clear(); cc._EXC.clear()
+            cc._REG.clear(); cc._FEED.clear(); cc._WEEK.clear(); cc._DAYS.clear()
         self.assertEqual(r["source"], "meet")
 
     def test_the_week_begins_on_the_feeds_own_first_monday(self):

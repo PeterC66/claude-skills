@@ -180,13 +180,14 @@ def rank_hubs(stops, served, centre, reach_km):
     these stops, the busiest of them within reach_km of the centre or None). `served` is
     {stop: its routes}, and a stop missing from it has none."""
     meta={s[0]:s for s in stops if served.get(s[0])}
-    rows,_stands,dist=_rank_groups({s:set(served[s]) for s in meta},meta,centre)
+    rows,_stands,dist=_rank_groups({s:set(served[s]) for s in meta},meta,centre,2)
     def row(sid,n): return {"atco":sid,"name":meta[sid][1],"lat":meta[sid][2],"lon":meta[sid][3],"routes":n}
     sid,n,_named=_prefer_named(rows,meta)
     return row(sid,n), next((row(*r) for r in rows if round(dist(r[0]),2)<=reach_km),None)
 
-def _rank_groups(served, meta, centre):
-    """Stand groups best first, [(stop, routes)], with {stop: stands} and the distance used."""
+def _rank_groups(served, meta, centre, places=9):
+    """Stand groups best first, [(stop, routes)], with {stop: stands} and the distance used.
+    Distances equal to `places` decimals of a kilometre tie, and go to the stop id."""
     def dist(sid):
         if centre is None: return 0.0
         return _km(centre[0],centre[1],meta[sid][2],meta[sid][3])
@@ -205,7 +206,7 @@ def _rank_groups(served, meta, centre):
     # make an interchange: two are the two sides of a street, and preferring the
     # pair moved Chard's anchor off Boden Street to St Mary's Church.
     def hub(k): return k if k>=3 else 1
-    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),dist(r[0]),r[0]))],stands,dist
+    return [(sid,n) for sid,n,_k in sorted(rows,key=lambda r:(-r[1],-hub(r[2]),round(dist(r[0]),places),r[0]))],stands,dist
 
 def _prefer_named(pool, meta):
     """(stop, routes, was it preferred for its name) from groups ranked best first."""

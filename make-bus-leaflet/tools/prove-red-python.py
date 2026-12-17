@@ -2371,13 +2371,13 @@ MUTATIONS = [
 
     {"suite": "test_centre_check.py", "file": "centre_check.py",
      "what": "any bus makes a hub, so a Saturday market bus moves the town",
-     "find": "        if n >= REGULAR_CALLS and len(ran[(stop, route)]) >= REGULAR_DAYS:",
-     "to": "        if n:"},
+     "find": "        if calls >= (COUNT_JOURNEYS if together else REGULAR_CALLS) and len(set().union(*(runs[s] for s in g))) >= REGULAR_DAYS:",
+     "to": "        if calls:"},
 
     {"suite": "test_centre_check.py", "file": "centre_check.py",
      "what": "the feed's first week is read whatever runs in it, so a feed of Boxing Day moves every centre back",
-     "find": "    _n, calls, ran = next(w for w in weeks if w[0] >= FULL_WEEK * most)",
-     "to": "    _n, calls, ran = weeks[0]"},
+     "find": "        _WEEK[key] = next(w for w, n in zip(weeks, size) if n >= FULL_WEEK * max(size))",
+     "to": "        _WEEK[key] = weeks[0]"},
 
     {"suite": "test_centre_check.py", "file": "centre_check.py",
      "what": "a shop of the town's name counts as the town's place",

@@ -76,8 +76,8 @@ The name is checked through the NaPTAN register (no Nominatim):
          stand on the main road, or a retail park, with more buses than the village it is named after;
        - it has no fewer routes than the centre when it only ties, and never leaves fewer than
          two, or two thirds or less of them.
-     Over the 7,101 towns, 195 move and 63 more were doubtful. A person judged those on maps: 27
-     were moved, and are in the hand file. It needs the bus database and the OpenStreetMap index.
+     Over the 7,101 towns, 195 move and 63 more were doubtful. Each of those was judged on a map:
+     27 were moved, and are in the hand file. It needs the bus database and the OpenStreetMap index.
 
 THE STOP GOES WITH THE CENTRE. `stop` is the hub's ATCO code, or the one the hand file names, and
 draft_town.py roots the sheet on it. Left to itself pick_anchor takes the busiest stop of ANY
@@ -118,8 +118,11 @@ NODE_GAIN_KM = 0.3     # ...and it must be nearer to the node than the centre it
 NODE_REACH_KM = 5.0    # a node of the name further off is another place's
 NODE_KINDS = ("city", "town", "village", "suburb", "hamlet", "neighbourhood", "quarter")
 REGULAR_DAYS, REGULAR_CALLS = 5, 10    # in the week, at one stop: half the town count's 20, both ways
+COUNT_JOURNEYS = 20    # the town count's own line for a route round a point
 WEEKS = 4              # the feed's first whole weeks, of which the first FULL_WEEK full one is read
-FULL_WEEK = 0.9        # ...so a feed published at Christmas is not read in the week the buses stop
+FULL_WEEK = 0.8        # ...so a feed published at Christmas is not read in the week the buses stop.
+#                        In the feed of 27 November 2026 that week has 0.89 of the fullest near it,
+#                        and the two Christmas weeks 0.67 and 0.77 of a January one.
 
 
 def _km(a, b, c, d):
@@ -259,44 +262,64 @@ def _feed_monday(gtfs_path):
     return day + datetime.timedelta(-day.weekday() % 7)
 
 
-def regular_routes(cur, ids, monday):
-    """{stop: {route: calls}} of the buses running REGULAR_DAYS days and REGULAR_CALLS calls in a week.
+def _full_monday(cur, monday):
+    """The first of the WEEKS weeks from `monday` with FULL_WEEK of the fullest's journeys.
 
-    The week is the first of WEEKS from `monday` with FULL_WEEK of the calls of the fullest."""
-    ids, groups = sorted(ids), []
+    Asked of the whole feed, once. Asked of one town's stops it moved 34 of the 7,101 towns: a
+    village's few buses vary that much from week to week (17 December 2026)."""
+    key = (_path(cur), monday)
+    if key not in _WEEK:
+        journeys = dict(cur.execute("SELECT service_id, COUNT(*) FROM trips GROUP BY service_id"))
+        weeks = [monday + datetime.timedelta(7 * w) for w in range(WEEKS)]
+        size = [sum(n * len(on) for sid, on in _days_on(cur, journeys, w).items() for n in (journeys[sid],)) for w in weeks]
+        _WEEK[key] = next(w for w, n in zip(weeks, size) if n >= FULL_WEEK * max(size))
+    return _WEEK[key]
+
+
+def _days_on(cur, services, monday):
+    """{service: the weekdays (0 to 6) it runs on in that week}."""
+    key = (_path(cur), monday)
+    if key not in _DAYS:
+        days = [(monday + datetime.timedelta(d)).strftime("%Y%m%d") for d in range(7)]
+        on = {r[0]: {i for i, d in enumerate(days) if str(r[i + 1]) == "1" and str(r[8]) <= d <= str(r[9])}
+              for r in cur.execute("SELECT service_id, monday, tuesday, wednesday, thursday, friday, saturday, "
+                                   "sunday, start_date, end_date FROM calendar")}
+        for sid, d, kind in cur.execute("SELECT service_id, date, exception_type FROM calendar_dates "
+                                        "WHERE date BETWEEN ? AND ?", (days[0], days[-1])):
+            (on.setdefault(sid, set()).add if str(kind) == "1" else on.setdefault(sid, set()).discard)(days.index(d))
+        _DAYS[key] = on
+    return {sid: _DAYS[key].get(sid, set()) for sid in services}
+
+
+def _path(cur):
+    return cur.execute("PRAGMA database_list").fetchone()[2]
+
+
+_WEEK, _DAYS = {}, {}
+
+
+def regular_routes(cur, ids, monday, together=False):
+    """{stop: {route: calls}} of the buses running REGULAR_DAYS days and REGULAR_CALLS calls in the week.
+
+    `together` counts the stops as one, each journey once, and asks for COUNT_JOURNEYS: the rule
+    busmaps' town count uses for the routes round a point."""
+    ids, groups = sorted(ids), {}
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
-        groups += cur.execute(
-            "SELECT st.stop_id, COALESCE(NULLIF(r.route_short_name,''), NULLIF(r.route_long_name,''), r.route_id), "
-            "t.service_id, COUNT(*) FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id "
-            "JOIN routes r ON r.route_id=t.route_id WHERE st.stop_id IN (%s) AND "
-            "(COALESCE(NULLIF(r.route_type,''),'3')='3' OR CAST(r.route_type AS INT) BETWEEN 700 AND 799) "
-            "GROUP BY 1, 2, 3" % ",".join("?" * len(part)), part).fetchall()
-    days = [(monday + datetime.timedelta(d)).strftime("%Y%m%d") for d in range(7 * WEEKS)]
-    at, mask = {d: i for i, d in enumerate(days)}, {}
-    for sid in {g[2] for g in groups}:
-        on = set()
-        for row in cur.execute("SELECT monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, "
-                               "end_date FROM calendar WHERE service_id=?", (sid,)).fetchall():
-            on |= {i for i, d in enumerate(days) if str(row[i % 7]) == "1" and str(row[7]) <= d <= str(row[8])}
-        mask[sid] = on
-    for sid, d, kind in _exceptions(cur, mask, days):
-        (mask[sid].add if str(kind) == "1" else mask[sid].discard)(at[d])
-    weeks = []
-    for w in range(WEEKS):
-        runs = {sid: {i for i in on if i // 7 == w} for sid, on in mask.items()}
-        calls, ran = Counter(), {}
-        for stop, route, sid, n in groups:
-            if runs[sid]:
-                calls[(stop, route)] += n * len(runs[sid])
-                ran.setdefault((stop, route), set()).update(runs[sid])
-        weeks.append((sum(calls.values()), calls, ran))
-    most = max(w[0] for w in weeks)
-    _n, calls, ran = next(w for w in weeks if w[0] >= FULL_WEEK * most)
+        for stop, route, sid, trip in cur.execute(
+                "SELECT st.stop_id, COALESCE(NULLIF(r.route_short_name,''), NULLIF(r.route_long_name,''), r.route_id), "
+                "t.service_id, t.trip_id FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id "
+                "JOIN routes r ON r.route_id=t.route_id WHERE st.stop_id IN (%s) AND "
+                "(COALESCE(NULLIF(r.route_type,''),'3')='3' OR CAST(r.route_type AS INT) BETWEEN 700 AND 799)"
+                % ",".join("?" * len(part)), part):
+            g = groups.setdefault(("" if together else stop, route), {}).setdefault(sid, Counter())
+            g[trip] = 1 if together else g[trip] + 1
+    runs = _days_on(cur, {sid for g in groups.values() for sid in g}, monday)
     out = {}
-    for (stop, route), n in calls.items():
-        if n >= REGULAR_CALLS and len(ran[(stop, route)]) >= REGULAR_DAYS:
-            out.setdefault(stop, {})[route] = n
+    for (stop, route), g in groups.items():
+        calls = sum(sum(trips.values()) * len(runs[sid]) for sid, trips in g.items())
+        if calls >= (COUNT_JOURNEYS if together else REGULAR_CALLS) and len(set().union(*(runs[s] for s in g))) >= REGULAR_DAYS:
+            out.setdefault(stop, {})[route] = calls
     return out
 
 
@@ -305,26 +328,11 @@ _FEED = {}
 
 def _feed_stops(cur):
     """Every stop of the feed once: (id, name, lat, lon). `stops` has no index on position."""
-    key = cur.execute("PRAGMA database_list").fetchone()[2]
+    key = _path(cur)
     if key not in _FEED:
         _FEED[key] = [(i, nm, float(la), float(lo)) for i, nm, la, lo in cur.execute(
             "SELECT stop_id, stop_name, stop_lat, stop_lon FROM stops WHERE stop_lat<>'' AND stop_lon<>''")]
     return _FEED[key]
-
-
-def _exceptions(cur, services, days):
-    """The calendar_dates rows of these services in these days. The table has no index on every
-    database, so it is read once, by date, and not once for each service."""
-    key = (cur.execute("PRAGMA database_list").fetchone()[2], days[0], days[-1])
-    if key not in _EXC:
-        _EXC[key] = {}
-        for sid, d, kind in cur.execute("SELECT service_id, date, exception_type FROM calendar_dates "
-                                        "WHERE date BETWEEN ? AND ?", (days[0], days[-1])):
-            _EXC[key].setdefault(sid, []).append((d, kind))
-    return [(sid, d, kind) for sid in services for d, kind in _EXC[key].get(sid, ())]
-
-
-_EXC = {}
 
 
 def place_node(osm_path, name, lat, lon):
@@ -377,7 +385,8 @@ def _meet(out, naptan_path, name, ons, district, ipn_path, gtfs_path, osm_path):
     con = sqlite3.connect(gtfs_path)
     try:
         cur = con.cursor()
-        regular = regular_routes(cur, [s[0] for s in stops], _feed_monday(gtfs_path))
+        week = _full_monday(cur, _feed_monday(gtfs_path))
+        regular = regular_routes(cur, [s[0] for s in stops], week)
         rows = {}
         for i in sorted(regular):
             r = cur.execute("SELECT stop_id, stop_name, stop_lat, stop_lon FROM stops WHERE stop_id=?", (i,)).fetchone()
@@ -391,7 +400,8 @@ def _meet(out, naptan_path, name, ons, district, ipn_path, gtfs_path, osm_path):
             return out
         node = place_node(osm_path, name, *c)
         inner = reach["routes"] if reach else 0
-        was, now = (_routes_round(cur, p, _feed_monday(gtfs_path)) for p in (c, (h["lat"], h["lon"])))
+        was = _routes_round(cur, c, week, together=True)     # as the town list counts it
+        now = _routes_round(cur, (h["lat"], h["lon"]), week)
     finally:
         con.close()
     out["meet"] = m = {"stop": h["atco"], "name": h["name"], "locality": locality, "routes": h["routes"],
@@ -418,13 +428,13 @@ def _meet(out, naptan_path, name, ons, district, ipn_path, gtfs_path, osm_path):
     return out
 
 
-def _routes_round(cur, at, monday, km=1.0):
-    """How many routes are regular at a stop within `km` of a point."""
+def _routes_round(cur, at, monday, km=1.0, together=False):
+    """How many routes are regular at a stop within `km` of a point, or at all its stops together."""
     dy = km / 111.0
     dx = dy / math.cos(math.radians(at[0]))
     ids = [i for i, nm, la, lo in _feed_stops(cur)
            if abs(la - at[0]) <= dy and abs(lo - at[1]) <= dx and _km(*at, la, lo) <= km and not on_demand.is_area(nm)]
-    return len(set().union(*regular_routes(cur, ids, monday).values())) if ids else 0
+    return len(set().union(*regular_routes(cur, ids, monday, together).values())) if ids else 0
 
 
 def resolve(naptan_path, name, ons_lat, ons_lon, district=None, ipn_path=None, gtfs_path=None, osm_path=None):

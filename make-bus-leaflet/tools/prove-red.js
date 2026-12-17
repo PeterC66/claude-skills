@@ -622,6 +622,11 @@ const MUTATIONS = [
     to: "    return [sub];" },
 
   { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: "engine 1.2.7: Winscombe's 62 is titled with all three names and runs to the paper's edge",
+    find: "true) <= right ? title : parts[0]+' – '+parts[2];",
+    to: "true) <= right ? title : title;" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the Key loses its pub row, so the sheet draws a symbol nothing on the page explains',
     find: "  if(pois.some(p=>p.cat==='pub')) key.push(['pub','Pub']);",
     to: "" },

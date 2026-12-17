@@ -382,6 +382,16 @@ function drawServicesPanel(deps) {
     process.stderr.write(`panel: service ${routeKey}'s subtitle "${sub}" needs ${want.toFixed(2)}mm type to fit its column, below the 2.4mm print floor — shorten it in routes.json internalDesc.\n`);
     return 2.4;
   }
+  /* A drafted through route is titled "Bridgwater – Winscombe and Sandford – Weston-super-Mare",
+   * which no legible size holds: engine 1.2.6 set it at the floor and ran it to the paper's edge.
+   * The middle name is the town on the sheet's own heading, so it is the one that goes (engine
+   * 1.2.7). Drafts only, as subForms() is: a hand title is as its author wrote it. */
+  const TITLE_FLOOR = 2.9;
+  function titleWords(title, x, size, right){
+    const parts = String(title||'').split(' – ');
+    if(!RJ.subtitleViaOptional || PRINT_SAFE==null || parts.length!==3) return title;
+    return x + FONT.textWidth(title, Math.min(size, TITLE_FLOOR), true) <= right ? title : parts[0]+' – '+parts[2];
+  }
   /* THE TITLE HAD NO FIT AT ALL. subFit measured the subtitle from the start, and the
    * bold line above it ran on past the trim: Spennymoor's "Spennymoor – West Auckland /
    * Newcastle upon Tyne" printed as "…Newcastle upon Tyn" (buses-data plan, third
@@ -393,7 +403,7 @@ function drawServicesPanel(deps) {
     if(!title || PRINT_SAFE==null) return size;
     const w = FONT.textWidth(title, size, true);
     if(x + w <= right) return size;
-    const floor = Math.min(size, 2.9), want = size * (right - x) / w;
+    const floor = Math.min(size, TITLE_FLOOR), want = size * (right - x) / w;
     if(want >= floor) return Math.floor(want*100)/100;
     process.stderr.write(`panel: service ${routeKey}'s title "${title}" needs ${want.toFixed(2)}mm type to fit its column, below the ${floor}mm floor — shorten it in routes.json internalDesc.\n`);
     return floor;
@@ -612,7 +622,8 @@ function drawServicesPanel(deps) {
           else py += gapDown(PS.head,AIR_BELOW_HEAD,RISE_ROW) + 0.6;
         } else py += (g.name && i===0) ? PROW-1.5 : PROW;
         badge(PX+4+PXW,py,r,PBR);
-        out(`<text x="${PX+10+2*PXW}" y="${py-0.6}" font-family="Arial" font-weight="bold" font-size="${titleFit(r,d[0],PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0))}" fill="#111">${esc(d[0])}</text>`);
+        const t0=titleWords(d[0],PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0));
+        out(`<text x="${PX+10+2*PXW}" y="${py-0.6}" font-family="Arial" font-weight="bold" font-size="${titleFit(r,t0,PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0))}" fill="#111">${esc(t0)}</text>`);
         // subFit — see the plain branch below. This grouped branch is a FOURTH copy of
         // the same three lines and was missed on the first pass, which is exactly how
         // St Ives shipped "…gaps of over 2 ho" and "…morning & evening or" running off
@@ -696,7 +707,8 @@ function drawServicesPanel(deps) {
     if(PS&&firstRow) py += gapDown(PS.head,AIR_BELOW_HEAD,RISE_ROW)+0.6; else py+=PROW;
     firstRow=false;
     badge(PX+4+PXW,py,r,PBR);
-    out(`<text x="${PX+10+2*PXW}" y="${py-0.6}" font-family="Arial" font-weight="bold" font-size="${titleFit(r,d[0],PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0))}" fill="#111">${esc(d[0])}</text>`);
+    const t0=titleWords(d[0],PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0));
+    out(`<text x="${PX+10+2*PXW}" y="${py-0.6}" font-family="Arial" font-weight="bold" font-size="${titleFit(r,t0,PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0))}" fill="#111">${esc(t0)}</text>`);
     // subFit: one column, so the boundary is the print-safe trim (the sheet is 297mm
     // wide). With printSafe absent this keeps the old behaviour — nothing to measure to.
     const _sx=PX+10+2*PXW, _ssz=PS?PS.sub:2.8, _stext=panelSub(r,d[1],_sx,_ssz);

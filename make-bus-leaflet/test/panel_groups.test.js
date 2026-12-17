@@ -18,8 +18,8 @@ const { groupsFit, indexRows } = load('panel_groups.js');
 // The panel's own rhythm, reduced to what the list reads: each gap is 5 mm.
 const rhythm = { gapDown: () => 5, AIR_ABOVE_HEAD: 0, AIR_BELOW_HEAD: 0, CAP: 0.7 };
 const FOOT = 187.6;
-const fit = (plain, grouped, o = {}) => groupsFit({ names: 0, notesWaiting: false, footerTop: FOOT, ...o,
-  measure: (g) => ({ endY: g ? grouped : plain, rhythm }) });
+const fit = (plain, grouped, o = {}) => groupsFit({ names: 0, heads: [40], notesWaiting: false, footerTop: FOOT, ...o,
+  measure: (g) => ({ endY: g ? grouped : plain, rhythm, x: 200, x1: 294 }) });
 
 test('the headings are drawn where there is room, and not where the Key would meet the footer', () => {
   assert.strictEqual(fit(120, 145), true);
@@ -35,12 +35,17 @@ test('a name the map could not print keeps its row: headings that would cost one
   assert.strictEqual(fit(172, 172, { names: 9 }), true);
 });
 
+test('a company name too long for the column means no headings, rather than one off the page (Corbridge)', () => {
+  assert.strictEqual(fit(120, 145, { heads: [40, 94] }), true);
+  assert.strictEqual(fit(120, 145, { heads: [40, 116] }), false);
+});
+
 test('a note waiting for the space under the Key has it', () => {
   assert.strictEqual(fit(120, 145, { notesWaiting: true }), false);
 });
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'estate', 'Areas', 'March', 'ci-reference');
-function draw(panelGroups, keyRow) {
+function draw(panelGroups, keyRow, company) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'panelgroups-'));
   try {
     fs.cpSync(FIXTURE, tmp, { recursive: true });
@@ -48,6 +53,7 @@ function draw(panelGroups, keyRow) {
     delete d.panelGroups;
     if (panelGroups) d.panelGroups = panelGroups;
     if (keyRow) d.keyRow = keyRow;
+    if (company) d.operators[0].name = company;
     fs.writeFileSync(f, JSON.stringify(d));
     const r = spawnSync(process.execPath, [path.join(ENGINE_DIR, 'gen_internal.js')],
       { cwd: tmp, encoding: 'utf8', env: { ...process.env, SKILL_ASSETS: ENGINE_DIR } });
@@ -63,4 +69,6 @@ test('"ifRoom" draws exactly the grouped sheet where it fits and exactly the pla
   assert.ok(draw('ifRoom') === grouped, 'March has the room: the same bytes as a hand config that says true');
   const ROW = 8;   // the Key opened out until headings above it would push it into the footer
   assert.ok(draw('ifRoom', ROW) === draw(null, ROW), 'no room: the same bytes as no headings at all');
+  const LONG = 'Stagecoach Cumbria and North Lancashire / Stagecoach North East';
+  assert.ok(draw('ifRoom', null, LONG) === draw(null, null, LONG), 'one heading wider than the column: none');
 });

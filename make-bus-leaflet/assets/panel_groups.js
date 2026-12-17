@@ -8,11 +8,13 @@
  * was on the map by its symbol alone with nothing to say so.
  *
  * So the panel is measured both ways before either is drawn, and the headings stay only
- * when all three hold:
+ * when all four hold:
  *   - the Key still ends clear of the footer;
  *   - the numbered list has rows for as many names as it would have without them;
  *   - no note is waiting for the space under the Key (note_place.js), which is refused
  *     rather than drawn over the map when it does not fit.
+ *   - every heading fits the column: Corbridge's "Stagecoach Cumbria and North Lancashire /
+ *     Stagecoach North East" ran 19 mm off the page, and would need type below 2.4 mm.
  * Grouping is a kindness to the reader; a name is a fact, and a fact wins.
  */
 'use strict';
@@ -30,11 +32,12 @@ function indexRows(panel, footerTop) {
 }
 
 /* measure(grouped) draws the panel nowhere and returns what drawServicesPanel() does;
- * `names` is how many labels the map could not place. -> true to draw the headings. */
-function groupsFit({ measure, names, notesWaiting, footerTop }) {
+ * `names` is how many labels the map could not place, `heads` each heading's width. -> true to draw the headings. */
+function groupsFit({ measure, names, heads, notesWaiting, footerTop }) {
   if (notesWaiting) return false;
   const grouped = measure(true);
   if (grouped.endY > footerTop - CLEAR) return false;
+  if (heads.some(w => w > grouped.x1 - grouped.x)) return false;
   return indexRows(grouped, footerTop) >= Math.min(names, indexRows(measure(false), footerTop));
 }
 

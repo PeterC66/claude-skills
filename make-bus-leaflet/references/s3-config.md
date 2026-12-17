@@ -52,7 +52,7 @@ The hand-built maps share six habits that engine 1.0 did not give an unattended 
 The config-driven keys the generators read (2026-06-07 — the per-town code edits were all lifted into config; `bootstrap_town.py` drafts most of them):
 - **`routeOrder`** — internal draw order (default = palette key order).
 - **`panelOrder`** — Services-panel list order (default = `routeOrder`).
-- **`panelGroups`** — `true` heads the Services list with each company in `operators[]`. `"ifRoom"` (engine 1.2.7, written by `draft_town.py` where there is more than one company) measures the panel first and draws the headings only when the Key still clears the footer, the numbered place list keeps a row for every name it would have had, and no note is waiting for the space under the Key; otherwise the sheet is byte for byte the one without the key. `panel_groups.js` holds the rule.
+- **`panelGroups`** — `true` heads the Services list with each company in `operators[]`. `"ifRoom"` (engine 1.2.7, written by `draft_town.py` where there is more than one company) measures the panel first and draws the headings only when the Key still clears the footer, every company name fits the column, the numbered place list keeps a row for every name it would have had, and no note is waiting for the space under the Key; otherwise the sheet is byte for byte the one without the key. `panel_groups.js` holds the rule.
 - **`orientationRoute`** — route used to orient road-name labels (the town circular, else the longest in-town route).
 - **`atcoPrefix`** — in-town stop ATCO prefix the road-label pass filters on (default = `anchor` with trailing digits stripped, e.g. `0500HHUNT`).
 - **`internalDesc`** `{route:[title,subtitle]}` — Services-panel text.

@@ -2319,7 +2319,12 @@ if(IR && TRIM){
     if(cl && e.gap && cl.some(m=>m.r===e.r)) continue;   // a gap device beside its own route's badge adds nothing
     if(cl) cl.push(e); else clusters.push([e]);
   }
-  const BS=6.6, RH=7.0;                        // badge pitch (side-by-side) / row pitch (stacked) --
+  // A ribbon can spread one exit into two clusters (engine release 4, Streetly): exit_rows.js says why.
+  if(CORR && CORR.style){
+    const merged=require(_dep('exit_rows.js')).mergeSharedExits(clusters, { styled:r=>!!(CORR.lead[r] && CORR.style[CORR.lead[r]]), dist:CLD });
+    clusters.length=0; clusters.push(...merged);
+  }
+  const BS=6.6, RH=7.0;                       // badge pitch (side-by-side) / row pitch (stacked) --
                                                 // badges are 3.0mm radius (6mm dia.), so pitch must
                                                 // clear that or adjacent/stacked badges overlap and
                                                 // hide each other (caught visually, not by the gate).

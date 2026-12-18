@@ -3821,6 +3821,10 @@ const MUTATIONS = [
     to: "  if (false) {" },
   // Engine release 4 (buses-data plan item 18): the shared-road ribbon, Peter's choice of
   // the bundling prototypes, and the outside sheet's badges kept on their own spoke.
+  { suite: 'exit_rows.test.js', file: 'exit_rows.js',
+    what: 'a ribbon that spreads one exit into two leaves both "to Birmingham" boxes crowding one edge (Streetly)',
+    find: "      if (!ab.some(m => styled(m.r)) || ab.some(m => m.gap)) continue;",
+    to: "      if (true) continue;" },
   { suite: 'shared_families.test.js', file: 'corun.js',
     what: 'two segments co-run only within half the lateral distance the generator uses, so the finder measures a different sheet',
     find: "  const CD = COR.dist != null ? COR.dist : 2.4;",

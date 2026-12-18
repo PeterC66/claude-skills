@@ -556,7 +556,27 @@ for(let _i=0;_i<EXT.length;_i++){
   // is finite and the box is at its far end, so moving hubward strictly increases the gap.
   for(let _g=0; _g<200 && distToRect(tx-dx*_boff, ty-dy*_boff, _cx, _cy, _nw, _nh) < _bneed; _g++) _boff += 0.2;
   const _bpitch = 8.6 + 2*_bxw;
-  _badges.forEach((r,i)=>badge(tx-dx*(_boff+i*_bpitch), ty-dy*(_boff+i*_bpitch), r, 4.0));
+  /* A COLUMN THAT DOES NOT FIT WRAPS ACROSS THE LINE (engine release 4, buses-data plan
+   * item 18). The badges stack hubward from the box one pitch apart, and nothing asked
+   * whether the spoke was long enough: Kidlington's Oxford spoke, 11 minutes long, carries
+   * nine buses, and the seventh to ninth ran through the hub onto the Banbury arm, where
+   * they read as buses to Banbury (Cleveleys' Blackpool arm did the same). `_fit` is how
+   * many badges fit between the first and the hub's clear zone; a longer list is laid in
+   * rows of `_per` centred on the line, box end first, so every badge stays on its own
+   * spoke. A list that fits is drawn exactly as before. silent_faults.js badge-off-arm
+   * refuses a sheet where a badge still lands off its spoke. */
+  const _bhalf = 4.0 + 0.35 + _bxw;
+  const _fit = Math.max(1, Math.floor((t - _boff - (R0 + _bhalf)) / _bpitch) + 1);
+  if (_badges.length <= _fit) {
+    _badges.forEach((r,i)=>badge(tx-dx*(_boff+i*_bpitch), ty-dy*(_boff+i*_bpitch), r, 4.0));
+  } else {
+    const _per = Math.ceil(_badges.length / _fit);
+    for (let j = 0; j * _per < _badges.length; j++) {
+      const row = _badges.slice(j * _per, (j + 1) * _per);
+      const ax = tx - dx*(_boff + j*_bpitch), ay = ty - dy*(_boff + j*_bpitch);
+      row.forEach((r,k)=>{ const o = (k - (row.length - 1)/2) * _bpitch; badge(ax + px*o, ay + py*o, r, 4.0); });
+    }
+  }
   // terminus node
   townNode(tx,ty,b.label,11,_timeLabel,NODE_AT[_i]);
   if(EDK) out('</g>');

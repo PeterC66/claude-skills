@@ -95,6 +95,7 @@ const T = {
   inwardGainKm: 0.3,      // …when the way in runs this much nearer to it
   exitBearingDeg: 60,     // a printed "to X" this near an exit's bearing is that exit's
   edgeCrowdMarks: 8,      // …holding this many marks is crowded (third sample: usable max 7)
+  armAcrossMm: 14,        // a spoke's badges may sit this far either side of its line (rows of three)
 };
 
 // ------------------------------------------------------------------ geometry
@@ -739,8 +740,55 @@ function checkIndexDuplicate(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings };
 }
 
+/* badge-off-arm (engine release 4, buses-data plan item 18). On the outside sheet every
+ * badge says "this bus goes to the box at the end of my line". Badges used to stack
+ * hubward with no limit, and on Kidlington's sheet the Oxford spoke's last three ran
+ * through the hub: 700 under it, 800 and OX7 out on the Banbury arm, where they read as
+ * buses to Banbury. Each spoke badge must lie between the hub and the box of a spoke that
+ * carries its bus (routes.json external[]: `route`, or `routes` where several share one),
+ * within armAcrossMm of that spoke's line, and clear of the hub box. A badge whose bus no
+ * spoke names, or whose spoke's box is not found by name, is left to badge-no-panel. */
+function hubOf(P) {
+  const hubs = P.rects.filter(r => r.fill === '#111' && Math.abs((r.rx || 0) - 2.6) < 0.05);
+  if (!hubs.length) return null;
+  return hubs.reduce((m, r) => ((r.x1 - r.x0) * (r.y1 - r.y0) > (m.x1 - m.x0) * (m.y1 - m.y0) ? r : m));
+}
+function checkBadgeOffArm(b) {
+  const id = 'badge-off-arm';
+  if (!b.external) return { id, verdict: 'blind', why: 'no external.svg' };
+  const ext = (b.routes && b.routes.external) || [];
+  if (!ext.length) return { id, verdict: 'blind', why: 'routes.json has no external[] saying which spoke carries which bus' };
+  const hub = hubOf(b.external);
+  if (!hub) return { id, verdict: 'blind', why: 'no hub box found on the external sheet' };
+  const X = externalParts(b.external);
+  const H = [(hub.x0 + hub.x1) / 2, (hub.y0 + hub.y1) / 2];
+  // Every box a spoke's name could be: "Ramsey" and "Ramsey (via Old Hurst)" both read
+  // "ramsey" once the bracket goes (St Ives), and taking the first judged one spoke's
+  // badge against the other's box.
+  const boxesFor = label => X.boxes.filter(bx => normPlace(label) && normPlace(bx.name).startsWith(normPlace(label)));
+  const findings = [];
+  let checked = 0;
+  for (const s of X.spokeBadges) {
+    const arms = ext.filter(e => e.route === s.label || (Array.isArray(e.routes) && e.routes.includes(s.label)));
+    const boxes = [...new Set(arms.flatMap(e => boxesFor(e.label)))];
+    if (!boxes.length) continue;
+    checked++;
+    const badgeBox = { x0: s.cx - s.hw, y0: s.cy - s.r, x1: s.cx + s.hw, y1: s.cy + s.r };
+    if (overlap(badgeBox, hub)) { findings.push({ badge: s.label, at: [+s.cx.toFixed(1), +s.cy.toFixed(1)], why: 'under the hub box' }); continue; }
+    const on = boxes.some(bx => {
+      const B = [(bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2], L = Math.hypot(B[0] - H[0], B[1] - H[1]) || 1;
+      const u = [(B[0] - H[0]) / L, (B[1] - H[1]) / L], v = [s.cx - H[0], s.cy - H[1]];
+      const along = v[0] * u[0] + v[1] * u[1], across = Math.abs(v[0] * u[1] - v[1] * u[0]);
+      return along > 0 && along <= L && across <= T.armAcrossMm;
+    });
+    if (!on) findings.push({ badge: s.label, at: [+s.cx.toFixed(1), +s.cy.toFixed(1)],
+      why: 'on no spoke that carries it (' + arms.map(e => e.label).join(', ') + ')' });
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', checked, findings };
+}
+
 const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal, checkInwardExit,
-  checkTextOverText, checkPanelUndrawn, checkTextClipped, checkIndexDuplicate, checkEdgeCrowd];
+  checkTextOverText, checkPanelUndrawn, checkTextClipped, checkIndexDuplicate, checkEdgeCrowd, checkBadgeOffArm];
 
 /* Read one build folder and run every check. `opts.naptan` names the register. */
 function checkBuild(dir, opts = {}) {

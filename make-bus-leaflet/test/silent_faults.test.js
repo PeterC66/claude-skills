@@ -82,9 +82,13 @@ function externalSvg(o) {
   const B = o.pill ? pill : badge;
   if (o.emptyExternal) return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210"><rect x="6" y="30" width="80" height="40" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/><rect x="0" y="193.57" width="297" height="16.43" fill="#fff" fill-opacity="0.97"/></svg>';
   const [bx, by] = o.boxAt || [270, 110];
+  // The hub box as gen_external_radial.js draws it (#111, rx 2.6); R1's badge where
+  // o.r1At puts it, on its own spoke by default (badge-off-arm).
+  const [r1x, r1y] = o.r1At || [250, 110];
   const spokes = [
+    '<rect x="140" y="104" width="20" height="12" rx="2.6" fill="#111" stroke="#000" stroke-width="0.5"/>',
     '<path d="M160 110 L270 110" fill="none" stroke="#4477AA" stroke-width="3.4"/>',
-    B(250, 110, 4, 'R1'),
+    B(r1x, r1y, 4, 'R1'),
     `<rect x="${bx - 9}" y="${by - 7.3}" width="18" height="14.6" rx="2.4" fill="#2e8b57" stroke="#1d5f3a" stroke-width="0.5"/>`,
     `<text x="${bx}" y="${by}" font-family="Arial" font-weight="bold" font-size="3.4" fill="#fff" text-anchor="middle" dominant-baseline="central">Eastham</text>`,
   ];
@@ -112,7 +116,7 @@ function build(o = {}) {
   fs.writeFileSync(path.join(s4, 'internal.svg'), internalSvg(o));
   fs.writeFileSync(path.join(s4, 'external.svg'), externalSvg(o));
   const w = (f, v) => fs.writeFileSync(path.join(s4, f), JSON.stringify(v));
-  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton',
+  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton', external: [{ route: 'R1', label: 'Eastham' }],
     ...(o.drafted ? { internalRoads: { terminiLiteral: true, termini: { R1: { start: 'Eastham', end: 'Westville' } } } } : {}) });
   w('intown_cfg.json', { anchor: 'A', coreRadiusKm: 1.2 });
   w('atco2ll.json', o.loop ? { ...LL, N1: [52.015, 0], N2: [52.015, 0.01], A2: [52.001, 0.003] } : LL);
@@ -135,7 +139,8 @@ function build(o = {}) {
 }
 const verdicts = (r) => Object.fromEntries(r.checks.map(c => [c.id, c.verdict]));
 const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass', 'inward-exit': 'pass',
-  'text-over-text': 'pass', 'panel-undrawn': 'pass', 'text-clipped': 'pass', 'index-duplicate': 'pass', 'edge-crowd': 'pass' };
+  'text-over-text': 'pass', 'panel-undrawn': 'pass', 'text-clipped': 'pass', 'index-duplicate': 'pass', 'edge-crowd': 'pass',
+  'badge-off-arm': 'pass' };
 const onlyFails = (r, id) => assert.deepStrictEqual(verdicts(r), { ...ALL_PASS, [id]: 'fail' });
 
 test('a clean build passes every check, and the wrong-arm check judged its label', () => {
@@ -178,7 +183,7 @@ test('pill badges are read like discs: a pill sheet passes every check, and a mi
 });
 
 test('spoke-under-panel: a destination box inside the operators panel fails', () => {
-  const r = checkBuild(build({ boxAt: [40, 50] }));
+  const r = checkBuild(build({ boxAt: [40, 50], r1At: [106, 86] }));   // the badge on the line to its moved box
   onlyFails(r, 'spoke-under-panel');
   assert.strictEqual(r.checks[2].findings[0].name, 'Eastham');
 });
@@ -289,4 +294,18 @@ test('inward-exit: a build with no `ways` is judged on its directions', () => {
 
 test('inward-exit: a drafted sheet with no drawn line to measure is blind, never a pass', () => {
   assert.strictEqual(verdicts(checkBuild(build({ drafted: true, waysOut: [['A', 'E1', 'E2']], noPaths: true })))['inward-exit'], 'blind');
+});
+
+// badge-off-arm (engine release 4): Kidlington's Oxford spoke ran its last badges through
+// the hub, 700 under it and OX7 out on the Banbury arm (buses-data plan item 18).
+test('badge-off-arm: a badge beyond the hub, on no spoke that carries it, fails', () => {
+  onlyFails(checkBuild(build({ r1At: [120, 110] })), 'badge-off-arm');
+});
+test('badge-off-arm: a badge under the hub box fails', () => {
+  const r = checkBuild(build({ r1At: [152, 110] }));
+  assert.strictEqual(verdicts(r)['badge-off-arm'], 'fail');
+  assert.match(r.checks.find(c => c.id === 'badge-off-arm').findings[0].why, /under the hub/);
+});
+test('badge-off-arm: a badge in a row beside its own line passes', () => {
+  assert.deepStrictEqual(verdicts(checkBuild(build({ r1At: [240, 118.6] }))), ALL_PASS);
 });

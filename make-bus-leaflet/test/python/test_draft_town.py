@@ -2295,5 +2295,53 @@ class TheGateCountsTheSheetsFrame(unittest.TestCase):
         self.assertLess(main.index('"spread_choice.js"'), main.index('node("stage.js", "commit", "S3", s3'))
 
 
+class DifferentRoutesSharingARoad(unittest.TestCase):
+    """Engine release 4 (buses-data plan item 18): the drafter's half of the shared-road ribbon.
+
+    shared_families.js finds the families; these are the three things the drafter decides
+    around it. A family's entry lists each unit's variant members after it, so the gate
+    counts their paths inside the ribbon (Newhaven's 12 and N12 with 13X and 14). A tram is
+    told from a bus by the feed's route_type, looked up through a joint operator's names
+    (Wisbech's 46, "Lynx / Stagecoach East"). And a styled family is not reported as a weak
+    bundle, because its members share only part of their routes by design.
+    """
+
+    def test_a_family_lists_each_units_variants_and_keeps_the_other_variant_families(self):
+        cfg = dt.corridors_with_shared({"12": ["N12"], "301": ["301X"]}, [["12", "13X", "14"]])
+        self.assertEqual(cfg["12"], {"routes": ["N12", "13X", "14"], "style": "parallel"})
+        self.assertEqual(cfg["301"], ["301X"])
+        self.assertEqual(len(cfg), 2)
+
+    def test_no_shared_family_leaves_the_variant_families_as_they_were(self):
+        self.assertEqual(dt.corridors_with_shared({"301": ["301X"]}, []), {"301": ["301X"]})
+
+    def test_the_mode_is_read_through_a_joint_operator_and_a_tram_is_a_tram(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        db = os.path.join(d, "bus.sqlite")
+        import sqlite3
+        con = sqlite3.connect(db)
+        con.executescript("""
+            create table agency (agency_id text, agency_name text);
+            create table routes (route_id text, agency_id text, route_short_name text, route_long_name text, route_type text);
+            insert into agency values ('OP1','Blackpool Transport'), ('OP2','Lynx'), ('OP3','Other'), ('OP4','Coaches');
+            insert into routes values ('r1','OP1','Tram','','0'), ('r2','OP1','1','','3'), ('r3','OP2','46','','3'),
+                                      ('r4','OP3','46','','200'), ('r5','OP4','X9','','3'), ('r6','OP3','X9','','200');
+        """)
+        con.commit(); con.close()
+        modes = dt.route_modes(db, [{"route": "Tram", "operator": "Blackpool Transport"},
+                                    {"route": "1", "operator": "Blackpool Transport"},
+                                    {"route": "46", "operator": "Lynx / Stagecoach East"},
+                                    {"route": "X9", "operator": "Somebody Else"}])
+        self.assertEqual(modes, {"Tram": "0", "1": "3", "46": "3", "X9": None})
+
+    def test_a_styled_family_is_not_reported_as_a_weak_bundle(self):
+        report = {"sharedMin": 0.6, "families": [
+            {"lead": "610", "members": [{"route": "45", "sharedFraction": 0.2, "weakestAgainst": "610"}],
+             "weakMembers": ["45"]}]}
+        self.assertEqual(len(dt.weak_family_rows(report)), 1)
+        self.assertEqual(dt.weak_family_rows(report, {"610"}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

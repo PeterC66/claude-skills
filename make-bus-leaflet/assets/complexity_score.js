@@ -217,12 +217,32 @@ function shown(pts) {
   return f;
 }
 
+// A PARALLEL RIBBON IS AS WIDE AS ITS MEMBERS (engine release 4, buses-data plan item 18).
+// A family drawn plain or alternate takes one line's room, and counts 1 in a cell. A
+// parallel family is m touching lines, so where m of its members run it takes the lanes
+// its width does: (m x stroke + the white between two lanes) / the lane pitch, 1 for one
+// member and 1.61, 2.21, 2.82 for two to four at the draft's 1.7 mm and 2.8 mm. Counted
+// as one line, the five near-misses of the prototypes all left RED on a count the sheet
+// does not draw (the prototypes' README, "the gate flatters parallel"). R still counts
+// the family once: R polices the palette, and the colour register refuses a town with
+// more routes than colours on its own. Set from routes.json's internalRoads below.
+let RIBBON_STROKE = 1.7, RIBBON_PITCH = 2.8;
+const ribbonLanes = m => (m * RIBBON_STROKE + (RIBBON_PITCH - RIBBON_STROKE)) / RIBBON_PITCH;
+// The points the frame shows, with the member each belongs to for a parallel ribbon.
+function shownWith(e) {
+  if (!e.of) return { pts: shown(e.pts), of: null };
+  if (!inFrame) return { pts: e.pts, of: e.of };
+  const pts = [], of = [];
+  for (let i = 0; i < e.pts.length; i++) if (inFrame(e.pts[i])) { pts.push(e.pts[i]); of.push(e.of[i]); }
+  return { pts, of };
+}
+
 function scorePaths(allPaths, stopCount) {
   const keys = Object.keys(allPaths);
   if (!keys.length) return null;
   // K5, D5 and their diagnostics are measured on what the frame shows; R on every line.
   const paths = {};
-  for (const k of keys) paths[k] = { pts: shown(allPaths[k].pts) };
+  for (const k of keys) paths[k] = shownWith(allPaths[k]);
 
   let minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
   for (const k of keys) for (const p of paths[k].pts) {
@@ -235,27 +255,37 @@ function scorePaths(allPaths, stopCount) {
   const lonScale = Math.cos(midLa * Math.PI / 180);
   const cellLo = CELL_DEG / lonScale;   // keep cells ~square on the ground
 
-  // bin every sampled point; a cell records the distinct routes touching it
-  const cells = new Map();
+  // bin every sampled point; a cell records the distinct routes touching it, and for a
+  // parallel ribbon which of its members, so the cell's LOAD is the lanes they take
+  const cells = new Map(), ribbons = new Map();
   let totalKm = 0;
   for (const k of keys) {
-    const pts = paths[k].pts;
+    const pts = paths[k].pts, of = paths[k].of;
     // a step longer than 1 km joins two points either side of a stretch off the frame
     for (let i = 0; i < pts.length - 1; i++) { const d = havKm(pts[i], pts[i + 1]); if (!inFrame || d < 1) totalKm += d; }
-    for (const p of pts) {
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
       const key = Math.floor(p[0] / CELL_DEG) + ',' + Math.floor(p[1] / cellLo);
       let s = cells.get(key);
       if (!s) { s = new Set(); cells.set(key, s); }
       s.add(k);
+      if (of) { const rk = key + '|' + k; let m = ribbons.get(rk); if (!m) { m = new Set(); ribbons.set(rk, m); } m.add(of[i]); }
     }
+  }
+  const loadOf = new Map();
+  for (const [key, s] of cells) {
+    let L = 0;
+    for (const k of s) { const m = ribbons.get(key + '|' + k); L += m ? ribbonLanes(m.size) : 1; }
+    loadOf.set(key, L);
   }
 
   // K5 - how much of the map is congested
   const hot = [];
   let maxLoad = 0;
-  for (const [key, s] of cells) {
-    if (s.size > maxLoad) maxLoad = s.size;
-    if (s.size >= CONGESTED_AT) hot.push(key);
+  for (const [key] of cells) {
+    const L = loadOf.get(key);
+    if (L > maxLoad) maxLoad = L;
+    if (L >= CONGESTED_AT) hot.push(key);
   }
   const K5 = hot.length * CELL_AREA;
 
@@ -302,7 +332,7 @@ function scorePaths(allPaths, stopCount) {
     let n = 0;
     for (const p of pts) {
       const key = Math.floor(p[0] / CELL_DEG) + ',' + Math.floor(p[1] / cellLo);
-      if (cells.get(key).size >= BURIED_AT) n++;
+      if (loadOf.get(key) >= BURIED_AT) n++;
     }
     buried[k] = pts.length ? n / pts.length : 0;
   }
@@ -324,7 +354,7 @@ function scorePaths(allPaths, stopCount) {
     P: poiLoad,
     K5: round(K5, 2),
     D5: round(D5, 2),
-    maxLoad,
+    maxLoad: round(maxLoad, 2),
     congestedClusters: clusters,
     largestClusterCells: biggest,
     routeKm: round(totalKm, 1),
@@ -451,17 +481,20 @@ function detectFamilies(paths, overlapMin) {
   return families;
 }
 
-function bundlePaths(paths, families, members) {
+// `ribbon` (engine release 4): the leads of parallel families, whose bundled key keeps
+// which member each point is, so scorePaths() can count the ribbon's width.
+function bundlePaths(paths, families, members, ribbon) {
   const out = {}, outMembers = {}, used = new Set();
   for (const fam of families) {
     const lead = fam[0];
-    let pts = [], mem = [];
+    let pts = [], mem = [], of = [];
     for (const m of fam) {
       pts = pts.concat(paths[m].pts);
+      if (ribbon && ribbon.has(lead)) of = of.concat(paths[m].pts.map(() => m));
       mem = mem.concat((members && members[m]) || [m]);
       used.add(m);
     }
-    out[lead + '+'] = { pts };
+    out[lead + '+'] = (ribbon && ribbon.has(lead)) ? { pts, of } : { pts };
     outMembers[lead + '+'] = mem;
   }
   for (const k of Object.keys(paths)) if (!used.has(k)) {
@@ -591,8 +624,15 @@ if (corridorsFile && !(routesJson && routesJson.internalCorridors)) {
 }
 const cfgCorr = cfgFamilies('internalCorridors');
 let cfgCorrMembers = null;
+const ribbonLeads = new Set(Object.entries((routesJson && routesJson.internalCorridors) || {})
+  .filter(([, v]) => v && !Array.isArray(v) && v.style === 'parallel').map(([lead]) => lead));
+if (ribbonLeads.size) {
+  const ir = require('./internal_roads_config.js').internalRoadsConfig(routesJson);
+  if (ir && ir.stroke > 0) RIBBON_STROKE = ir.stroke;
+  if (ir && ir.gap > 0) RIBBON_PITCH = ir.gap;
+}
 if (cfgCorr.length) {
-  const b = bundlePaths(paths, cfgCorr, null);
+  const b = bundlePaths(paths, cfgCorr, null, ribbonLeads);
   paths = b.paths; cfgCorrMembers = b.members;
   const map = {};
   for (const g of cfgCorr) for (const m of g) map[m] = g[0] + '+';

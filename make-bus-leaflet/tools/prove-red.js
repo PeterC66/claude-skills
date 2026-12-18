@@ -3664,8 +3664,29 @@ const MUTATIONS = [
 
   { suite: 'via_on_chain.test.js', file: 'via_on_chain.js',
     what: 'a bracket is read as places, so "(some via Gransden)" becomes a stop',
-    find: "  for (const seg of String(text || '').replace(/\\([^)]*\\)/g, ' ').split('·')) {",
-    to: "  for (const seg of String(text || '').split('·')) {" },
+    find: "  for (const seg of t.replace(/\\([^)]*\\)/g, ' ').split('·')) {",
+    to: "  for (const seg of t.split('·')) {" },
+
+  // The joint-name split (the unattended trial's Ashorne, 18 December 2026).
+  { suite: 'via_on_chain.test.js', file: 'via_on_chain.js',
+    what: 'the chain\'s names are not passed, so "via Chesterton and Kingston" is split and Kingston refuses Ashorne',
+    find: "    const whole = chainNames(r);",
+    to: "    const whole = [];" },
+
+  { suite: 'via_on_chain.test.js', file: 'via_on_chain.js',
+    what: 'every drawn route\'s chain shelters every name, so a half of a place this route never calls at is waved through',
+    find: "  const chainNames = (r) => register ? [...new Set((chainOf(r) || []).flatMap(a => register.localitiesOf(a)))] : [];",
+    to: "  const chainNames = () => register ? [...new Set([...displayed].flatMap(x => chainOf(x) || []).flatMap(a => register.localitiesOf(a)))] : [];" },
+
+  { suite: 'via_on_chain.test.js', file: 'via_on_chain.js',
+    what: 'a kept name is matched inside a word, so "Kingstone" is swallowed by "Kingston"',
+    find: "    t = t.replace(new RegExp(`(^|[^A-Za-z0-9])(${body})(?![A-Za-z0-9])`, 'gi'),",
+    to: "    t = t.replace(new RegExp(`()(${body})`, 'gi')," },
+
+  { suite: 'via_on_chain.test.js', file: 'via_on_chain.js',
+    what: 'the kept name is never put back, so the check is asked about a placeholder instead of the place',
+    find: "      p = restore(p.trim()).replace(/^the\\s+/i, '');",
+    to: "      p = p.trim().replace(/^the\\s+/i, '');" },
 
 
   // portal_listing.js and engine_lag.js — buses-data OA-607. "Off the portal" may

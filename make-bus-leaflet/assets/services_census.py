@@ -27,6 +27,17 @@ PERSON has written it into `notOnLeaflet[]` (an entry whose `source` is not "gtf
 An automatic drop is not a decision -- the expiry rule's own entries are exactly what
 lost Wooler its routes -- so it is reported with the reason S1 gave and still refuses.
 
+AN ENDING ROUTE IS NOT LOST EITHER (engine 1.2.12, buses-data plan item 15). A route is
+ENDING when it is live, its last date is inside the window, S1 dropped it by the expiry
+rule itself (an entry flagged `expiring`, which bootstrap_town.py sets on no other drop),
+and it is NOT the busiest route here -- the most trips calling within `km`, a tie
+counting as busiest. An ending route is left off the sheet and named in its note with
+the date the data gives (draft_town.py), and the town draws. The guard is the point:
+Darfield's X19 was its most frequent bus, and a date-listed registration that gets
+renewed would otherwise publish exactly T4's false sheet with a footnote under it. So
+the busiest route still refuses, as does any other drop, until a person or a newer
+feed settles it.
+
 A DIAL-A-RIDE IS NOT LOST. A route whose every journey here is one you book (on_demand.py)
 is left off the sheet on purpose and named in its note, so it is listed as not live.
 
@@ -43,7 +54,7 @@ Usage (run from anywhere; every path is an argument):
 `<S1 run folder>` is a town's `S1-services/<run>` folder holding verified-services.json.
 Without --centre the centre is read from that folder's routes.draft.json (`_near`), or
 from the "centre LAT, LON" line bootstrap-report.md prints. Exit 0 when nothing is
-lost, 1 when a route is, 2 when the census cannot be taken (no centre, no record, or
+lost (an ending route is not lost), 1 when a route is, 2 when the census cannot be taken (no centre, no record, or
 no stop within reach -- an empty census is not a pass).
 """
 import argparse
@@ -97,6 +108,14 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
            LEFT JOIN agency a ON a.agency_id=r.agency_id
            WHERE st.stop_id IN (SELECT stop_id FROM _census_stops)"""
         % ("t.trip_id" if booked else "NULL")).fetchall()
+    # Trips calling here, per route: the busiest-route guard's measure (1.2.12). A trip is
+    # counted once however many of the census stops it calls at.
+    trips = {str(r): n for r, n in cur.execute(
+        """SELECT r.route_short_name, COUNT(DISTINCT t.trip_id)
+           FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
+           JOIN routes r ON r.route_id=t.route_id
+           WHERE st.stop_id IN (SELECT stop_id FROM _census_stops)
+           GROUP BY r.route_short_name""")}
     runs = {str(r) for r, _o, _v, sid, tid in rows if sid not in zones and tid not in booked}
     rows = sorted({(r, o, v, sid) for r, o, v, sid, tid in rows
                    if str(r) not in runs or (sid not in zones and tid not in booked)},
@@ -132,6 +151,7 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
         # LIVE MEANS IT RUNS TODAY OR LATER, and nothing else: whether a route ending
         # inside the window is being withdrawn is exactly what the feed cannot always
         # say (Wooler's), so the census does not guess, and the horizon only explains.
+        ending = False
         if r["route"] not in runs:
             live, why = False, "runs only when somebody books it, so it is named in the map's note"
         elif not vt:
@@ -142,7 +162,7 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
             live, why = True, f"runs to {vt}"
         else:
             h = horizons.at(ops, vt, today)
-            live = True
+            live, ending = True, True
             why = (horizons.describe(h, vt) if h
                    else f"ends {vt}, inside {expiring_days} days and not at a date most of its "
                         f"operator's routes end on, so the feed cannot say whether it is being "
@@ -150,29 +170,39 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
         out.append({"route": r["route"], "operators": ops, "validTo": vt,
                     "nearestKm": round(r["nearestKm"], 3),
                     "nearestStop": f"{r['nearestStop'][1]} ({r['nearestStop'][0]})",
-                    "live": live, "why": why})
+                    "live": live, "ending": ending, "trips": trips.get(r["route"], 0), "why": why})
     return out
 
 
 def compare(census, record):
-    """Split the census against an S1 record: (listed, decided, lost)."""
+    """Split the census against an S1 record: (listed, decided, lost, ending).
+
+    `ending` is the live routes S1 dropped by its expiry rule that are not the busiest
+    route here (see the module's note); each is left off the sheet and named in its note."""
     services = {str(s.get("route")) for s in record.get("services", [])}
     nol = {}
     for e in record.get("notOnLeaflet", []) or []:
         nol[str(e.get("route"))] = e
-    listed, decided, lost = [], [], []
+    busiest = max((c.get("trips", 0) for c in census if c["live"]), default=0)
+    listed, decided, lost, ending = [], [], [], []
     for c in census:
         if not c["live"]:
             continue
+        e = nol.get(c["route"])
         if c["route"] in services:
             listed.append(c)
-        elif c["route"] in nol and nol[c["route"]].get("source", "gtfs") != "gtfs":
-            decided.append({**c, "reason": nol[c["route"]].get("reason", "")})
+        elif e and e.get("source", "gtfs") != "gtfs":
+            decided.append({**c, "reason": e.get("reason", "")})
+        elif c.get("ending") and e and e.get("expiring"):
+            if c.get("trips", 0) < busiest:
+                ending.append(c)
+            else:
+                lost.append({**c, "s1": f"dropped by S1: {e.get('reason', '')}; it is the busiest route "
+                                        f"here ({c.get('trips', 0)} trips), so it is not left off"})
         else:
-            e = nol.get(c["route"])
             lost.append({**c, "s1": (f"dropped by S1: {e.get('reason', '')}" if e
                                      else "not in S1's record at all")})
-    return listed, decided, lost
+    return listed, decided, lost, ending
 
 
 CENTRE_LINE = re.compile(r"centre\s+(-?\d+\.\d+),\s*(-?\d+\.\d+)")
@@ -215,18 +245,26 @@ def run(db, s1_dir, centre=None, km=CENSUS_KM, expiring_days=28, today=None):
         con.close()
     if census is None:
         return 2, None, [f"CANNOT TELL: no stop in the feed within {km} km of {centre[0]},{centre[1]}"]
-    listed, decided, lost = compare(census, record)
+    listed, decided, lost, ending = compare(census, record)
     gone = [c for c in census if not c["live"]]
+    busiest = max((c["trips"] for c in census if c["live"]), default=0)
     lines = [f"services census: {len(census)} route(s) call within {km} km of "
              f"{centre[0]:.5f},{centre[1]:.5f}; {len(listed)} live and listed, "
-             f"{len(decided)} left off by a person, {len(gone)} not live, {len(lost)} LOST"]
+             f"{len(decided)} left off by a person, {len(ending)} ending and left off, "
+             f"{len(gone)} not live, {len(lost)} LOST"]
     for c in lost:
         lines.append(f"  LOST {c['route']} ({c['operators']}): calls at {c['nearestStop']}, "
                      f"{c['nearestKm']:.2f} km from the centre; {c['why']}; {c['s1']}")
+    # busmaps' tile_record.py reads this line: keep "ENDING <route> (<ops>): ends <yyyymmdd>, not drawn".
+    for c in ending:
+        lines.append(f"  ENDING {c['route']} ({c['operators']}): ends {c['validTo']}, not drawn; "
+                     f"{c['trips']} trips here, the busiest route has {busiest}")
     for c in gone:
         lines.append(f"  not live {c['route']}: {c['why']}")
     report = {"centre": list(centre), "km": km, "today": today, "census": census,
-              "lost": [c["route"] for c in lost], "decided": [c["route"] for c in decided]}
+              "lost": [c["route"] for c in lost], "decided": [c["route"] for c in decided],
+              "ending": [{"route": c["route"], "operators": c["operators"], "validTo": c["validTo"]}
+                         for c in ending]}
     return (1 if lost else 0), report, lines
 
 

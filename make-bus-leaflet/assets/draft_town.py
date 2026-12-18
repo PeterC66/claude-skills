@@ -79,7 +79,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.11"  # 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.12"  # 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it is the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15). 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -547,7 +547,8 @@ def build_verified_services(gtfs_services_path, out_path, dropped=()):
                "days": d.get("days", ""), "name": d.get("longName", ""),
                "servesTown": True, "source": "gtfs",
                "reason": d.get("reason", ""),
-               **({"onDemand": True} if d.get("onDemand") else {})} for d in (dropped or ())]
+               **({"onDemand": True} if d.get("onDemand") else {}),
+               **({"expiring": True} if d.get("expiring") else {})} for d in (dropped or ())]
     out = {"services": verified}
     if not_on:
         out["notOnLeaflet"] = not_on
@@ -2540,7 +2541,8 @@ def frequency_tiers(s3, s1_services):
 
 def feed_lacks_notes(entries, town, booked=()):
     """mapNotes listing the buses the feed lacks that buses-data's register knows (plan C15 item 4),
-    then the dial-a-rides it does carry (`booked`, on_demand.note_lines).
+    then the dial-a-rides it does carry and the routes it lists only until a date the census left
+    them off for (`booked`: on_demand.note_lines, then ending_lines).
 
     `entries` are the town's rows of busmaps' towns/feed-lacks.json, each carrying the
     register's `sheetLine`, the sentence written for printing. One searched note (no x or y:
@@ -2551,6 +2553,26 @@ def feed_lacks_notes(entries, town, booked=()):
         return []
     return [{"text": f"Also serving {town}, not on this map:", "size": 2.6, "color": "#333", "w": 70,
              "then": [{"text": ln, "size": 2.4, "color": "#555"} for ln in lines]}]
+
+
+def ending_lines(ending):
+    """The "Also serving" lines for the routes the services census left off because the bus data
+    lists them only until a date inside its window (engine 1.2.12, buses-data plan item 15).
+
+    `ending` is services_census.run()'s report["ending"]. A line says what the data says, never
+    that the bus is withdrawn: a registration that gets renewed comes back with the next feed.
+    """
+    out = []
+    for e in ending or ():
+        vt = str(e.get("validTo") or "")
+        try:
+            d = datetime.strptime(vt, "%Y%m%d")
+            when = f"{d.day} {d:%B %Y}"
+        except ValueError:
+            when = vt
+        ops = e.get("operators") or ""
+        out.append(f"{e['route']}{f' ({ops})' if ops else ''}: the bus data lists it only until {when}")
+    return out
 
 
 def lane_neighbours(paths, lanes, share=0.05):
@@ -2960,11 +2982,13 @@ def main():
     # `routes`, yet the town's page lists it, so its chain is taken too; no sheet can draw it,
     # because a lost route refuses the build.
     near = draft.get("_near")
-    census_code, census_lines, lost = 0, [], []
+    census_code, census_lines, lost, ending = 0, [], [], []
     if routes and near:
         census_code, census, census_lines = services_census.run(a.db, s1, centre=(near[0], near[1]),
                                                                 expiring_days=a.expiring_days)
         lost = [r for r in (census or {}).get("lost", []) if r not in routes]
+        # An ENDING route (services_census.py) is left off and named in the map's note, below.
+        ending = (census or {}).get("ending", [])
     town_stops = stops_within(a.db, *near) if near else ()
     chains, s1_outputs = {}, "verified-services.json,routes.draft.json,gtfs-services.json,bootstrap-report.md"
     if routes:
@@ -3494,7 +3518,8 @@ def main():
     # ---- buses the feed lacks (plan C15 item 4): the register's sheet lines for this town.
     lacks = (json.load(open(a.feed_lacks, encoding="utf-8")) if a.feed_lacks and os.path.isfile(a.feed_lacks)
              else {}) or {}
-    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town, on_demand.note_lines(left_off))
+    lack_notes = feed_lacks_notes((lacks.get("towns") or {}).get(reg_key), a.town,
+                                  on_demand.note_lines(left_off) + ending_lines(ending))
     if lack_notes:
         draft["mapNotes"] = (draft.get("mapNotes") or []) + lack_notes
 

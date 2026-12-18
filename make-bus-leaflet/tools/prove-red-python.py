@@ -2263,13 +2263,18 @@ MUTATIONS = [
     # and named; the busiest route still refuses. Each case undoes one clause of that rule.
     {"suite": "test_services_census.py", "file": "services_census.py",
      "what": "the busiest-route guard is gone, so a town whose most frequent bus is a renewed date-listed registration is drawn without it (Darfield's X19, T4)",
-     "find": "            if c.get(\"trips\", 0) < busiest:",
+     "find": "            if c.get(\"trips\", 0) < MINOR_SHARE * busiest:",
      "to": "            if True:"},
 
     {"suite": "test_services_census.py", "file": "services_census.py",
-     "what": "a route tied for busiest counts as minor and is left off",
-     "find": "            if c.get(\"trips\", 0) < busiest:",
-     "to": "            if c.get(\"trips\", 0) <= busiest:"},
+     "what": "only the busiest route is guarded, so one nearly as busy is left off as minor (Aintree's 20, 319 trips beside the 21's 321)",
+     "find": "MINOR_SHARE = 0.5",
+     "to": "MINOR_SHARE = 1.0"},
+
+    {"suite": "test_services_census.py", "file": "draft_town.py",
+     "what": "every ending route gets a line of its own, so Hoylake's five school buses fill five",
+     "find": "        by.setdefault((e.get(\"operators\") or \"\", str(e.get(\"validTo\") or \"\")), []).append(str(e[\"route\"]))",
+     "to": "        by.setdefault((e.get(\"operators\") or \"\", str(e.get(\"validTo\") or \"\"), e[\"route\"]), []).append(str(e[\"route\"]))"},
 
     {"suite": "test_services_census.py", "file": "services_census.py",
      "what": "any automatic S1 drop of a route ending in the window is left off, not only the expiry rule's",

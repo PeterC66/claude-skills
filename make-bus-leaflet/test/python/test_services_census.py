@@ -231,7 +231,8 @@ class Census(_Feed):
 
 class Ending(_Feed):
     """Engine 1.2.12 (buses-data plan item 15): a minor route the expiry rule dropped is left off
-    and named, not lost; the busiest route here still refuses."""
+    and named, not lost; one making half or more of the busiest route's trips still refuses.
+    Route 1, the busiest, makes 3 trips here and 464 makes 1."""
 
     EXPIRY = {"route": "464", "source": "gtfs", "expiring": True,
               "reason": "its registration runs out on 20261224 -- inside the 28-day horizon"}
@@ -262,7 +263,13 @@ class Ending(_Feed):
         listed, decided, lost, ending = self._compare([self.EXPIRY], trips={"464": 9})
         self.assertEqual(ending, [])
         self.assertEqual([c["route"] for c in lost], ["464"])
-        self.assertIn("it is the busiest route here (9 trips)", lost[0]["s1"])
+        self.assertIn("it makes 9 trips here and the busiest route 9, so it is not minor", lost[0]["s1"])
+
+    def test_a_route_nearly_as_busy_as_the_busiest_is_not_minor(self):
+        # Aintree on the 27 November 2026 feed: the 20 made 319 trips beside the 21's 321
+        listed, decided, lost, ending = self._compare([self.EXPIRY], trips={"464": 2})
+        self.assertEqual(ending, [])
+        self.assertEqual([c["route"] for c in lost], ["464"])
 
     def test_a_tie_for_busiest_counts_as_busiest(self):
         listed, decided, lost, ending = self._compare([self.EXPIRY], trips={"464": 3})
@@ -302,6 +309,12 @@ class Ending(_Feed):
         self.assertEqual(dt.ending_lines([{"route": "9", "operators": "", "validTo": "20270101"}]),
                          ["9: the bus data lists it only until 1 January 2027"])
         self.assertEqual(dt.ending_lines([]), [])
+        # Hoylake's five school buses: one line per operator and date
+        self.assertEqual(dt.ending_lines([{"route": r, "operators": "Al's Coaches", "validTo": "20261218"}
+                                          for r in ("614", "629", "632")]
+                                         + [{"route": "656", "operators": "Stagecoach", "validTo": "20261218"}]),
+                         ["614, 629 and 632 (Al's Coaches): the bus data lists them only until 18 December 2026",
+                          "656 (Stagecoach): the bus data lists it only until 18 December 2026"])
         note = dt.feed_lacks_notes([], "Beaconsfield", dt.ending_lines(
             [{"route": "631", "operators": "Carousel Buses", "validTo": "20261218"}]))
         self.assertEqual(note[0]["text"], "Also serving Beaconsfield, not on this map:")

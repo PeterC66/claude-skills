@@ -30,8 +30,10 @@ lost Wooler its routes -- so it is reported with the reason S1 gave and still re
 AN ENDING ROUTE IS NOT LOST EITHER (engine 1.2.12, buses-data plan item 15). A route is
 ENDING when it is live, its last date is inside the window, S1 dropped it by the expiry
 rule itself (an entry flagged `expiring`, which bootstrap_town.py sets on no other drop),
-and it is NOT the busiest route here -- the most trips calling within `km`, a tie
-counting as busiest. An ending route is left off the sheet and named in its note with
+and it is MINOR: fewer than MINOR_SHARE (half) of the trips the busiest route here makes
+at the stops within `km`. So the busiest route, and one tied with it, is never minor; nor is a
+route nearly as busy, as Aintree's 20 (319 trips beside the 21's 321) is, which "not the
+busiest" alone would have left off on the 27 November 2026 feed. An ending route is left off the sheet and named in its note with
 the date the data gives (draft_town.py), and the town draws. The guard is the point:
 Darfield's X19 was its most frequent bus, and a date-listed registration that gets
 renewed would otherwise publish exactly T4's false sheet with a footnote under it. So
@@ -72,6 +74,8 @@ import on_demand  # noqa: E402
 import publication_horizon  # noqa: E402
 
 CENSUS_KM = 1.0
+# An ending route is left off only when it makes fewer than this share of the busiest route's trips.
+MINOR_SHARE = 0.5
 
 
 def _km(la1, lo1, la2, lo2):
@@ -177,8 +181,9 @@ def take(cur, centre, km=CENSUS_KM, expiring_days=28, today=None):
 def compare(census, record):
     """Split the census against an S1 record: (listed, decided, lost, ending).
 
-    `ending` is the live routes S1 dropped by its expiry rule that are not the busiest
-    route here (see the module's note); each is left off the sheet and named in its note."""
+    `ending` is the live routes S1 dropped by its expiry rule that are minor, making fewer
+    than MINOR_SHARE of the busiest route's trips here (see the module's note); each is left
+    off the sheet and named in its note."""
     services = {str(s.get("route")) for s in record.get("services", [])}
     nol = {}
     for e in record.get("notOnLeaflet", []) or []:
@@ -194,11 +199,12 @@ def compare(census, record):
         elif e and e.get("source", "gtfs") != "gtfs":
             decided.append({**c, "reason": e.get("reason", "")})
         elif c.get("ending") and e and e.get("expiring"):
-            if c.get("trips", 0) < busiest:
+            if c.get("trips", 0) < MINOR_SHARE * busiest:
                 ending.append(c)
             else:
-                lost.append({**c, "s1": f"dropped by S1: {e.get('reason', '')}; it is the busiest route "
-                                        f"here ({c.get('trips', 0)} trips), so it is not left off"})
+                lost.append({**c, "s1": f"dropped by S1: {e.get('reason', '')}; it makes {c.get('trips', 0)} trips "
+                                        f"here and the busiest route {busiest}, so it is not minor and "
+                                        f"is not left off"})
         else:
             lost.append({**c, "s1": (f"dropped by S1: {e.get('reason', '')}" if e
                                      else "not in S1's record at all")})

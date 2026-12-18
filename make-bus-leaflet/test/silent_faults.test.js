@@ -268,6 +268,17 @@ test('index-duplicate: two numbered places shortened to one text fail (Market Ha
   assert.deepStrictEqual(verdicts(checkBuild(build({ index: ['Leisure Centre', 'Leisure Centre Playing Fields'] }))), ALL_PASS);
 });
 
+test('index-duplicate: a map note under the index is not read as its rows (Houghton Regis, engine 1.2.12)', () => {
+  // the note's lines carry a white halo; two of them wrapped onto the same "December 2026"
+  const note = (y) => `<text x="210" y="${y}" font-family="Arial" font-size="2.4" font-style="italic" fill="#555" stroke="#fff" stroke-width="0.7" paint-order="stroke">December 2026</text>`;
+  const s4 = build({ index: ['Leisure Centre', 'Southfield Primary'] });
+  const f = path.join(s4, 'internal.svg'), plate = '<rect x="0" y="193.57"';
+  const svg = fs.readFileSync(f, 'utf8');
+  assert.ok(svg.includes(plate));
+  fs.writeFileSync(f, svg.replace(plate, `${note(120)}\n${note(126)}\n${plate}`));
+  assert.deepStrictEqual(verdicts(checkBuild(s4)), ALL_PASS);
+});
+
 test('edge-crowd: eight marks in one 40 x 12 mm edge strip fail, seven pass (Yeadon, Wrecclesham)', () => {
   onlyFails(checkBuild(build({ crowd: 8 })), 'edge-crowd');
   assert.deepStrictEqual(verdicts(checkBuild(build({ crowd: 7 }))), ALL_PASS);

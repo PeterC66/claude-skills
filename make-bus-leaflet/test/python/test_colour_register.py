@@ -4,13 +4,17 @@ What is asserted is Peter's rules of 3 December 2026, one case each:
 
 1. THE PALETTE is twelve colours, none repeated, its closest pair at least 14 CIEDE2000 apart.
 2. A ROUTE KEEPS ITS COLOUR for as long as it runs, whatever else is added or withdrawn.
-3. A NEW ROUTE takes the free colour most distinct from the routes sharing its roads; a route
+3. A NEW ROUTE takes the free colour most distinct from the routes sharing its roads, measured
+   by the smallest CIEDE2000 across normal vision and simulated deuteranopia, protanopia and
+   tritanopia (engine 1.2.13, review A-04); a route
    sharing roads with none takes the first free colour in palette order; on a sheet with water
    the colour closest to it is not offered.
 4. A WITHDRAWN ROUTE'S COLOUR is held back, not reused, until HOLD_DAYS have passed, unless the
    town needs it, and then the one held longest goes first.
 5. NO REPEATS: more lines than colours, or a register giving two drawn routes one colour, refuses.
-6. A RECOLOURING is a person's edit to the register, which is honoured; changed_colours() tells
+6. BADGE TEXT is whichever of #111 and white contrasts more, and reaches 4.5:1 on every colour
+   (engine 1.2.13, review A-06).
+7. A RECOLOURING is a person's edit to the register, which is honoured; changed_colours() tells
    the gate which published changes the register explains and which it does not.
 """
 import datetime as dt
@@ -36,6 +40,49 @@ class Palette(unittest.TestCase):
         self.assertAlmostEqual(C.de2000("#4477AA", "#EE6677"), C.de2000("#EE6677", "#4477AA"), places=9)
 
 
+class Sight(unittest.TestCase):
+    """Engine 1.2.13: a colour is chosen for the reader who finds it closest to its neighbours."""
+
+    def test_the_simulations_give_the_reviews_worst_pairs(self):
+        # buses-data Development Docs/site-readiness-review_2026-12-04.md, A-04
+        for view, pair, de in (("deuteranopia", {"#CCBB44", "#E69F00"}, 4.4),
+                               ("protanopia", {"#EE6677", "#009988"}, 5.1),
+                               ("tritanopia", {"#EE6677", "#EE7733"}, 3.2)):
+            worst = min(itertools.combinations(C.PALETTE, 2), key=lambda p: C.de2000(*p, view=view))
+            self.assertEqual(set(worst), pair, view)
+            self.assertAlmostEqual(C.de2000(*worst, view=view), de, delta=0.05)
+
+    def test_de_seen_is_the_smallest_view(self):
+        a, b = "#EE6677", "#009988"
+        self.assertEqual(C.de_seen(a, b), min(C.de2000(a, b, v) for v in C.VIEWS))
+        self.assertGreater(C.de2000(a, b), 30)          # far apart to normal vision
+        self.assertLess(C.de_seen(a, b), 6)             # and not to a protanope
+
+    def test_beside_the_teal_the_red_is_not_chosen(self):
+        # Normal vision alone picks #EE6677 beside #009988, 5.1 apart to a protanope.
+        reg = {"routes": {"1": {"colour": "#009988"}}}
+        pal, _, _ = C.assign(reg, ["1", "2"], {"2": {"1"}}, D0)
+        self.assertEqual(pal["2"], "#332288")
+
+
+class BadgeText(unittest.TestCase):
+    @staticmethod
+    def contrast(a, b):
+        lum = lambda h: sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), C._linear(h)))
+        x, y = sorted((lum(a), lum(b)), reverse=True)
+        return (x + 0.05) / (y + 0.05)
+
+    def test_every_badge_reaches_4_5_to_1_with_the_better_text(self):
+        for c in C.PALETTE:
+            t = "#111111" if C.text_on(c) == "#111" else "#FFFFFF"
+            other = "#FFFFFF" if t == "#111111" else "#111111"
+            self.assertGreaterEqual(self.contrast(c, t), 4.5, c)
+            self.assertGreater(self.contrast(c, t), self.contrast(c, other), c)
+
+    def test_light_names_only_palette_colours(self):
+        self.assertLessEqual(C.LIGHT, set(C.PALETTE))
+
+
 class Assign(unittest.TestCase):
     def test_a_first_build_reads_like_the_hand_maps(self):
         pal, e, _ = C.assign(None, ["1", "2", "3"], {}, D0)
@@ -51,7 +98,7 @@ class Assign(unittest.TestCase):
     def test_a_new_route_is_most_distinct_from_the_routes_beside_it(self):
         _, e, _ = C.assign(None, ["1"], {}, D0)
         pal, _, notes = C.assign(e, ["1", "2"], {"2": {"1"}}, D0)
-        best = max((c for c in C.PALETTE if c != pal["1"]), key=lambda c: C.de2000(c, pal["1"]))
+        best = max((c for c in C.PALETTE if c != pal["1"]), key=lambda c: C.de_seen(c, pal["1"]))
         self.assertEqual(pal["2"], best)
         self.assertIn("most distinct from 1", notes[-1])
 

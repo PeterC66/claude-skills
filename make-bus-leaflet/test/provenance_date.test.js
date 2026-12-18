@@ -129,7 +129,24 @@ for (const [abs, label] of ENTRIES) {
 }
 
 const DRAWS_FOOTER = [...CODE.keys()].filter((l) => /\bfooterBand\s*\(/.test(CODE.get(l))).sort();
-const CLAIMS_CROSSCHECK = DRAWS_FOOTER.filter((l) => /cross-check/i.test(CODE.get(l)));
+
+// A FOOTER'S CLAIM CAN BE MADE BY A MODULE ITS GENERATOR REQUIRES, and it is held to the
+// same rules. Since engine 1.2.9 gen_internal.js's notes are built by sheet_frame.js's
+// internalFooter(), because the complexity gate works out the internal sheet's frame, whose
+// bottom is the footer's top, with the same function (buses-data plan item 19). Read only
+// the generators, this file would have lost gen_internal.js's claim without a word: the
+// first scratch run after the move found one claimant where it needs two. So the modules in
+// each footer-drawing generator's require closure (engine_version.js's own walk) that make a
+// cross-check claim join the population that must read checkedAt and state no date.
+const NOTE_MODULES = [...new Set(DRAWS_FOOTER.flatMap((g) => EV.requireClosure(ASSETS, [g])))]
+  .filter((f) => !CODE.has(f) && fs.existsSync(path.join(ASSETS, f)))
+  .filter((f) => {
+    const code = stripComments(fs.readFileSync(path.join(ASSETS, f), 'utf8'));
+    if (!/cross-check/i.test(code)) return false;
+    CODE.set(f, code);
+    return true;
+  }).sort();
+const CLAIMS_CROSSCHECK = [...DRAWS_FOOTER, ...NOTE_MODULES].filter((l) => /cross-check/i.test(CODE.get(l)));
 
 // THE EXEMPTION IS LOAD-BEARING AND IT RETIRES ITSELF, AND ON 2026-09-22 IT DID.
 // gen_external_places.js drew "cross-checked with operators" and read checkedAt NOWHERE,
@@ -160,9 +177,13 @@ test('the derived population is every generator that draws a footer, and it is n
   }
   assert.ok(CLAIMS_CROSSCHECK.length >= 2,
     'expected at least two generators to claim a cross-check, got: ' + CLAIMS_CROSSCHECK.join(', '));
+  // gen_internal.js's claim is made in sheet_frame.js; if it moves again, this says where to look.
+  assert.ok(CLAIMS_CROSSCHECK.includes('gen_internal.js') || NOTE_MODULES.some((f) => EV.requireClosure(ASSETS, ['gen_internal.js']).includes(f)),
+    'gen_internal.js draws a cross-check note, but neither it nor a module it requires was found making the claim. Got: '
+    + CLAIMS_CROSSCHECK.join(', '));
 });
 
-for (const g of DRAWS_FOOTER) {
+for (const g of [...DRAWS_FOOTER, ...NOTE_MODULES]) {
   test(`${g} states no provenance date of its own`, () => {
     const hit = CODE.get(g).match(MONTH_YEAR);
     assert.strictEqual(hit, null,

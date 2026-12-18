@@ -2230,5 +2230,70 @@ class TheExternalSheetSaysWhatItHasNoSpokeFor(unittest.TestCase):
         self.assertEqual(got, [])
 
 
+class TheGateCountsTheSheetsFrame(unittest.TestCase):
+    """Engine release 3 (buses-data plan item 19): complexity_score.js counts K5 and D5 over
+    the internal sheet's frame, and the drafter gives it that frame before S3 exists."""
+
+    def _rj(self, draft=None):
+        s2 = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, s2, True)
+        with open(os.path.join(s2, "routes_intown_atco.json"), "w", encoding="utf-8") as fh:
+            json.dump({}, fh)
+        draft = draft or {"anchor": "A1", "atcoPrefix": "0500", "design": {"keyDrawnOnly": False}}
+        return draft, dt.frame_config(draft, s2, {"A1": [52.3, -0.07]}, [52.3, -0.07], {}, None,
+                                      "St Ives", "St Ives", 1.2)
+
+    def test_the_frame_carries_the_keys_s3_will_write(self):
+        draft, rj = self._rj()
+        self.assertEqual((rj["anchor"], rj["atcoPrefix"]), ("A1", "0500"))
+        self.assertEqual(rj["internalRoads"]["fitAround"], {"radiusKm": 1.2, "minHalfKm": dt.FRAME_MIN_HALF_KM})
+        self.assertEqual(rj["internalRoads"]["fitMargin"], dt.EXIT_ROOM_MM)
+        self.assertEqual(rj["design"]["fixedOrientation"], "north")
+        self.assertEqual(rj["design"]["sheetQr"], {"mm": 14, "fitUrl": True})
+        self.assertEqual(rj["publicSheet"]["release"], dt.ENGINE_RELEASE)
+        self.assertTrue(rj["unreviewedDraft"])
+        self.assertFalse(rj["design"]["keyDrawnOnly"], "a value already in the draft is somebody's decision")
+
+    def test_the_draft_itself_is_not_changed(self):
+        draft, _rj = self._rj()
+        self.assertEqual(draft, {"anchor": "A1", "atcoPrefix": "0500", "design": {"keyDrawnOnly": False}})
+
+    def test_s3_and_the_frame_set_the_public_keys_with_one_function(self):
+        a, b = dt.public_sheet_keys({}, "St Ives"), self._rj()[1]
+        self.assertEqual(a["design"], {k: b["design"][k] for k in a["design"]})
+        self.assertEqual(a["publicSheet"], {k: v for k, v in b["publicSheet"].items() if k != "generated"})
+
+    def _main(self):
+        with open(dt.__file__, encoding="utf-8") as fh:
+            return fh.read().split("\ndef main():", 1)[1]
+
+    def test_the_gate_is_given_the_frame_before_it_can_stop_the_town(self):
+        main = self._main()
+        self.assertLess(main.index('"--frame", frame_file'), main.index('if band == "RED":'))
+
+    def test_every_sheet_drawn_is_first_checked_against_the_frame_the_gate_counted(self):
+        main = self._main()
+        stamps = main.count('node("stage.js", "stamps", s4, cwd=town_dir)')
+        self.assertGreater(stamps, 0)
+        self.assertEqual(main.count('node("stage.js", "stamps", s4, cwd=town_dir)\n        check_frame(s4, complexity)')
+                         + main.count('node("stage.js", "stamps", s4, cwd=town_dir)\n    check_frame(s4, complexity)'), stamps)
+
+    def test_a_town_the_gate_could_not_score_is_refused_not_drawn(self):
+        """The first cut of the frame clip made every town unscorable (page.js wants
+        publicSheet.generated), and the drafter drew them all as if they had passed."""
+        main = self._main()
+        after = main[main.index('band = complexity.get("band", "UNKNOWN")'):]
+        self.assertLess(after.index('if band not in ("GREEN", "AMBER", "RED"):'), after.index("raise SystemExit"))
+        self.assertLess(after.index("raise SystemExit"), after.index('if band == "AMBER":'))
+
+    def test_the_frame_carries_the_date_stamps_will_write(self):
+        rj = self._rj()[1]
+        self.assertRegex(rj["publicSheet"]["generated"], r"^\d{1,2} [A-Z][a-z]+ \d{4}$")
+
+    def test_the_spread_is_chosen_before_s3_is_committed(self):
+        main = self._main()
+        self.assertLess(main.index('"spread_choice.js"'), main.index('node("stage.js", "commit", "S3", s3'))
+
+
 if __name__ == "__main__":
     unittest.main()

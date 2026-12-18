@@ -58,7 +58,7 @@ Usage:
       [--district "<District>"] [--radius-km 1.6] [--buses-root "C:\\Buses\\buses-data"]
       [--db PATH] [--max-edge-km 2.5]
 """
-import argparse, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, tempfile, time
+import argparse, copy, json, math, os, re, shutil, sqlite3, statistics, subprocess, sys, tempfile, time
 import centre_check
 import colour_register
 import cli   # OA-224 Tier 3.1: --buses-root, then BUSES_DIR, then the laptop
@@ -79,7 +79,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.8"  # 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.9"  # 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -2002,6 +2002,95 @@ def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km, in_to
     return [[round(p[0], 6), round(p[1], 6)] for p in out]
 
 
+def public_sheet_keys(draft, page_name):
+    """publicSheet and the footer's address and QR code for a drafted town -> draft.
+
+    A function since engine release 3 because the internal sheet's footer is the bottom of
+    its frame, and the complexity gate works the frame out before S3 writes routes.json
+    (frame_config())."""
+    # ...and what it is for the public: generated, dated, not checked by a person, with the
+    # licence and the town's page (page.js publicSheet). `stage.js stamps` adds the date.
+    draft["publicSheet"] = {"page": public_page(page_name), "release": ENGINE_RELEASE}
+    # THE QR CODE (plan C16 item 11, engine 1.2): a sheet pinned up in a shelter is read by
+    # someone with a phone, and the address alone asks them to type it. footer.js has drawn a
+    # code from design.sheetUrl since August (14 mm, the hand maps' size); the drafter now points
+    # it at the town's page, and page.js then drops the address from the date line, where the
+    # code's own address line says it instead.
+    draft.setdefault("design", {})["sheetUrl"] = draft["publicSheet"]["page"]
+    draft["design"]["sheetUrlLabel"] = PUBLIC_URL_LABEL
+    # fitUrl: a long address shrinks rather than push a word of the notes onto a line of its
+    # own, as "busmaps.uk/st-ives-huntingdonshire" did to St Ives' date line.
+    draft["design"]["sheetQr"] = {"mm": 14, "fitUrl": True}
+    return draft
+
+
+def town_frame_include(s2, ll, anchor_ll, features, features_geo, reach, namer, town):
+    """frame_include() as the drafter calls it, for S3 and for the gate's frame alike."""
+    return frame_include(json.load(open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8")),
+                         ll, anchor_ll, features, features_geo, reach,
+                         in_town=lambda s: (namer.in_town(s, town) or namer.of_town(s, town))
+                         if town and namer.locality(s)[0] else None)
+
+
+def frame_config(draft, s2, ll, anchor_ll, features_geo, namer, town, page_name, reach):
+    """The routes.json keys the internal sheet's frame is worked out from -> dict (engine
+    release 3, buses-data plan item 19).
+
+    complexity_score.js counts K5 and D5 over the sheet's frame (sheet_frame.js), and it
+    scores at the end of S2, before S3 writes routes.json. So the drafter hands it these:
+    the anchor and prefix, `design` as pin_north(), frame_the_town() and public_sheet_keys()
+    leave it, and `internalRoads` as internal_roads_block() writes it with the hub and the
+    river included. They are built by the same functions S3 calls, and S3 checks the frame
+    again from the routes.json it wrote (check_frame()), so the two cannot drift apart
+    unseen. `termini` do not move the frame and are left out."""
+    rj = {"anchor": draft["anchor"], "design": copy.deepcopy(draft.get("design") or {})}
+    for k in ("atcoPrefix", "internalZoom", "checkedAt"):
+        if k in draft:
+            rj[k] = copy.deepcopy(draft[k])
+    pin_north(rj)
+    frame_the_town(rj)
+    rj["unreviewedDraft"] = True
+    public_sheet_keys(rj, page_name)
+    # `stage.js stamps` writes the date into S4's routes.json from the run folder's name,
+    # and page.js refuses a public sheet without it. Its line is in the footer, whose top is
+    # the frame's bottom, so the frame is worked out with today's, as S4 will carry it.
+    today = date.today()
+    rj["publicSheet"]["generated"] = f"{today.day} {MONTHS[today.month - 1]} {today.year}"
+    rj["internalRoads"] = internal_roads_block({}, (), reach)
+    include = town_frame_include(s2, ll, anchor_ll, draft.get("features"), features_geo, reach, namer, town)
+    if include:
+        rj["internalRoads"]["fitAround"]["include"] = include
+    return rj
+
+
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+          "October", "November", "December"]   # sheet_stamps.js generatedDate()'s
+
+
+def check_frame(s4, complexity):
+    """Stop the build if the gate counted a different frame from the one the sheet is drawn in.
+
+    complexity_score.js scored S2 against frame_config()'s keys, before routes.json existed.
+    Here the frame is worked out again from the routes.json the sheet is drawn from, stamps
+    and all, by the same function gen_internal.js draws with (sheet_frame.js), and the two
+    viewports must be the same numbers. If a later change moves a frame key in S3 and not in
+    frame_config(), the gate would have passed or refused a town on a frame nobody drew."""
+    want = (complexity.get("frame") or {}).get("viewport")
+    if want is None:
+        raise SystemExit("complexity gate: the score carries no frame, so it was not counted over the "
+                         "sheet: " + json.dumps(complexity.get("frame")))
+    p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "complexity_score.js"),
+                        "--dir", s4, "--json", "--no-fail"], capture_output=True, text=True, encoding="utf-8")
+    try:
+        got = (json.loads(p.stdout).get("frame") or {}).get("viewport")
+    except ValueError:
+        got = None
+    if got is None or any(abs(got[k] - want[k]) > 1e-9 for k in want):
+        raise SystemExit("complexity gate: the frame it counted is not the frame the sheet is drawn in "
+                         f"(scored {json.dumps(want)}, drawn {json.dumps(got)}): frame_config() and S3 "
+                         "have drifted apart; see draft_town.py frame_config()\n" + (p.stderr or ""))
+
+
 def frame_the_town(draft):
     """design.keyDrawnOnly and design.landmarkRule, the drafter's two sheet defaults.
 
@@ -3006,18 +3095,32 @@ def main():
         paths = json.load(open(os.path.join(s2, "routes_paths.json"), encoding="utf-8"))
         return variant_families(all_services, paths, {r: family_spoke(x) for r, x in arms_of.items()})
 
+    # THE FRAME THE GATE COUNTS (engine release 3): K5 and D5 over what the sheet shows.
+    frame_file = os.path.join(s2, "_frame.json")
+    json.dump(frame_config(draft, s2, ll, anchor_ll, features_geo, namer, a.town, a.page_name or a.town,
+                           town_reach_km(a.radius_km, a.serve_km)),
+              open(frame_file, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+
     def score():
         corridors = os.path.join(s2, "_variant_families.json")
         json.dump(families_now()[0], open(corridors, "w", encoding="utf-8"))
+        p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "complexity_score.js"),
+                            "--dir", s2, "--json", "--no-fail", "--apply", "--corridors", corridors,
+                            "--frame", frame_file], capture_output=True, text=True, encoding="utf-8")
         try:
-            return json.loads(node("complexity_score.js", "--dir", s2, "--json", "--no-fail", "--apply",
-                                   "--corridors", corridors, check=False))
-        except Exception:
-            return {"band": "UNKNOWN"}
+            return json.loads(p.stdout)
+        except ValueError:
+            return {"band": "UNKNOWN", "why": (p.stderr or p.stdout or "no output").strip()[-600:]}
 
     complexity = score()
     band = complexity.get("band", "UNKNOWN")
     print(f"complexity band: {band}")
+    if band not in ("GREEN", "AMBER", "RED"):
+        # A GATE THAT CANNOT SEE REFUSES (engine release 3). Until 1.2.9 an unscored town
+        # was drawn as if it had passed; the first cut of the frame clip made every town
+        # unscorable and the trial build drew all of them before anyone noticed.
+        raise SystemExit("complexity gate could not score this town, so it is not drawn: "
+                         + complexity.get("why", "no reason given"))
 
     # AMBER policy follows the skill's own rule (s2-geometry.md step 7): apply the
     # mechanical remedies and KEEP GOING -- "do not pause; an amber that interrupts
@@ -3032,6 +3135,9 @@ def main():
         node("match_routes.js", cwd=s2)                  # rung 0 changes the geometry
         complexity = score()
         newband = complexity.get("band", "UNKNOWN")
+        if newband not in ("GREEN", "AMBER", "RED"):
+            raise SystemExit("complexity gate could not score this town after rung 0, so it is not drawn: "
+                             + complexity.get("why", "no reason given"))
         curated.append(f"rung 0 auto-applied; band {band} -> {newband}")
         print(f"  after rung 0: {newband}")
         band = newband
@@ -3172,10 +3278,7 @@ def main():
     reach = town_reach_km(a.radius_km, a.serve_km)
     draft["internalRoads"] = internal_roads_block(termini, merged_away, reach)
     # Plan C16 item 7: the hub and the river are in the frame, not on or past its edge.
-    include = frame_include(json.load(open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8")),
-                            ll, anchor_ll, draft.get("features"), features_geo, reach,
-                            in_town=lambda s: (namer.in_town(s, a.town) or namer.of_town(s, a.town))
-                            if a.town and namer.locality(s)[0] else None)
+    include = town_frame_include(s2, ll, anchor_ll, draft.get("features"), features_geo, reach, namer, a.town)
     if include:
         draft["internalRoads"]["fitAround"]["include"] = include
     if families:
@@ -3257,19 +3360,7 @@ def main():
     # (gen_internal.js / gen_external_radial.js); a person deletes it at the S1 pass.
     draft["unreviewedDraft"] = True
     draft["subtitleViaOptional"] = True   # engine 1.1: a row may lose its "via" to say "not shown"
-    # ...and what it is for the public: generated, dated, not checked by a person, with the
-    # licence and the town's page (page.js publicSheet). `stage.js stamps` adds the date.
-    draft["publicSheet"] = {"page": public_page(a.page_name or a.town), "release": ENGINE_RELEASE}
-    # THE QR CODE (plan C16 item 11, engine 1.2): a sheet pinned up in a shelter is read by
-    # someone with a phone, and the address alone asks them to type it. footer.js has drawn a
-    # code from design.sheetUrl since August (14 mm, the hand maps' size); the drafter now points
-    # it at the town's page, and page.js then drops the address from the date line, where the
-    # code's own address line says it instead.
-    draft.setdefault("design", {})["sheetUrl"] = draft["publicSheet"]["page"]
-    draft["design"]["sheetUrlLabel"] = PUBLIC_URL_LABEL
-    # fitUrl: a long address shrinks rather than push a word of the notes onto a line of its
-    # own, as "busmaps.uk/st-ives-huntingdonshire" did to St Ives' date line.
-    draft["design"]["sheetQr"] = {"mm": 14, "fitUrl": True}
+    public_sheet_keys(draft, a.page_name or a.town)
     draft["_bootstrap"] = ("Tier-2 auto-draft (process-efficiency-plan item 8, "
                            + date.today().isoformat() + "): unattended, unreviewed. See "
                            "DRAFT-REVIEW.md before treating this as a real leaflet.")
@@ -3325,6 +3416,22 @@ def main():
     for t in times_left:
         print(f"    no time: {t}")
 
+    # DESIGN.SPOKESPREAD, DRAWN BOTH WAYS (engine release 3, plan item 19): the external
+    # sheet is drawn with and without the spread and the better kept, counting what lies
+    # under the panels (spread_choice.js). The answer is written into routes.json, so a
+    # rebuild draws the same sheet. A value already there is somebody's decision.
+    if "spokeSpread" not in (draft.get("design") or {}):
+        p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "spread_choice.js"),
+                            "--s2", s2, "--routes", rj, "--json"], capture_output=True, text=True, encoding="utf-8")
+        try:
+            v = json.loads(p.stdout)
+        except ValueError:
+            v = {"choice": None}
+        print(f"  spokeSpread: {v.get('choice') or 'not chosen (' + (p.stderr.strip().splitlines() or ['no answer'])[-1] + ')'}")
+        if v.get("choice") == "spread":
+            draft.setdefault("design", {})["spokeSpread"] = True
+            json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+
     node("stage.js", "commit", "S3", s3, "--outputs", "routes.json,colours.json",
          "--note", "Tier-2 auto-draft: internalRoads + NaPTAN/ONS place names + GTFS durations",
          cwd=town_dir)
@@ -3340,6 +3447,7 @@ def main():
     # the sheets are drawn without them -- Chatteris v1.1 stamped after and both
     # footers read no "build 1.0" until the sheets were redrawn.
     node("stage.js", "stamps", s4, cwd=town_dir)
+    check_frame(s4, complexity)
     rc = node_rc("build_s4.js", cwd=s4)
     refused = feature_label_refusals(os.path.join(s4, "build-warnings.txt")) if rc else ([], [])
     if rc and refused[0]:
@@ -3363,6 +3471,7 @@ def main():
                        + "; ".join(refused[0]), cwd=town_dir)
         node("stage.js", "pull", "S3", s4, cwd=town_dir)
         node("stage.js", "stamps", s4, cwd=town_dir)
+        check_frame(s4, complexity)
         rc = node_rc("build_s4.js", cwd=s4)
     if rc:
         raise SystemExit(f"command failed ({rc}): build_s4.js -- see "

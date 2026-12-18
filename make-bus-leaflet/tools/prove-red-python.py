@@ -2256,8 +2256,55 @@ MUTATIONS = [
 
     {"suite": "test_services_census.py", "file": "services_census.py",
      "what": "an automatic S1 drop counts as a decision, so Wooler's 464, dropped by the expiry rule, passes the census (T4)",
-     "find": "        elif c[\"route\"] in nol and nol[c[\"route\"]].get(\"source\", \"gtfs\") != \"gtfs\":",
-     "to": "        elif c[\"route\"] in nol:"},
+     "find": "        elif e and e.get(\"source\", \"gtfs\") != \"gtfs\":",
+     "to": "        elif e:"},
+
+    # Engine 1.2.12 (buses-data plan item 15): a minor route the expiry rule dropped is left off
+    # and named; the busiest route still refuses. Each case undoes one clause of that rule.
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "the busiest-route guard is gone, so a town whose most frequent bus is a renewed date-listed registration is drawn without it (Darfield's X19, T4)",
+     "find": "            if c.get(\"trips\", 0) < MINOR_SHARE * busiest:",
+     "to": "            if True:"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "only the busiest route is guarded, so one nearly as busy is left off as minor (Aintree's 20, 319 trips beside the 21's 321)",
+     "find": "MINOR_SHARE = 0.5",
+     "to": "MINOR_SHARE = 1.0"},
+
+    {"suite": "test_services_census.py", "file": "draft_town.py",
+     "what": "every ending route gets a line of its own, so Hoylake's five school buses fill five",
+     "find": "        by.setdefault((e.get(\"operators\") or \"\", str(e.get(\"validTo\") or \"\")), []).append(str(e[\"route\"]))",
+     "to": "        by.setdefault((e.get(\"operators\") or \"\", str(e.get(\"validTo\") or \"\"), e[\"route\"]), []).append(str(e[\"route\"]))"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "any automatic S1 drop of a route ending in the window is left off, not only the expiry rule's",
+     "find": "        elif c.get(\"ending\") and e and e.get(\"expiring\"):",
+     "to": "        elif c.get(\"ending\") and e:"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "the census marks no route ending, so every minor ending route refuses the town again",
+     "find": "            live, ending = True, True",
+     "to": "            live, ending = True, False"},
+
+    {"suite": "test_services_census.py", "file": "services_census.py",
+     "what": "the ENDING line busmaps reads is no longer printed in the form it parses",
+     "find": "): ends {c['validTo']}, not drawn; \"",
+     "to": "): to {c['validTo']}, not drawn; \""},
+
+    {"suite": "test_services_census.py", "file": "bootstrap_town.py",
+     "what": "every S1 drop is flagged expiring, so a route dropped for having no stop in reach is left off with a date note",
+     "find": "**({\"expiring\":True} if why.startswith(EXPIRING) else {})",
+     "to": "**({\"expiring\":True} if True else {})"},
+
+    {"suite": "test_services_census.py", "file": "draft_town.py",
+     "what": "the S1 record loses the expiring flag, so every ending route is lost and refuses",
+     "find": "               **({\"expiring\": True} if d.get(\"expiring\") else {})} for d in (dropped or ())]",
+     "to": "               } for d in (dropped or ())]"},
+
+    {"suite": "test_services_census.py", "file": "draft_town.py",
+     "what": "an ending route is left off the sheet and its note is never written",
+     "find": "                                  on_demand.note_lines(left_off) + ending_lines(ending))",
+     "to": "                                  on_demand.note_lines(left_off))"},
 
     {"suite": "test_services_census.py", "file": "services_census.py",
      "what": "a lost route no longer refuses: the census prints the loss and exits 0",

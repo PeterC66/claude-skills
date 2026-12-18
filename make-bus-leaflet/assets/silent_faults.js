@@ -727,14 +727,16 @@ function checkEdgeCrowd(b) {
     findings: fail ? [{ why: `${worst.n} marks in ${L} x ${D} mm at the ${worst.side} edge from ${worst.from} mm (the line is ${T.edgeCrowdMarks})` }] : [] };
 }
 
-/* Two numbered places shortened to the same words name nothing apart. */
+/* Two numbered places shortened to the same words name nothing apart. An index row is drawn
+ * without a halo; a map note's lines carry one, and a note placed under the index is not in it
+ * (engine 1.2.12: Houghton Regis's two ending-route lines each wrapped onto "December 2026"). */
 function checkIndexDuplicate(b) {
   const id = 'index-duplicate';
   const P = b.internal;
   if (!P || !P.mapFrame) return { id, verdict: 'blind', why: 'no internal sheet with a map frame' };
   const head = P.texts.find(t => /^Numbered on the map$/i.test(t.text.trim()));
   if (!head) return { id, verdict: 'pass', why: 'no numbered index on this sheet', rows: 0 };
-  const rows = P.texts.filter(t => t.y > head.y && t.x >= head.x - 1 && !t.bold && t.size < 3.2 && !t.afterPlate).map(t => t.text.trim());
+  const rows = P.texts.filter(t => t.y > head.y && t.x >= head.x - 1 && !t.bold && !t.halo && t.size < 3.2 && !t.afterPlate).map(t => t.text.trim());
   const seen = new Map(), findings = [];
   for (const r of rows) { if (seen.has(r)) findings.push({ text: r }); seen.set(r, true); }
   return { id, verdict: findings.length ? 'fail' : 'pass', rows: rows.length, findings };

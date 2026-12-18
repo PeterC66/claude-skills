@@ -262,6 +262,11 @@ def stand_groups(stops, link_km=STAND_KM):
             out.append([s[0] for s in grp])
     return out
 
+# The expiry rule's reason begins with this, and no other drop's does: draft_town.py flags such a
+# drop `expiring` in the S1 record, and services_census.py may leave a minor one off with a note
+# rather than refuse the town (engine 1.2.12, buses-data plan item 15).
+EXPIRING="its registration "
+
 BOOKED=("it runs only when somebody books it -- the feed files it as a string of 'Demand Responsive "
         "Area' stops, not a road a bus follows, so it is named in the map's note and not drawn.")
 
@@ -349,7 +354,7 @@ def drop_undrawable(cur, services, stops, expiring_days, radius_km, centre=None,
             else:
                 when="ran out on" if str(vt)<today else "runs out on"
                 dropped.append((s["route"],
-                    f"its registration {when} {vt} -- inside the {expiring_days}-day horizon "
+                    f"{EXPIRING}{when} {vt} -- inside the {expiring_days}-day horizon "
                     f"from today ({today}), and not at a date most of its operator's routes end "
                     f"on. Use --expiring-days -1 to draft it anyway."))
                 continue
@@ -757,7 +762,8 @@ def main():
       # then re-proposes it every month. Underscored because it is scaffolding for
       # the S1 record and not a key of the shipped config. OA-436.
       "_droppedServices":[{**next((s for s in facts["services"] if s["route"]==r), {"route":r}),
-                           "reason":why, **({"onDemand":True} if why==BOOKED else {})} for r,why in dropped]
+                           "reason":why, **({"onDemand":True} if why==BOOKED else {}),
+                           **({"expiring":True} if why.startswith(EXPIRING) else {})} for r,why in dropped]
     }
     rp=os.path.join(a.out,"routes.draft.json")
     json.dump(draft,open(rp,"w",encoding="utf-8"),indent=2,ensure_ascii=False)

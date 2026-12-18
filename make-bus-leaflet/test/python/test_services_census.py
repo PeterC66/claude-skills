@@ -19,6 +19,7 @@ from the wrong list of services, and every one green on every check:
 The fixture below is one feed holding each of those shapes, at known distances from
 a centre at (52.0, 0.0): 0.009 degrees of latitude is very nearly 1 km.
 """
+import json
 import os
 import sqlite3
 import unittest
@@ -52,19 +53,21 @@ def _feed(path):
               {"agency_id": "OP3", "agency_name": "Tiny Op"}]
     routes, trips, times, cal, cdates = [], [], [], [], []
 
-    def route(rid, short, agency_id, calls, end=None, dates=None):
+    def route(rid, short, agency_id, calls, end=None, dates=None, n=1):
         routes.append({"route_id": rid, "agency_id": agency_id, "route_short_name": short})
         svc = "S" + rid
-        trips.append({"route_id": rid, "service_id": svc, "trip_id": "T" + rid,
-                      "trip_headsign": short, "direction_id": "0"})
-        for i, s in enumerate(calls):
-            times.append({"trip_id": "T" + rid, "stop_id": s[0], "stop_sequence": str(i + 1)})
+        for k in range(n):
+            tid = "T" + rid + ("" if k == 0 else f"-{k}")
+            trips.append({"route_id": rid, "service_id": svc, "trip_id": tid,
+                          "trip_headsign": short, "direction_id": "0"})
+            for i, s in enumerate(calls):
+                times.append({"trip_id": tid, "stop_id": s[0], "stop_sequence": str(i + 1)})
         if end:
             cal.append(_stubs.every_day(svc, start="20260101", end=end))
         for d in dates or ():
             cdates.append({"service_id": svc, "date": d, "exception_type": "1"})
 
-    route("r1", "1", "OP1", [A, D], end="20271231")             # live, listed
+    route("r1", "1", "OP1", [A, D], end="20271231", n=3)        # live, listed, the busiest
     route("r301", "301", "OP2", [B, C], end="20271231")         # live, another block
     route("r25", "25", "OP1", [A, D], end="20261224")           # Big Op's horizon
     route("r464", "464", "OP2", [A, D], dates=["20261201", "20261224"])  # date-listed
@@ -210,7 +213,7 @@ class Census(_Feed):
     def test_compare_names_the_lost_and_how_s1_lost_them(self):
         rec = {"services": [{"route": "1"}, {"route": "25"}, {"route": "T1"}],
                "notOnLeaflet": [{"route": "464", "source": "gtfs", "reason": "its registration runs out"}]}
-        listed, decided, lost = census.compare(census.take(self.cur, CENTRE, 1.0, 28, TODAY), rec)
+        listed, decided, lost, _ending = census.compare(census.take(self.cur, CENTRE, 1.0, 28, TODAY), rec)
         self.assertEqual(sorted(c["route"] for c in listed), ["1", "25", "T1"])
         self.assertEqual(decided, [])
         by = {c["route"]: c["s1"] for c in lost}
@@ -221,9 +224,114 @@ class Census(_Feed):
     def test_a_persons_decision_is_not_a_loss(self):
         rec = {"services": [{"route": r} for r in ("1", "25", "T1", "301")],
                "notOnLeaflet": [{"route": "464", "source": "peter", "reason": "withdrawn, per operator"}]}
-        listed, decided, lost = census.compare(census.take(self.cur, CENTRE, 1.0, 28, TODAY), rec)
+        listed, decided, lost, _ending = census.compare(census.take(self.cur, CENTRE, 1.0, 28, TODAY), rec)
         self.assertEqual(lost, [])
         self.assertEqual([c["route"] for c in decided], ["464"])
+
+
+class Ending(_Feed):
+    """Engine 1.2.12 (buses-data plan item 15): a minor route the expiry rule dropped is left off
+    and named, not lost; one making half or more of the busiest route's trips still refuses.
+    Route 1, the busiest, makes 3 trips here and 464 makes 1."""
+
+    EXPIRY = {"route": "464", "source": "gtfs", "expiring": True,
+              "reason": "its registration runs out on 20261224 -- inside the 28-day horizon"}
+
+    def _compare(self, nol, services=("1", "25", "T1", "301"), trips=None):
+        got = census.take(self.cur, CENTRE, 1.0, 28, TODAY)
+        for c in got:
+            if trips and c["route"] in trips:
+                c["trips"] = trips[c["route"]]
+        return census.compare(got, {"services": [{"route": r} for r in services], "notOnLeaflet": nol})
+
+    def test_the_census_counts_trips_and_marks_a_date_inside_the_window(self):
+        got = {c["route"]: c for c in census.take(self.cur, CENTRE, 1.0, 28, TODAY)}
+        self.assertEqual(got["1"]["trips"], 3)
+        self.assertEqual(got["464"]["trips"], 1)
+        self.assertTrue(got["464"]["ending"])
+        self.assertTrue(got["25"]["ending"])      # kept by S1 at its horizon, so listed anyway
+        self.assertFalse(got["1"]["ending"])
+        self.assertFalse(got["OLD"]["ending"])    # ran out: not live at all
+
+    def test_a_minor_route_the_expiry_rule_dropped_is_ending_not_lost(self):
+        listed, decided, lost, ending = self._compare([self.EXPIRY])
+        self.assertEqual(lost, [])
+        self.assertEqual(decided, [])
+        self.assertEqual([c["route"] for c in ending], ["464"])
+
+    def test_the_busiest_route_is_never_left_off(self):
+        listed, decided, lost, ending = self._compare([self.EXPIRY], trips={"464": 9})
+        self.assertEqual(ending, [])
+        self.assertEqual([c["route"] for c in lost], ["464"])
+        self.assertIn("it makes 9 trips here and the busiest route 9, so it is not minor", lost[0]["s1"])
+
+    def test_a_route_nearly_as_busy_as_the_busiest_is_not_minor(self):
+        # Aintree on the 27 November 2026 feed: the 20 made 319 trips beside the 21's 321
+        listed, decided, lost, ending = self._compare([self.EXPIRY], trips={"464": 2})
+        self.assertEqual(ending, [])
+        self.assertEqual([c["route"] for c in lost], ["464"])
+
+    def test_a_tie_for_busiest_counts_as_busiest(self):
+        listed, decided, lost, ending = self._compare([self.EXPIRY], trips={"464": 3})
+        self.assertEqual(ending, [])
+        self.assertEqual([c["route"] for c in lost], ["464"])
+
+    def test_a_persons_decision_still_wins(self):
+        listed, decided, lost, ending = self._compare([{**self.EXPIRY, "source": "peter"}])
+        self.assertEqual(([c["route"] for c in decided], ending, lost), (["464"], [], []))
+
+    def test_any_other_automatic_drop_is_still_lost(self):
+        nol = [{k: v for k, v in self.EXPIRY.items() if k != "expiring"}]
+        listed, decided, lost, ending = self._compare(nol)
+        self.assertEqual(([c["route"] for c in lost], ending), (["464"], []))
+
+    def test_a_route_missing_from_the_record_is_lost_even_if_ending(self):
+        listed, decided, lost, ending = self._compare([])
+        self.assertEqual(([c["route"] for c in lost], ending), (["464"], []))
+
+    def test_run_passes_and_prints_the_line_busmaps_reads(self):
+        s1 = os.path.join(self.dir, "S1")
+        os.makedirs(s1)
+        _stubs.write_json(os.path.join(s1, "verified-services.json"),
+                          {"services": [{"route": r} for r in ("1", "25", "T1", "301")],
+                           "notOnLeaflet": [self.EXPIRY]})
+        _stubs.write_json(os.path.join(s1, "routes.draft.json"), {"_near": [52.0, 0.0, 1.6]})
+        code, rep, lines = census.run(self.db, s1, today=TODAY)
+        self.assertEqual(code, 0)
+        self.assertEqual(rep["lost"], [])
+        self.assertEqual(rep["ending"], [{"route": "464", "operators": "Mixed Op", "validTo": "20261224"}])
+        self.assertIn("  ENDING 464 (Mixed Op): ends 20261224, not drawn; 1 trips here, the busiest route has 3",
+                      lines)
+
+    def test_the_note_says_what_the_data_says(self):
+        self.assertEqual(dt.ending_lines([{"route": "631", "operators": "Carousel Buses", "validTo": "20261218"}]),
+                         ["631 (Carousel Buses): the bus data lists it only until 18 December 2026"])
+        self.assertEqual(dt.ending_lines([{"route": "9", "operators": "", "validTo": "20270101"}]),
+                         ["9: the bus data lists it only until 1 January 2027"])
+        self.assertEqual(dt.ending_lines([]), [])
+        # Hoylake's five school buses: one line per operator and date
+        self.assertEqual(dt.ending_lines([{"route": r, "operators": "Al's Coaches", "validTo": "20261218"}
+                                          for r in ("614", "629", "632")]
+                                         + [{"route": "656", "operators": "Stagecoach", "validTo": "20261218"}]),
+                         ["614, 629 and 632 (Al's Coaches): the bus data lists them only until 18 December 2026",
+                          "656 (Stagecoach): the bus data lists it only until 18 December 2026"])
+        note = dt.feed_lacks_notes([], "Beaconsfield", dt.ending_lines(
+            [{"route": "631", "operators": "Carousel Buses", "validTo": "20261218"}]))
+        self.assertEqual(note[0]["text"], "Also serving Beaconsfield, not on this map:")
+        self.assertEqual([t["text"] for t in note[0]["then"]],
+                         ["631 (Carousel Buses): the bus data lists it only until 18 December 2026"])
+
+    def test_the_expiry_drop_and_only_it_is_flagged_in_the_s1_record(self):
+        d = _stubs.scratch("census-s1-")
+        gs = os.path.join(d, "gtfs-services.json")
+        _stubs.write_json(gs, {"services": [{"route": r} for r in ("1", "464", "FAR")]})
+        out = os.path.join(d, "verified-services.json")
+        dt.build_verified_services(gs, out, [
+            {"route": "464", "reason": "its registration runs out on 20261224", "expiring": True},
+            {"route": "FAR", "reason": "no stop within 1.6 km of the centre"}])
+        nol = {e["route"]: e for e in json.loads(census._read(out))["notOnLeaflet"]}
+        self.assertTrue(nol["464"].get("expiring"))
+        self.assertNotIn("expiring", nol["FAR"])
 
 
 class CensusRun(_Feed):
@@ -287,6 +395,16 @@ class Wiring(unittest.TestCase):
     def test_scaffold_pulls_s1_off_the_same_circle(self):
         src = census._read(os.path.join(_engine.ENGINE_DIR, "scaffold_town.py"))
         self.assertRegex(src, r'"--near", ",".join\(str\(x\) for x in near\)')
+
+    def test_bootstrap_flags_only_the_expiry_drop(self):
+        src = self._src(bt)
+        self.assertRegex(src, r'f"\{EXPIRING\}\{when\} \{vt\}')
+        self.assertRegex(src, r'\*\*\(\{"expiring":True\} if why\.startswith\(EXPIRING\) else \{\}\)')
+
+    def test_draft_town_names_the_ending_routes_in_the_note(self):
+        src = self._src(dt)
+        self.assertRegex(src, r'ending = \(census or \{\}\)\.get\("ending", \[\]\)')
+        self.assertRegex(src, r'on_demand\.note_lines\(left_off\) \+ ending_lines\(ending\)\)')
 
     def test_draft_town_refuses_at_s1_and_chains_within_reach(self):
         src = self._src(dt)

@@ -2561,6 +2561,23 @@ MUTATIONS = [
      "find": "    if len(lanes) > len(PALETTE):",
      "to": "    if False:"},
 
+    # Engine 1.2.13 (site-readiness review A-04, A-06): colours chosen for every kind of sight, and
+    # badge text that reaches 4.5:1 on every palette colour.
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "1.2.13: a new route's colour is scored by normal vision alone, so beside the teal the red is chosen, 5.1 apart to a protanope",
+     "find": "            return (min((de_seen(c, o) for o in near), default=math.inf), -PALETTE.index(c))",
+     "to": "            return (min((de2000(c, o) for o in near), default=math.inf), -PALETTE.index(c))"},
+
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "1.2.13: the smallest difference is taken over normal vision only, so de_seen is plain CIEDE2000",
+     "find": "    return min(de2000(c1, c2, v) for v in VIEWS)",
+     "to": "    return min(de2000(c1, c2, v) for v in (\"normal\",))"},
+
+    {"suite": "test_colour_register.py", "file": "colour_register.py",
+     "what": "1.2.13: the teal leaves LIGHT, so its badges print white text at 3.55:1",
+     "find": "LIGHT = {\"#CCBB44\", \"#66CCEE\", \"#E69F00\", \"#CC79A7\", \"#EE7733\", \"#EE6677\", \"#009988\"}",
+     "to": "LIGHT = {\"#CCBB44\", \"#66CCEE\", \"#E69F00\", \"#CC79A7\", \"#EE7733\", \"#EE6677\"}"},
+
     {"suite": "test_colour_register.py", "file": "colour_register.py",
      "what": "C15: a withdrawn route's colour is free at once",
      "find": "        if c not in seen:\n            e[\"heldBack\"][c] = {",

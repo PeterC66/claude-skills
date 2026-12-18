@@ -10,8 +10,14 @@ two routes in one colour on one sheet cannot be told apart at all.
 
 THE RULES.
   * A register per town. A route keeps its colour for as long as it runs.
-  * A new route takes the FREE colour most distinct (CIEDE2000) from the routes sharing its roads;
-    a route sharing roads with none takes the first free colour in the palette's order, so a
+  * A new route takes the FREE colour most distinct from the routes sharing its roads, a colour's
+    distinctness being its SMALLEST CIEDE2000 difference from them across four kinds of sight:
+    normal vision and full-severity deuteranopia, protanopia and tritanopia (engine 1.2.13; buses-data
+    "Development Docs/site-readiness-review_2026-12-04.md" A-04). Scored by normal vision alone, the
+    palette's worst pairs are 4.4 apart to a deuteranope (#CCBB44, #E69F00), 5.1 to a protanope
+    (#EE6677, #009988) and 3.2 to a tritanope (#EE6677, #EE7733), and a route keeps its colour for as
+    long as it runs, so a pair chosen badly at a town's first build stays bad. A route sharing roads
+    with none takes the first free colour in the palette's order, so a
     town's first build reads like the hand maps. On a sheet that draws water, a colour within
     WATER_MIN of the water is not offered while another is free (the cyan, at 8.5).
   * A withdrawn route's colour is held back for HOLD_DAYS before another route may take it, so a
@@ -50,8 +56,24 @@ PALETTE = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#AA3377", "#009988",
 HOLD_DAYS = 182
 WATER = "#9EC9E8"    # gen_internal.js's water, which no route may sit close to (style guide section 2)
 WATER_MIN = 12
-LIGHT = {"#CCBB44", "#66CCEE", "#E69F00", "#CC79A7"}   # badge text #111 on these, white on the rest
+# Badge text is #111 on these and white on the rest: on every palette colour, whichever of the two
+# reaches the higher contrast, and every one reaches 4.5:1 (WCAG 1.4.3; badge text is 6.8 to 11.3 pt
+# bold, which is not "large"). Engine 1.2.13 moved the orange, the red and the teal here (review A-06):
+# white on them was 2.87, 3.09 and 3.55:1, and #111 is 6.6, 6.0 and 5.3:1.
+LIGHT = {"#CCBB44", "#66CCEE", "#E69F00", "#CC79A7", "#EE7733", "#EE6677", "#009988"}
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+# Machado, Oliveira and Fernandes (2009), severity 1.0, applied to linear RGB; with these the
+# palette's worst pairs are the review's own figures. Normal vision is the identity.
+VIEWS = {
+    "normal": None,
+    "deuteranopia": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413),
+                     (-0.011820, 0.042940, 0.968881)),
+    "protanopia": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216),
+                   (-0.003882, -0.048116, 1.051998)),
+    "tritanopia": ((1.255528, -0.076749, -0.178779), (-0.078411, 0.930809, 0.147602),
+                   (0.004733, 0.691367, 0.303900)),
+}
 
 
 class TooManyRoutes(Exception):
@@ -59,11 +81,19 @@ class TooManyRoutes(Exception):
 
 
 # ---------------------------------------------------------------------- CIEDE2000
-def _lab(hexc):
+def _linear(hexc):
     h = hexc.lstrip("#")
     rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
-    x = (0.4124 * lin[0] + 0.3576 * lin[1] + 0.1805 * lin[2]) / 0.95047
+    return [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+
+
+def _lab(hexc, view=None):
+    """CIELAB of a #RRGGBB colour, as seen with `view` (a VIEWS key; None or "normal" is normal vision)."""
+    lin = _linear(hexc)
+    m = VIEWS.get(view) if view else None
+    if m:
+        lin = [min(1.0, max(0.0, sum(m[i][j] * lin[j] for j in range(3)))) for i in range(3)]
+    x =(0.4124 * lin[0] + 0.3576 * lin[1] + 0.1805 * lin[2]) / 0.95047
     y = (0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
     z = (0.0193 * lin[0] + 0.1192 * lin[1] + 0.9505 * lin[2]) / 1.08883
     f = lambda t: t ** (1 / 3) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116
@@ -71,10 +101,10 @@ def _lab(hexc):
     return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
 
 
-def de2000(c1, c2):
-    """CIEDE2000 between two #RRGGBB colours (kL = kC = kH = 1)."""
-    L1, a1, b1 = _lab(c1)
-    L2, a2, b2 = _lab(c2)
+def de2000(c1, c2, view=None):
+    """CIEDE2000 between two #RRGGBB colours (kL = kC = kH = 1), as seen with `view` (a VIEWS key)."""
+    L1, a1, b1 = _lab(c1, view)
+    L2, a2, b2 = _lab(c2, view)
     C1, C2 = math.hypot(a1, b1), math.hypot(a2, b2)
     Cb = (C1 + C2) / 2
     G = 0.5 * (1 - math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7)))
@@ -105,6 +135,12 @@ def de2000(c1, c2):
     Sc, Sh = 1 + 0.045 * Cbp, 1 + 0.015 * Cbp * T
     Rt = -math.sin(math.radians(2 * dth)) * Rc
     return math.sqrt((dLp / Sl) ** 2 + (dCp / Sc) ** 2 + (dHp / Sh) ** 2 + Rt * (dCp / Sc) * (dHp / Sh))
+
+
+def de_seen(c1, c2):
+    """The smallest CIEDE2000 between two colours across VIEWS: how far apart they are to the reader
+    who finds them closest. What a new route's colour is chosen by (engine 1.2.13)."""
+    return min(de2000(c1, c2, v) for v in VIEWS)
 
 
 def text_on(colour):
@@ -194,7 +230,7 @@ def assign(entry, lanes, neighbours=None, today=None, water=False):
         offer = [c for c in free if not water or de2000(c, WATER) >= WATER_MIN] or free
 
         def score(c):
-            return (min((de2000(c, o) for o in near), default=math.inf), -PALETTE.index(c))
+            return (min((de_seen(c, o) for o in near), default=math.inf), -PALETTE.index(c))
         c = max(offer, key=score)
         free.remove(c)
         active[r] = c

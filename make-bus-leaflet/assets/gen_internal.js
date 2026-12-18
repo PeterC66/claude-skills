@@ -3327,8 +3327,12 @@ console.log('internal.svg', s.length, 'bytes; pois', pois.length, 'rotation°', 
 
 /* ---- build-meta.json — the facts this build chose, in machine-readable form ---
  *
- * WRITTEN UNCONDITIONALLY, into `BUILD_META_DIR` when set and the CWD when not
- * (OA-206, 2026-08-31). It was opt-in until then, and the opt-in was the bug: the
+ * WRITTEN UNCONDITIONALLY, into `BUILD_META_DIR` when set and the build folder
+ * `DIR` when not (OA-206, 2026-08-31). The fallback was the CWD until 2026-12-18,
+ * which `DIR` is only when LEAFLET_DIR is unset: a hand redraw run as
+ * `LEAFLET_DIR=<run folder> node gen_internal.js` drew the sheet there and left the
+ * sidecar untracked wherever the shell stood — the engine's assets/ and the root of
+ * buses-data, during the Ramsey proof for 1.2.11 (test/build_meta_dir.test.js). It was opt-in until then, and the opt-in was the bug: the
  * ONLY caller that set the variable was rollout.js, so a HAND-BUILT S4 — the
  * documented `stage.js new S4` + `gen_internal.js` path, and the path a monthly
  * refresh takes — silently lost the one record of which way up the sheet was
@@ -3348,7 +3352,7 @@ console.log('internal.svg', s.length, 'bytes; pois', pois.length, 'rotation°', 
  * byte comparison — only the artwork is.
  */
 {
-  const metaDir = process.env.BUILD_META_DIR || process.cwd();
+  const metaDir = process.env.BUILD_META_DIR || DIR;
   const meta = {
     generator: 'gen_internal.js',
     sheet: 'internal',

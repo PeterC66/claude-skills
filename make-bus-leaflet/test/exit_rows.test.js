@@ -2,7 +2,7 @@
 // plan, the fifth sample, 1 December 2026).
 const test = require('node:test');
 const assert = require('node:assert');
-const { capExitRows } = require('./_engine.js').load('exit_rows.js');
+const { capExitRows, mergeSharedExits } = require('./_engine.js').load('exit_rows.js');
 
 const row = (label, ...rs) => ({ label, ms: rs.map(r => ({ r })) });
 const eastFarleigh = () => [row('Tunbridge Wells', '6', '7'), row('Pembury', '6X'), row('Five Oak Green', '506'),
@@ -26,4 +26,28 @@ test('two merged names are joined with "&", and an unlabelled row adds no name',
 
 test('CONTROL: absent, too small or not exceeded, the rows are left exactly as they were', () => {
   for (const max of [undefined, 1, 2.5, '3', 5]) assert.deepStrictEqual(capExitRows(eastFarleigh(), max), eastFarleigh());
+});
+
+// Streetly on engine 1.2.10's first build: the 998 rides in the 78/77/998 ribbon, so its cut
+// fell beside the 77's, 8.6 mm from the 937 and 997, and "to Birmingham" printed twice in
+// two crowded boxes (silent fault edge-crowd). The cut points are the sheet's own, in mm.
+const ev = (r, x, label, gap) => ({ r, cut: { p: [x, 187.5] }, label, gap });
+const streetly = () => [[ev('77', 92.3, 'to Sutton Coldfield'), ev('998', 101.5, 'to Birmingham')],
+                        [ev('937', 104.9, 'to Birmingham'), ev('997', 106.2, 'to Birmingham')]];
+const routes = cs => cs.map(c => c.map(m => m.r));
+const inRibbon = r => ['78', '77', '998', '937', '997'].includes(r);
+
+test('Streetly: two clusters printing "to Birmingham" 8.6 mm apart, one with a ribbon route, are one exit', () => {
+  assert.deepStrictEqual(routes(mergeSharedExits(streetly(), { styled: inRibbon, dist: 7 })), [['77', '998', '937', '997']]);
+});
+
+test('CONTROL: no styled route, different captions, too far apart or a gap device: nothing merges', () => {
+  const same = cs => routes(cs);
+  assert.deepStrictEqual(same(mergeSharedExits(streetly(), { styled: () => false, dist: 7 })), same(streetly()));
+  const other = streetly(); other[1].forEach(m => { m.label = 'to Walsall'; });
+  assert.deepStrictEqual(same(mergeSharedExits(other, { styled: inRibbon, dist: 7 })), same(other));
+  const far = streetly(); far[1].forEach(m => { m.cut.p[0] += 10; });
+  assert.deepStrictEqual(same(mergeSharedExits(far, { styled: inRibbon, dist: 7 })), same(far));
+  const gap = streetly(); gap[1].push(ev('997', 106, 'to Birmingham', true));
+  assert.deepStrictEqual(same(mergeSharedExits(gap, { styled: inRibbon, dist: 7 })), same(gap));
 });

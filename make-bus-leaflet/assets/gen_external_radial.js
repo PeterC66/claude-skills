@@ -556,7 +556,7 @@ for(let _i=0;_i<EXT.length;_i++){
   // is finite and the box is at its far end, so moving hubward strictly increases the gap.
   for(let _g=0; _g<200 && distToRect(tx-dx*_boff, ty-dy*_boff, _cx, _cy, _nw, _nh) < _bneed; _g++) _boff += 0.2;
   const _bpitch = 8.6 + 2*_bxw;
-  _badges.forEach((r,i)=>badge(tx-dx*(_boff+i*_bpitch), ty-dy*(_boff+i*_bpitch), r, 4.0));
+  require(_dep('badge_rows.js')).spokeBadgeSpots({ n:_badges.length, tx, ty, dx, dy, px, py, boff:_boff, pitch:_bpitch, t, R0, half:4.0+0.35+_bxw }).forEach(([x,y],i)=>badge(x, y, _badges[i], 4.0));   // a column too long for its spoke wraps across the line (engine release 4): badge_rows.js
   // terminus node
   townNode(tx,ty,b.label,11,_timeLabel,NODE_AT[_i]);
   if(EDK) out('</g>');

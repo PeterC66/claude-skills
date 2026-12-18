@@ -194,6 +194,7 @@ const { Labeller } = require(_LABELLER);
 const _from = siblingOf(_LABELLER);   // see engine_paths.js: the metrics table follows the labeller
 const FONT = require(_from('font_metrics.js'));
 const LN = require(_dep('lane_normals.js'));
+const CRN = require(_dep('corun.js'));
 const { landmarkRule, landmarkBudget, landmarkReport, REACH_MM: LM_REACH } = require(_dep('landmark_rule.js'));   // design.landmarkRule (buses-data plan T5)
 const { selectPois, placerIds, mergePoiOverlay, printsName, labelPriority, poiLabelOverride, culledAfterTiers, culledAfterTiersNote, poiOverride, givesWay, placeOptInSymbols, seatStrandedSymbols, optInNudge, optInNote, pushOffBoxes } = require(_dep('poi_select.js'));
 const { fitSet } = require(_dep('fit_set.js'));
@@ -1094,10 +1095,25 @@ const segIdxOf=(tr,i)=>{ if(!tr||!tr.sh) return i;
   return Math.max(0, Math.min(tr.sh.length-2, j)); };
 // The internalCorridors members actually co-running with r at that segment, in
 // family order. Without the key this is always [r] — one badge, as before.
+//
+// A STYLED MEMBER COUNTS ONLY WHERE ITS OWN DRAWN LINE IS (engine release 4, buses-data
+// plan item 18). CORUN says who runs beside r over the whole matched path, but the sheet
+// draws a route only from its root out by its exit, so on Grendon's prototype the 767's
+// colour was painted along Lower House Lane, where only the 41B is drawn. For a styled
+// family a member is in the group at r's segment only when its trimmed line passes within
+// DRAWN_NEAR mm of that segment's start. An unstyled family is unchanged: it draws one
+// colour, and its badge logic was proved on the estate as it is.
+const DRAWN_NEAR=3.0;
+const drawnNear=(m,P0)=>{ const t=TRIM&&TRIM[m]; if(!t||!t.pts) return false;
+  for(let j=0;j<t.pts.length-1;j++){ const a=t.pts[j],b=t.pts[j+1],dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy;
+    let u=L2?((P0[0]-a[0])*dx+(P0[1]-a[1])*dy)/L2:0; u=u<0?0:u>1?1:u;
+    if(Math.hypot(P0[0]-a[0]-dx*u,P0[1]-a[1]-dy*u)<=DRAWN_NEAR) return true; }
+  return false; };
 const famAt=(r,si)=>{ if(!CORR || !CORR.lead[r]) return [r];
   const fam=CORR.fam[CORR.lead[r]] || [r];
   const here=(CORUN && CORUN[r] && CORUN[r][si]) || [r];
-  return fam.filter(m=>m===r || here.includes(m)); };
+  const P0=(CORR.style && CORR.style[CORR.lead[r]] && TRIM && TRIM[r] && TRIM[r].sh) ? TRIM[r].sh[si] : null;
+  return fam.filter(m=>m===r || (here.includes(m) && (!P0 || drawnNear(m,P0)))); };
 // Which route draws the badge for a bundled group: the first family member
 // present. Every other member returns null there and stays silent, so the shared
 // line carries ONE stack — but a member alone on a divergent branch is its own
@@ -1126,32 +1142,12 @@ if(IR){
   //    MEM[r][i] = routes sharing route r's segment i (incl. r), sorted by draw
   //    order -> a stable lane index. Used for BOTH the casing width and the
   //    per-route lane offset below. Tunable via internalRoads.corridor{dist,angle}.
-  const COR = IR.corridor||{};
-  const CD = COR.dist!=null?COR.dist:2.4;                     // max lateral mm to co-bundle
-  const CA = Math.cos((COR.angle!=null?COR.angle:22)*Math.PI/180); // max bearing deviation
+  // The co-running pass lives in corun.js (engine release 4), because the drafter's
+  // shared-road finder must measure exactly what this sheet measures. Unchanged code.
+  const { CD, CA, RIBBON, RIBBON_W } = CRN.corunConfig(IR, DESIGN);
   const orderIdx={}; order.forEach((r,k)=>{orderIdx[r]=k;});
-  // design.laneRibbon — the ribbon-cable lane order (OA-176 4.21, 2026-09-04):
-  // smoothed headings, short-beside-long pairing, 'continue' chain edges, an
-  // alongside reference and mitred vertices, all in lane_normals.js and each
-  // documented there. OPT-IN, absent ⇒ byte-identical, inert without the field.
-  const RIBBON = DESIGN.laneRibbon===true && DESIGN.laneOrientation!==false;
-  const RIBBON_W = 1.0;                                        // mm either side of a segment's midpoint
-  // ...and its second half (4.24, 2026-09-05): a route's own return leg is folded
-  // onto its out leg BEFORE anything reads the polyline, so a retrace is one line
-  // and has no second line to be a corridor neighbour of. lane_normals.js says why.
-  let FOLDED=0;
-  if(RIBBON) for(const r of order){ const o=RPP[r]; if(!o)continue;
-    const f=LN.foldRetrace(o.P,{dist:CD,cosAngle:CA,w:RIBBON_W}); o.P=f.points; FOLDED+=f.moved.length;
-    if(process.env.DBG_LANES) for(const m of f.moved) console.error(`FOLD ${r}	k=${m.k}	onto=${m.i}	d=${m.d.toFixed(2)}	from=${m.from[0].toFixed(2)},${m.from[1].toFixed(2)}	to=${m.to[0].toFixed(2)},${m.to[1].toFixed(2)}	fr=${inFrame(m.from)?1:0}`); }
-  const SEG=[];
-  for(const r of order){ const o=RPP[r]; if(!o)continue; const Pp=o.P;
-    const H=RIBBON?LN.smoothHeadings(Pp,RIBBON_W):null;
-    for(let i=0;i<Pp.length-1;i++){ const a=Pp[i],b=Pp[i+1];
-      const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy); if(L<1e-6)continue;
-      const [ux,uy]=H?H[i]:[dx/L,dy/L];
-      SEG.push({r,i,ax:a[0],ay:a[1],ux,uy,L,mx:(a[0]+b[0])/2,my:(a[1]+b[1])/2}); } }
-  const pSeg=(px,py,s)=>{ let t=(px-s.ax)*s.ux+(py-s.ay)*s.uy; if(t<0)t=0; else if(t>s.L)t=s.L;
-    const cx=s.ax+s.ux*t, cy=s.ay+s.uy*t; return Math.hypot(px-cx,py-cy); };
+  const FOLDED = CRN.foldRetraces(order, RPP, { CD, CA, RIBBON, RIBBON_W }, process.env.DBG_LANES
+    ? (r,m)=>console.error(`FOLD ${r}	k=${m.k}	onto=${m.i}	d=${m.d.toFixed(2)}	from=${m.from[0].toFixed(2)},${m.from[1].toFixed(2)}	to=${m.to[0].toFixed(2)},${m.to[1].toFixed(2)}	fr=${inFrame(m.from)?1:0}`) : null);
   // MEMR = ROUTE-level membership (who physically co-runs here).
   // MEM  = LANE-level membership (MEMR with each internalCorridors family
   //        collapsed to its lead) — this is what sizes the casing and picks the
@@ -1160,33 +1156,25 @@ if(IR){
   const laneList = CORR
     ? (a=>[...new Set(a.map(laneKey))].sort((x,y)=>orderIdx[x]-orderIdx[y]))
     : (a=>a);
-  const MEM={}, MEMR={};
-  // CORPAIRS: the same near-parallel-and-overlapping pairs, kept as indices for
-  // lane_normals.js's orientation field. Collected HERE because this loop
-  // already runs the comparison over every pair of segments on the sheet, and
-  // running it a second time in the module would double the most expensive pass
-  // in the generator.
-  //
-  // The same-route skip moved from the top of the loop to just before set.add:
-  // membership must still ignore a route co-running with itself, but ORIENTATION
-  // must not — a reference route doubling back on itself is 104 of the 233
-  // measured lane flips. Adding s.r to a set that already contains it is a
-  // no-op, so MEM and MEMR are unchanged by the move.
-  const CORPAIRS=[];
-  for(let si=0;si<SEG.length;si++){ const s=SEG[si]; const set=new Set([s.r]);
-    for(let ui=0;ui<SEG.length;ui++){ if(ui===si)continue; const u=SEG[ui];
-      if(Math.abs(s.ux*u.ux+s.uy*u.uy)<CA)continue;             // not near-parallel
-      if(pSeg(s.mx,s.my,u)>CD || pSeg(u.mx,u.my,s)>CD){         // a mid far from the other
-        // the reciprocal midpoint test cannot pair a short segment with a long
-        // one (lane_normals.js, liesAlongside); under the ribbon key a segment
-        // lying wholly beside the other still pairs
-        if(!RIBBON || !(LN.liesAlongside(s,u,CD)||LN.liesAlongside(u,s,CD))) continue; }
-      if(ui>si) CORPAIRS.push([si,ui]);                         // each pair once
-      if(u.r===s.r)continue;
-      set.add(u.r); }
-    const here=[...set].sort((x,y)=>orderIdx[x]-orderIdx[y]);
-    (MEMR[s.r]=MEMR[s.r]||{})[s.i]=here;
-    (MEM[s.r]=MEM[s.r]||{})[s.i]=laneList(here); }
+  const { SEG, MEMR, CORPAIRS } = CRN.coRunTable(order, RPP, { CD, CA, RIBBON, RIBBON_W });
+  const MEM={};
+  for(const r of Object.keys(MEMR)) for(const i of Object.keys(MEMR[r])) (MEM[r]=MEM[r]||{})[i]=laneList(MEMR[r][i]);
+  // A PARALLEL RIBBON TAKES ITS WIDTH (engine release 4, buses-data plan item 18). A
+  // family styled "parallel" is drawn as its members' touching lines, so where three run
+  // together the ribbon is three lines wide; every lane used to sit one pitch from the
+  // next whatever it held, and on Harpenden's prototype the 610/366/45 ribbon covered
+  // the lanes beside it. The pitch between two neighbouring lanes now grows by half of
+  // each one's EXTRA width, its ribbon less one line. A bundle with no ribbon in it keeps
+  // the old arithmetic exactly, so no sheet without one moves.
+  const ribbonExtra=(lane,r,i)=>{ const st=CORR&&CORR.style&&CORR.style[lane]; if(!st||st.kind!=='parallel')return 0;
+    const here=(MEMR[r]&&MEMR[r][i])||[r];
+    const ms=CORR.fam[lane].filter(m=>here.includes(m) && C[m]!=null);
+    if(ms.length<2)return 0;
+    return Math.max(0, ms.reduce((a,m)=>a+fw(m),0)-IR.stroke); };
+  const laneOffsets=(arr,r,i)=>{ if(!CORR||!CORR.style)return null;
+    const ex=arr.map(l=>ribbonExtra(l,r,i)); if(!ex.some(x=>x>0))return null;
+    const p=[0]; for(let k=1;k<arr.length;k++) p.push(p[k-1]+IR.gap+(ex[k-1]+ex[k])/2);
+    const c=(p[0]+p[p.length-1])/2; return { off:p.map(x=>x-c), ex }; };
   CORUN=MEMR;                    // published for the badge logic further below
   if(TRUNKCFG) TRUNKS=TS.findTrunks({order,RPP,MEM,MEMR,cfg:TRUNKCFG,CD,gap:IR.gap});
   const segIdxByRoute={};                          // r -> its own SEG indices
@@ -1298,7 +1286,8 @@ if(IR){
       // laneKey(r), not r: a bundled family shares ONE lane, so its members all
       // take the same offset and overdraw into a single visible line here. Where
       // they diverge this segment simply has no sibling and they separate again.
-      if(arr && arr.length>1){ const so=(arr.indexOf(laneKey(r))-(arr.length-1)/2)*IR.gap;
+      if(arr && arr.length>1){ const LO=laneOffsets(arr,r,i);
+        const so=LO ? LO.off[arr.indexOf(laneKey(r))] : (arr.indexOf(laneKey(r))-(arr.length-1)/2)*IR.gap;
         let ox=Pp[i+1][0]-Pp[i][0], oy=Pp[i+1][1]-Pp[i][1];    // own heading (fallback)
         // ribbon key: the SMOOTHED own heading, so the axis the parallel filter
         // and the fallback use is the street's and not a junction node's jitter
@@ -1420,7 +1409,9 @@ if(IR){
       const bundle=(MEM[r]&&MEM[r][i])?MEM[r][i]:laneList(eRoutes[c]), nb=bundle.length;
       const M=[(Pp[i][0]+Pp[i+1][0])/2,(Pp[i][1]+Pp[i+1][1])/2];
       let loO=Infinity,hiO=-Infinity;
+      const LO=(MEM[r]&&MEM[r][i]) ? laneOffsets(bundle,r,i) : null;   // a ribbon's lane is as wide as the ribbon
       for(let k2=0;k2<nb;k2++){ if(!drawnCovers(bundle[k2],M))continue;
+        if(LO){ const lo=LO.off[k2]-LO.ex[k2]/2, hi=LO.off[k2]+LO.ex[k2]/2; if(lo<loO)loO=lo; if(hi>hiO)hiO=hi; continue; }
         const off=(k2-(nb-1)/2)*IR.gap; if(off<loO)loO=off; if(off>hiO)hiO=off; }
       const drawn=hiO>=loO, mid=drawn?(loO+hiO)/2:0, span=drawn?(hiO-loO):0;
       // skeletonMaxW -- a ceiling on the casing, in mm. Absent => no ceiling, which
@@ -1581,8 +1572,14 @@ if(IR){
         if(st.kind==='alternate'){ const W=Math.max(...g.map(fw)), d=pathD(rn);
           g.forEach((m,j)=>out(gk('shared',g[0]+'/'+m,`<path d="${d}" fill="none" stroke="${C[m]}" stroke-width="${W}" stroke-dasharray="${LN.alternation(g.length,j,st.block)}" stroke-linecap="butt" stroke-linejoin="round"/>`)));
         } else { const tot=g.reduce((a,m)=>a+fw(m),0); let at=-tot/2;
+          // A MEMBER'S DASH IS KEPT (engine release 4): a few-journeys route on the ribbon
+          // read as a regular one (Grendon's 41B, Wisbech's X46). Its strip is drawn with its
+          // own dash over a white underlay the ribbon's width, so a gap shows paper, as it
+          // does where the route runs alone, and not the other members' lines beneath. A
+          // ribbon with no dashed member draws exactly as it did.
+          if(g.some(m=>fdash(m))) out(gk('shared',g[0]+'/_under',`<path d="${pathD(rn)}" fill="none" stroke="#ffffff" stroke-width="${tot.toFixed(2)}" stroke-linecap="butt" stroke-linejoin="round"/>`));
           for(const m of g){ const o=at+fw(m)/2; at+=fw(m);
-            out(gk('shared',g[0]+'/'+m,`<path d="${pathD(LN.offsetPolyline(rn,o))}" fill="none" stroke="${C[m]}" stroke-width="${fw(m)}" stroke-linecap="round" stroke-linejoin="round"/>`)); } }
+            out(gk('shared',g[0]+'/'+m,`<path d="${pathD(LN.offsetPolyline(rn,o))}" fill="none" stroke="${C[m]}" stroke-width="${fw(m)}"${fdash(m)} stroke-linecap="${fdash(m)?'butt':'round'}" stroke-linejoin="round"/>`)); } }
       } } }
   // OA-549: each trunk once, over the lanes it hides, as one neutral ribbon (trunk_segments.js)
   if(TRUNKS) for(const t of TRUNKS.trunks){ t.w=TRUNKCFG.width; t.runs=[].concat(...t.polys.map(clipOutCore)).filter(rn=>rn.length>1); if(!t.runs.length)continue; const d=t.runs.map(pathD).join(' ');
@@ -2322,7 +2319,12 @@ if(IR && TRIM){
     if(cl && e.gap && cl.some(m=>m.r===e.r)) continue;   // a gap device beside its own route's badge adds nothing
     if(cl) cl.push(e); else clusters.push([e]);
   }
-  const BS=6.6, RH=7.0;                        // badge pitch (side-by-side) / row pitch (stacked) --
+  // A ribbon can spread one exit into two clusters (engine release 4, Streetly): exit_rows.js says why.
+  if(CORR && CORR.style){
+    const merged=require(_dep('exit_rows.js')).mergeSharedExits(clusters, { styled:r=>!!(CORR.lead[r] && CORR.style[CORR.lead[r]]), dist:CLD });
+    clusters.length=0; clusters.push(...merged);
+  }
+  const BS=6.6, RH=7.0;                       // badge pitch (side-by-side) / row pitch (stacked) --
                                                 // badges are 3.0mm radius (6mm dia.), so pitch must
                                                 // clear that or adjacent/stacked badges overlap and
                                                 // hide each other (caught visually, not by the gate).
@@ -2536,12 +2538,18 @@ if(IR && TRIM){
     ink:new Labeller({ page:[W,H] }).stampSvg(s, (st,w)=>new Set(Object.values(C).concat(TRUNKCFG.color).map(v=>String(v).toLowerCase())).has(String(st).toLowerCase())||(w>=0.5&&rawLumHex(st)<0.62)).ink });
   for(const r of order){ const tr=TRIM[r]; if(!tr)continue;
     const closed = tr.pts.length>2 && Math.hypot(tr.pts[0][0]-tr.pts[tr.pts.length-1][0], tr.pts[0][1]-tr.pts[tr.pts.length-1][1])<2, nm=sheetEndNames(((IR.termini||{})[r])||{},tr,IR.sheetEndNames===true);
+    // A STYLED ROUTE'S END IS ITS OWN (engine release 4). badgeGroup() silences a member
+    // beside its lead, so a member ending at the anchor dropped out of the Key's "start
+    // and finish here" row (Huntingdon's 9, 305, 401 and 904), and a lead ending beside a
+    // member badged the member as ending too. In a styled family each route keeps its own
+    // colour and its own end; co-located ends still merge into one stack in drawTermBadges().
+    const ownEnd=!!(CORR && CORR.style && CORR.lead[r] && CORR.style[CORR.lead[r]]);
     if(!closed){
       if(!tr.endCut   && tr.pts.length>=2 && inFrame(tr.pts[tr.pts.length-1])){
-        const g=badgeGroup(r,segIdxOf(tr,tr.pts.length-2));
+        const g=ownEnd ? [r] : badgeGroup(r,segIdxOf(tr,tr.pts.length-2));
         if(g) termBadge(tr.pts[tr.pts.length-1],r,g,nm.end); }
       if(!tr.startCut && tr.pts.length>=2 && inFrame(tr.pts[0])){
-        const g=badgeGroup(r,segIdxOf(tr,0));
+        const g=ownEnd ? [r] : badgeGroup(r,segIdxOf(tr,0));
         if(g) termBadge(tr.pts[0],r,g,nm.start); }
     }
   }

@@ -79,7 +79,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.9"  # 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.10"  # 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -1274,8 +1274,13 @@ def _co_run(cells, member, lead):
     return inter / len(a), inter / len(b)
 
 
-def weak_family_rows(cr):
+def weak_family_rows(cr, styled=()):
     """corridors_report.json -> the lines the review should print, or [].
+
+    `styled` names the leads of styled families (engine release 4's shared-road
+    ribbons). Their members share only part of their routes by design and keep their
+    own colours where they part, so "under 60% shared" is the size of the shared
+    stretch, not a bundle drawing one line where the map has two; they are skipped.
 
     THIS IS A CHECK THAT LIED, and the shape is why it is now a function with its
     own tests rather than four lines inside main(). It read `corridors[].overlap`
@@ -1293,6 +1298,8 @@ def weak_family_rows(cr):
     rows = []
     for fam in (cr.get("families") or cr.get("corridors") or []):
         lead = fam.get("lead", "?")
+        if lead in styled:
+            continue
         seen = set()
         for mem in (fam.get("members") or []):
             frac = mem.get("sharedFraction", mem.get("overlap", mem.get("fraction")))
@@ -1489,6 +1496,79 @@ def merge_variant_families(draft, externals, families):
     if draft.get("routeOrder"):
         draft["titleColor"] = draft["palette"].get(draft["routeOrder"][0], draft.get("titleColor"))
     return kept, merged_away
+
+
+SHARED_STYLE = "parallel"   # plan item 18: Peter chose it from the prototypes, 18 December 2026
+
+
+def route_modes(db_path, services):
+    """{route: GTFS route_type, or None when it cannot be told}, for shared_families.js.
+
+    S1 does not record a service's mode, and a tram and a bus must never be one ribbon
+    (Cleveleys' Tram and 1 were bundled on the prototype sheets). The type is read from the
+    national database by the route's number and its operator; a joint operator is written
+    "Lynx / Stagecoach East" and is looked up by each name. Failing that, the number's type
+    across the whole feed is used only when every route of that number agrees. A route
+    whose type cannot be told pairs with nothing, which costs a ribbon and never draws a
+    false one."""
+    out = {}
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return {str(s["route"]): None for s in services}
+    q_op = ("SELECT DISTINCT COALESCE(NULLIF(r.route_type,''),'3') FROM routes r JOIN agency a USING(agency_id) "
+            "WHERE r.route_short_name=? AND a.agency_name=?")
+    q_any = "SELECT DISTINCT COALESCE(NULLIF(route_type,''),'3') FROM routes WHERE route_short_name=?"
+    for s in services:
+        r = str(s["route"])
+        types = set()
+        for op in [o.strip() for o in str(s.get("operator") or "").split("/") if o.strip()]:
+            types |= {t for (t,) in con.execute(q_op, (r, op))}
+        if not types:
+            types = {t for (t,) in con.execute(q_any, (r,))}
+        out[r] = types.pop() if len(types) == 1 else None
+    con.close()
+    return out
+
+
+def find_shared_families(s2, frame_file, order, variants, modes):
+    """shared_families.js over the S2 folder and the frame the gate counts -> its answer.
+
+    A finder that cannot answer stops the build rather than drawing the town unbundled:
+    the gate would then count a different sheet from the one Peter's rule draws, and a
+    broken finder would pass unseen across a whole catalogue."""
+    tmp = os.path.join(s2, "_shared_input.json")
+    json.dump({"order": list(order), "variants": variants, "modes": modes},
+              open(tmp, "w", encoding="utf-8"), ensure_ascii=False)
+    p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "shared_families.js"),
+                        "--dir", s2, "--frame", frame_file, "--input", tmp, "--json"],
+                       capture_output=True, text=True, encoding="utf-8")
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        raise SystemExit("shared-road families could not be found, so the town is not drawn: "
+                         + (p.stderr or p.stdout or "no output").strip()[-600:])
+
+
+def corridors_with_shared(variants, shared):
+    """internalCorridors: each shared-road family as one styled entry, every other variant
+    family as it was -> dict.
+
+    A family's UNITS are routes or variant families; the entry lists each unit's lead and
+    then its variant members, as the prototypes did. A variant member is not in the palette
+    or the draw order, so it is never painted; it is listed so the gate counts its matched
+    path inside the family and not as a line of its own."""
+    cfg, used = {}, set()
+    for g in shared:
+        routes = []
+        for u in g:
+            routes += [u] + [m for m in variants.get(u, []) if m != u]
+        used |= set(g)
+        cfg[routes[0]] = {"routes": routes[1:], "style": SHARED_STYLE}
+    for lead, members in variants.items():
+        if lead not in used:
+            cfg[lead] = members
+    return cfg
 
 
 SAME_DEST_DEG = 60       # one destination's spokes this close in bearing share one box
@@ -3101,9 +3181,24 @@ def main():
                            town_reach_km(a.radius_km, a.serve_km)),
               open(frame_file, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
 
+    # SHARED-ROAD FAMILIES (engine release 4, plan item 18): different routes that run
+    # together inside the frame are drawn as one ribbon of touching lines in their own
+    # colours, and the gate counts them as the sheet draws them. Found again after rung 0,
+    # whose re-match changes the paths; the last answer is the one S3 draws.
+    modes = route_modes(a.db, all_services)
+    shared_now = {}
+
     def score():
         corridors = os.path.join(s2, "_variant_families.json")
-        json.dump(families_now()[0], open(corridors, "w", encoding="utf-8"))
+        variants = families_now()[0]
+        found = find_shared_families(s2, frame_file, draft.get("routeOrder", routes), variants, modes)
+        shared_now.clear()
+        shared_now.update(found)
+        for g in found.get("families", []):
+            print(f"  shared road ({SHARED_STYLE}): " + " + ".join(
+                f"{u} ({found['inFrameMm'].get(u, 0)} mm in the frame)" for u in g))
+        json.dump(corridors_with_shared(variants, found.get("families", [])),
+                  open(corridors, "w", encoding="utf-8"))
         p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "complexity_score.js"),
                             "--dir", s2, "--json", "--no-fail", "--apply", "--corridors", corridors,
                             "--frame", frame_file], capture_output=True, text=True, encoding="utf-8")
@@ -3281,8 +3376,9 @@ def main():
     include = town_frame_include(s2, ll, anchor_ll, draft.get("features"), features_geo, reach, namer, a.town)
     if include:
         draft["internalRoads"]["fitAround"]["include"] = include
-    if families:
-        draft["internalCorridors"] = families
+    shared = shared_now.get("families", [])
+    if families or shared:
+        draft["internalCorridors"] = corridors_with_shared(families, shared)
     if not draft.get("features"):
         # gen_internal.js's no-features fallback ALWAYS synthesizes a "River Great
         # Ouse" label at a fixed position regardless of whether the town has one --
@@ -3484,7 +3580,9 @@ def main():
     cr_path = os.path.join(s4, "corridors_report.json")
     if os.path.exists(cr_path):
         try:
-            weak_families = weak_family_rows(json.load(open(cr_path, encoding="utf-8")))
+            weak_families = weak_family_rows(json.load(open(cr_path, encoding="utf-8")),
+                                             {lead for lead, v in (draft.get("internalCorridors") or {}).items()
+                                              if isinstance(v, dict) and v.get("style")})
         except Exception:
             pass
     # ---- T6: the silent-fault and sanity checks, before the build is committed (t6_checks says
@@ -3619,6 +3717,7 @@ Before this ships as a real leaflet:
     {int(MIN_CORUN*100)}% of the stops this map draws for it are the lead's AND both
     ends name the same destination -- but that is still a claim worth eyeballing.
 {rejected_block}
+    {("**Different routes sharing a road are drawn as one ribbon of touching lines, each in its own colour** (engine release 4): " + "; ".join(" + ".join(g) for g in shared) + ". Each keeps its panel row, badge and colour; the ribbon is drawn only where its members' own lines run together.") if shared else "No different routes were found sharing a road for long enough to draw as one ribbon."}
     {"**The engine's corridors_report.json flags these as weakly-overlapping (<0.6) -- s4-s5-build-and-render.md says drop a family that warns: " + "; ".join(weak_families) + "**" if weak_families else "The engine's overlap report raised no warnings." if families else ""}
 15. **Routes running THROUGH the town get a spoke for each road out.** A spoke is one
     road away from the town, so a through service is drawn twice, once to each end,

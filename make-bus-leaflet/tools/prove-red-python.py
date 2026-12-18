@@ -67,6 +67,17 @@ MUTATIONS = [
      "find": "        arms = [sp, *sp[\"arms\"]]\n",
      "to": "        arms = [sp]\n"},
 
+    # ---------------------------------------------------------------- draft_town.py, engine 1.2.11
+    # A merged variant's days are said once per group, the lead's own first (Ramsey's 301).
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "variants on the same other days are each given the days, so one list is said twice",
+     "find": "                groups.setdefault(other[m], []).append(m)\n",
+     "to": "                groups.setdefault(m, []).append(m)\n"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a variant on the lead's days comes after a dated one and reads as if it ran on those days",
+     "find": "        parts = ([joined(same)] if same else []) + [f\"{joined(ms)} ({d})\" for d, ms in groups.items()]\n",
+     "to": "        parts = [f\"{joined(ms)} ({d})\" for d, ms in groups.items()] + ([joined(same)] if same else [])\n"},
+
     # ---------------------------------------------------------------- draft_town.py, engine 1.2.7
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "a chain is scoped by the block again, so Skegness's route 1 is drawn as Fulbeck's",

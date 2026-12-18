@@ -184,11 +184,55 @@ test('panelCols measures a subtitle against its own column, not against the trim
 // subFit's refusal — 0 of 18 maps reach it
 // ---------------------------------------------------------------------------
 
-test('subFit refuses to go under 2.4mm, draws at 2.4 and names the route', () => {
-  const huge = 'Monday to Saturday, half hourly, via Great Paxton, Little Paxton, Diddington, Buckden, Brampton and Hinchingbrooke Hospital, then onward to the Park and Ride';
-  const { err, svg } = run({ INTDESC: { 1: ['1 Town–Village', huge], 2: ['2 T–S', ''], 3: ['3 T–H', ''] } });
-  assert.match(err, /panel: service 1's subtitle .* below the 2\.4mm print floor/);
-  assert.match(svg, new RegExp(`font-size="2.4" fill="#555">${huge.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}<`));
+// Engine 1.2.11: a subtitle the 2.4 mm floor cannot fit takes more lines instead of
+// running off the sheet (Ramsey's 301, feed of 18 December 2026, 19.8 mm past the trim).
+const subs = (svg) => [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-family="Arial" font-size="([\d.]+)" fill="#555">([^<]*)</g)]
+  .map((m) => ({ x: Number(m[1]), y: Number(m[2]), size: Number(m[3]), t: m[4] }));
+const titleYs = (svg) => [...svg.matchAll(/<text x="[\d.]+" y="([\d.]+)"[^>]*font-weight="bold" font-size="3\.5"/g)].map((m) => Number(m[1]));
+const RAMSEY_301 = 'Mon-Fri · a few journeys a day · also 301S (Tue, Wed, Thu, Sat), 301V &amp; 301X (Tue, Wed, Thu, Sat)';
+
+for (const [layout, RJ] of [['plain', {}], ['grouped by operator', { panelGroups: true, operators: [{ name: 'Dews Coaches', routes: ['1', '2', '3'] }] }]]) {
+  test(`a subtitle too long even at the floor wraps inside the trim (${layout} panel)`, () => {
+    const huge = RAMSEY_301.replace('&amp;', '&');
+    const desc = { 1: ['1 Town–Village', huge], 2: ['2 T–S', 'Mon–Fri'], 3: ['3 T–H', ''] };
+    const base = { RJ: { panelRow: 8, keyRow: 4.4, panelBadge: 4, ...RJ } };
+    const one = run({ ...base, INTDESC: { ...desc, 1: ['1 Town–Village', 'Mon–Sat'] } });
+    const got = run({ ...base, INTDESC: desc });
+    assert.match(got.err, /panel: service 1's subtitle is too long for its column even at the 2\.4mm floor, so it takes [2-9] lines/);
+    assert.ok(!/below the 2\.4mm print floor/.test(got.err), 'no line is left below the floor');
+    const mine = subs(got.svg).filter((s) => s.y < titleYs(got.svg)[1]);
+    assert.ok(mine.length >= 2, `wrapped, got ${JSON.stringify(mine)}`);
+    assert.strictEqual(mine.map((s) => s.t).join(' ').replace(/ · /g, ' '), RAMSEY_301.replace(/ · /g, ' '), 'every word kept, in order');
+    for (const s of mine) {
+      assert.strictEqual(s.size, 2.9, 'set at the row\'s own size, not shrunk');
+      assert.ok(s.x + FONT.textWidth(s.t.replace('&amp;', '&'), s.size, false) <= 297 - 5, `"${s.t}" stays inside the trim`);
+    }
+    assert.ok(!mine.some((s) => /^·|·$/.test(s.t.trim())), 'no line starts or ends on a separator');
+    assert.strictEqual(mine[0].t, 'Mon-Fri · a few journeys a day', 'a part no line holds starts a line of its own, so its day list is not split');
+    // The rows below move down by the lines added, and the first row does not move.
+    const extra = (mine.length - 1) * 2.9 * 1.35;
+    const [a, b] = [titleYs(one.svg), titleYs(got.svg)];
+    assert.strictEqual(b[0], a[0]);
+    assert.ok(Math.abs(b[1] - a[1] - extra) < 1e-9 && Math.abs(b[2] - a[2] - extra) < 1e-9, `rows moved ${b[1] - a[1]}, want ${extra}`);
+    assert.ok(got.ret.endY > one.ret.endY, 'and so does the bottom of the panel');
+  });
+}
+
+test('a subtitle that shrinks above the floor is drawn on one line, as before', () => {
+  const long = 'Mon–Sat · via Great Paxton, Little Paxton &amp; Diddington · daytime only';
+  const { err, svg } = run({ INTDESC: { 1: ['1 Town–Village', long.replace('&amp;', '&')], 2: ['2 T–S', ''], 3: ['3 T–H', ''] } });
+  assert.ok(!/takes \d lines/.test(err));
+  const s = subs(svg).find((x) => x.t === long);
+  assert.ok(s, 'one line');
+  assert.ok(s.size >= 2.4 && s.size <= 2.9);
+});
+
+test('a single word wider than the column is shrunk, and refused only below the floor', () => {
+  const word = 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogochuchaf'.repeat(3);
+  const { err, svg } = run({ INTDESC: { 1: ['1 Town–Village', 'Mon–Sat · ' + word], 2: ['2 T–S', ''], 3: ['3 T–H', ''] } });
+  assert.match(err, /takes 2 lines/);
+  assert.match(err, /below the 2\.4mm print floor/);
+  assert.ok(subs(svg).some((x) => x.t === word && x.size === 2.4));
 });
 
 test('a drafted through title too long at any legible size loses the sheet\'s own town', () => {

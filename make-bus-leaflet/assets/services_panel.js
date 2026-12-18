@@ -382,6 +382,47 @@ function drawServicesPanel(deps) {
     process.stderr.write(`panel: service ${routeKey}'s subtitle "${sub}" needs ${want.toFixed(2)}mm type to fit its column, below the 2.4mm print floor — shorten it in routes.json internalDesc.\n`);
     return 2.4;
   }
+  /* subLines — a subtitle too long for its column even at the 2.4 mm floor takes more
+   * lines, as a corridor row's always has (engine 1.2.11). subFit alone left it at the
+   * floor and ran it off the sheet: Ramsey's 301 on the feed of 18 December 2026, "Mon-Fri
+   * · a few journeys a day · also 301S (Tue, Wed, Thu, Sat), 301V & 301X (Tue, Wed, Thu,
+   * Sat)", needed 1.84 mm type, printed 19.8 mm past the trim, and T6's text-clipped
+   * refused the sheet. A drafted subtitle has no one to shorten it.
+   *
+   * Only where subFit would go below the floor, so every row that fits today, at size or
+   * shrunk, is drawn exactly as before. The words break between their " · " parts first,
+   * then between words, at the row's own size; a word too long for the column on its own
+   * shrinks every line by subFit's rule. Returns {lines, size}. */
+  function subLines(routeKey, sub, x, size, right){
+    if(PRINT_SAFE==null || !sub) return {lines:[sub], size};
+    const w = FONT.textWidth(sub, size, false);
+    if(x + w <= right || size*(right-x)/w >= 2.4) return {lines:[sub], size:subFit(routeKey, sub, x, size, right)};
+    const avail = right - x, fits = (t)=>FONT.textWidth(t, size, false) <= avail, lines = [];
+    let cur = '';
+    const put = (piece, sep)=>{
+      const t = cur ? cur+sep+piece : piece;
+      if(!cur || fits(t)) cur = t; else { lines.push(cur); cur = piece; }
+    };
+    for(const part of String(sub).split(' · ')){
+      if(fits(part)) { put(part, ' · '); continue; }
+      // A part no line holds starts a line of its own before it is broken by words, so
+      // Ramsey's "also 301S (Tue, Wed, Thu, Sat), …" is not split as "Thu," / "Sat)".
+      if(cur) { lines.push(cur); cur = ''; }
+      for(const wd of part.split(' ')) put(wd, ' ');
+    }
+    if(cur) lines.push(cur);
+    const widest = Math.max(...lines.map((l)=>FONT.textWidth(l, size, false)));
+    const sz = x + widest <= right ? size : subFit(routeKey, lines.reduce((a,b)=>FONT.textWidth(b,size,false)>FONT.textWidth(a,size,false)?b:a), x, size, right);
+    process.stderr.write(`panel: service ${routeKey}'s subtitle is too long for its column even at the 2.4mm floor, so it takes ${lines.length} lines.\n`);
+    return {lines, size: sz};
+  }
+  // Draw subLines()'s result under a row's title at baseline y; returns the extra height
+  // the lines below the first took, which the rows below move down by.
+  function drawSubLines(fit, x, y){
+    const lead = fit.size*1.35;
+    fit.lines.forEach((ln,k)=>out(`<text x="${x}" y="${k ? (y+k*lead).toFixed(2) : y}" font-family="Arial" font-size="${fit.size}" fill="#555">${esc(ln)}</text>`));
+    return (fit.lines.length-1)*lead;
+  }
   /* A drafted through route is titled "Bridgwater – Winscombe and Sandford – Weston-super-Mare",
    * which no legible size holds: engine 1.2.6 set it at the floor and ran it to the paper's edge.
    * The middle name is the town on the sheet's own heading, so it is the one that goes (engine
@@ -630,9 +671,8 @@ function drawServicesPanel(deps) {
         // the trim: the town groups its panel by operator, so it never reaches the plain
         // branch that had just been given the measurement.
         const _gx=PX+10+2*PXW, _gsz=PS?PS.sub:2.8, _gtext=panelSub(r,d[1],_gx,_gsz);
-        const _gfz=(PRINT_SAFE==null)?_gsz:subFit(r,_gtext,_gx,_gsz,PAGE_W-PRINT_SAFE);
-        out(`<text x="${_gx}" y="${py+3.0}" font-family="Arial" font-size="${_gfz}" fill="#555">${esc(_gtext)}</text>`);
-        lastSubY=py+3.0;
+        const _gextra=drawSubLines(subLines(r,_gtext,_gx,_gsz,PAGE_W-(PRINT_SAFE||0)),_gx,py+3.0);
+        lastSubY=py+3.0+_gextra; py+=_gextra;
       });
       firstBlock=false;
     }
@@ -712,9 +752,8 @@ function drawServicesPanel(deps) {
     // subFit: one column, so the boundary is the print-safe trim (the sheet is 297mm
     // wide). With printSafe absent this keeps the old behaviour — nothing to measure to.
     const _sx=PX+10+2*PXW, _ssz=PS?PS.sub:2.8, _stext=panelSub(r,d[1],_sx,_ssz);
-    const _sfz=(PRINT_SAFE==null)?_ssz:subFit(r,_stext,_sx,_ssz,PAGE_W-PRINT_SAFE);
-    out(`<text x="${_sx}" y="${py+3.0}" font-family="Arial" font-size="${_sfz}" fill="#555">${esc(_stext)}</text>`);
-    lastSubY=py+3.0;
+    const _sextra=drawSubLines(subLines(r,_stext,_sx,_ssz,PAGE_W-(PRINT_SAFE||0)),_sx,py+3.0);
+    lastSubY=py+3.0+_sextra; py+=_sextra;
   }
   }
   // key (using the real pictograms)

@@ -626,6 +626,37 @@ const MUTATIONS = [
     find: "true) <= right ? title : parts[0]+' – '+parts[2];",
     to: "true) <= right ? title : title;" },
 
+  // Engine 1.2.11: a subtitle the 2.4 mm floor cannot fit wraps (Ramsey's 301, 18 December 2026).
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: "engine 1.2.11: Ramsey's 301 subtitle is never wrapped and runs 19.8 mm off the sheet",
+    find: "    if(x + w <= right || size*(right-x)/w >= 2.4) return {lines:[sub], size:subFit(routeKey, sub, x, size, right)};",
+    to: "    return {lines:[sub], size:subFit(routeKey, sub, x, size, right)};" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: 'engine 1.2.11: a subtitle a shrink would fit is wrapped instead, so sheets that drew before move',
+    find: "    if(x + w <= right || size*(right-x)/w >= 2.4) return",
+    to: "    if(x + w <= right) return" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: 'engine 1.2.11: a wrapped row in an operator-grouped panel does not push the rows below it down',
+    find: "        lastSubY=py+3.0+_gextra; py+=_gextra;",
+    to: "        lastSubY=py+3.0+_gextra;" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: 'engine 1.2.11: a wrapped row in a plain panel does not push the rows below it down',
+    find: "    lastSubY=py+3.0+_sextra; py+=_sextra;",
+    to: "    lastSubY=py+3.0+_sextra;" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: 'engine 1.2.11: a subtitle is wrapped by words alone, so a line can end on its " · "',
+    find: "    for(const part of String(sub).split(' · ')){",
+    to: "    for(const part of String(sub).split(' ')){" },
+
+  { suite: 'services_panel.test.js', file: 'services_panel.js',
+    what: "engine 1.2.11: a part too long for a line is broken where it falls, so Ramsey's day list reads \"Thu,\" / \"Sat)\"",
+    find: "      if(cur) { lines.push(cur); cur = ''; }",
+    to: "" },
+
   { suite: 'services_panel.test.js', file: 'services_panel.js',
     what: 'the Key loses its pub row, so the sheet draws a symbol nothing on the page explains',
     find: "  if(pois.some(p=>p.cat==='pub')) key.push(['pub','Pub']);",

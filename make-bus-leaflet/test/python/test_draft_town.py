@@ -1875,7 +1875,17 @@ class AMergedVariantIsNamedOnItsLeadsRow(unittest.TestCase):
         reader took it that no bus runs on a Saturday, and the 301S runs on nothing else."""
         days = {"301": "Mon-Fri", "301S": "Sat", "301V": "Mon-Fri", "301X": "Mon-Sat"}
         self.assertEqual(dt.family_note("301", ["301X", "301S", "301V"], days),
-                         "also 301S (Sat), 301V & 301X (Mon-Sat)")
+                         "also 301V; 301S (Sat); 301X (Mon-Sat)")
+
+    def test_variants_on_the_same_other_days_are_named_once(self):
+        """Engine 1.2.11. The feed of 18 December gave Ramsey's 301S and 301X the same days, and
+        "also 301S (Tue, Wed, Thu, Sat), 301V & 301X (Tue, Wed, Thu, Sat)" said them twice and
+        read as if the Mon-Fri 301V ran on 301X's days."""
+        tws = "Tue, Wed, Thu, Sat"
+        days = {"301": "Mon-Fri", "301S": tws, "301V": "Mon-Fri", "301X": tws}
+        self.assertEqual(dt.family_note("301", ["301X", "301S", "301V"], days),
+                         f"also 301V; 301S & 301X ({tws})")
+        self.assertEqual(dt.family_note("301", ["301S", "301X"], days), f"also 301S & 301X ({tws})")
 
     def test_variants_on_the_lead_s_days_keep_the_short_form(self):
         self.assertEqual(dt.family_note("ZIP2", ["ZIP3"], {"ZIP2": "Mon-Fri", "ZIP3": "Mon-Fri"}),

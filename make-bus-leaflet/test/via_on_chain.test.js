@@ -77,6 +77,60 @@ test('viaPlaces reads the panel\'s own grammar', () => {
   assert.deepStrictEqual(viaPlaces('Huntingdon – St Ives'), []);
 });
 
+// Ashorne on the unattended trial (18 December 2026): NaPTAN files the stops of its 15, 69
+// and 77 under "Chesterton and Kingston", and the drafter printed that name. The check split
+// it on "and", and Kingston (a locality elsewhere, on none of these stops) went HARD.
+const ASH_STOPS = { CK: ['Chesterton and Kingston'], LI: ['Lighthorne'], LH: ['Lighthorne Heath'], GA: ['Gaydon'], WA: ['Warwick'] };
+const ASH_KNOWN = ['Chesterton and Kingston', 'Lighthorne', 'Lighthorne Heath', 'Gaydon', 'Warwick', 'Kingston', 'Chesterton', 'Hartford'];
+const ashReg = {
+  localitiesOf: (a) => ASH_STOPS[a] || [],
+  isLocality: (n) => ASH_KNOWN.some(k => k.toLowerCase() === String(n).toLowerCase()),
+};
+const ashChain = { '15': ['WA', 'CK', 'LI', 'GA'], '69': ['CK', 'LI'], '77': ['CK', 'LH'] };
+const ash = (internalDesc) => viaOnChain({ routes: { internalDesc }, displayed: new Set(['15', '69', '77']), norm,
+  chainOf: r => ashChain[r] || null, register: ashReg });
+
+test('Ashorne: a locality whose own name holds "and" is one place, not two', () => {
+  const r = ash({ // S3 2026-12-18, as drafted
+    '15': ['Gaydon – Ashorne – Warwick', 'Mon-Sat · via Chesterton and Kingston & Lighthorne'],
+    '69': ['Leamington Spa – Ashorne – Lighthorne', 'Mon-Sat · via Chesterton and Kingston · daytime only'],
+    '77': ['Leamington Spa – Ashorne – Stratford-upon-Avon', 'Daily · via Chesterton and Kingston & Lighthorne Heath'],
+  });
+  assert.deepStrictEqual(r.offChain, []);
+  assert.deepStrictEqual(r.unverifiable, []);
+  assert.strictEqual(r.checked, 5);
+});
+
+test('Ashorne: the name is kept whole however the sheet spells its join', () => {
+  assert.deepStrictEqual(ash({ '15': ['x', 'via Chesterton & Kingston, Lighthorne'] }).offChain, []);
+  assert.deepStrictEqual(ash({ '15': ['x', 'via chesterton AND kingston'] }).offChain, []);
+});
+
+test('a name is kept whole only where the route calls: off the chain it is still read as a list', () => {
+  // the 69's chain has no Gaydon and no Warwick, so "Gaydon and Warwick" is two places and both go HARD
+  const r = ash({ '69': ['x', 'via Gaydon and Warwick'] });
+  assert.deepStrictEqual(r.offChain.map(o => o.name), ['Gaydon', 'Warwick']);
+  // and a joint name on ANOTHER drawn route's chain (the 69's) does not shelter this one's half of it
+  const s = viaOnChain({ routes: { internalDesc: { '9': ['x', 'via Chesterton and Kingston'] } }, displayed: new Set(['9', '69']), norm,
+    chainOf: r => ({ '9': ['GA'], '69': ['CK', 'LI'] })[r] || null, register: ashReg });
+  assert.deepStrictEqual(s.offChain.map(o => o.name).sort(), ['Chesterton', 'Kingston']);
+});
+
+test('the list Huntingdon\'s v6.0 printed is still two places, and Hartford still HARD', () => {
+  const r = run(V60);
+  assert.ok(r.offChain.some(o => o.where === 'internalDesc["9"]' && o.name === 'Hartford'));
+  assert.ok(r.unverifiable.some(u => u.name === 'Wyton'));
+});
+
+test('viaPlaces keeps a named whole and splits the rest', () => {
+  assert.deepStrictEqual(viaPlaces('Mon-Sat · via Chesterton and Kingston & Lighthorne', ['Chesterton and Kingston', 'Lighthorne']),
+    ['Chesterton and Kingston', 'Lighthorne']);
+  assert.deepStrictEqual(viaPlaces('via Highbury & Islington and Holloway', ['Highbury & Islington']), ['Highbury & Islington', 'Holloway']);
+  assert.deepStrictEqual(viaPlaces('via Chesterton and Kingston & Lighthorne'), ['Chesterton', 'Kingston', 'Lighthorne']);
+  // a whole word only: "Kingston" is not taken out of "Kingstone"
+  assert.deepStrictEqual(viaPlaces('via Chesterton and Kingstone', ['Chesterton and Kingston']), ['Chesterton', 'Kingstone']);
+});
+
 test('samePlace is loose in the safe direction only', () => {
   assert.ok(samePlace('Hemingfords', 'Hemingford Grey'));
   assert.ok(samePlace('Saint Ives', 'St Ives'));

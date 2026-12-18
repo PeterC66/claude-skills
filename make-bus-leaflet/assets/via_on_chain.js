@@ -74,16 +74,41 @@ function samePlace(name, loc) {
   return false;
 }
 
+// What a "via" list is split on, and what joins the halves of a name that holds one.
+const LIST_SEP = /\s*(?:,|&|\/|\band\b)\s*/i;
+const JOIN_SRC = '[\\s-]*(?:,|&|\\/|\\band\\b)[\\s-]*';
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // The places after "via" in a Services-panel string. Segments are split on the
 // panel's own "·"; a list is split on commas, "&", "and" and "/".
-function viaPlaces(text) {
+//
+// `whole` is the names that must NOT be split: a locality whose own name holds a
+// list separator ("Chesterton and Kingston", "Highbury & Islington"). Without it
+// "via Chesterton and Kingston & Lighthorne" became Chesterton, Kingston and
+// Lighthorne, and Kingston, a locality elsewhere and on no stop of the route, went
+// HARD (Ashorne's 15, 69 and 77, the unattended trial, 18 December 2026). Of the
+// 28,199 active NaPTAN localities on 1 December 27 hold a separator, and 15 have a
+// later half that is itself a locality. viaOnChain passes only the route's OWN chain
+// localities, so a name is kept whole only where the bus really calls, and a list
+// such as "Hartford & Wyton" is still read as two places.
+function viaPlaces(text, whole = []) {
+  const kept = [];
+  let t = String(text || '');
+  for (const name of [...whole].sort((a, b) => String(b).length - String(a).length)) {
+    const parts = String(name).split(LIST_SEP).map(p => p.replace(/^[\s-]+|[\s-]+$/g, '')).filter(Boolean);
+    if (parts.length < 2) continue;      // no separator in it: the split cannot break it
+    const body = parts.map(p => p.split(/[\s-]+/).map(escRe).join('[\\s-]+')).join(JOIN_SRC);
+    t = t.replace(new RegExp(`(^|[^A-Za-z0-9])(${body})(?![A-Za-z0-9])`, 'gi'),
+      (_, pre, hit) => `${pre}\u0001${kept.push(hit) - 1}\u0002`);
+  }
+  const restore = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => kept[+i]);
   const out = [];
   // A bracket qualifies ("(busway)", "(some via Gransden)"); it names no stop of its own.
-  for (const seg of String(text || '').replace(/\([^)]*\)/g, ' ').split('·')) {
+  for (const seg of t.replace(/\([^)]*\)/g, ' ').split('·')) {
     const m = seg.match(/\bvia\s+(.+)$/i);
     if (!m) continue;
-    for (let p of m[1].split(/\s*(?:,|&|\/|\band\b)\s*/i)) {
-      p = p.trim().replace(/^the\s+/i, '');
+    for (let p of m[1].split(LIST_SEP)) {
+      p = restore(p.trim()).replace(/^the\s+/i, '');
       if (p && /^[A-Z0-9]/.test(p)) out.push(p);
     }
   }
@@ -160,8 +185,11 @@ function viaOnChain({ routes, displayed, norm, chainOf, register }) {
     // cut at the region edge (904 to Peterborough) would otherwise go HARD here too.
     for (const name of (sp.stops || []).filter(n => !samePlace(n, sp.label || ''))) claims.push({ route: String(sp.route || rs[0]), routes: rs, where: `external[${i}].stops`, name: String(name) });
   });
+  // A name of the route's own chain is read whole, so a locality called "X and Y" is one place.
+  const chainNames = (r) => register ? [...new Set((chainOf(r) || []).flatMap(a => register.localitiesOf(a)))] : [];
   for (const [r, v] of Object.entries(routes.internalDesc || {})) {
-    for (const s of [].concat(v)) for (const name of viaPlaces(s)) claims.push({ route: r, routes: [r], where: `internalDesc["${r}"]`, name });
+    const whole = chainNames(r);
+    for (const s of [].concat(v)) for (const name of viaPlaces(s, whole)) claims.push({ route: r, routes: [r], where: `internalDesc["${r}"]`, name });
   }
   const mine = claims.filter(c => c.routes.some(r => displayed.has(norm(r))));
   const severity = GATES ? 'hard' : 'soft';

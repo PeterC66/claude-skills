@@ -115,6 +115,20 @@ const PUBLIC_CHECK_TIMES = 'Check live times and fares with the operator or at b
  */
 const PUBLIC_FEED_LACKS = 'Dial-a-ride and community buses not in the open data are not shown.';
 
+/*
+ * WHO MADE IT (engine 1.2.14, site readiness review L-08). A sheet in a bus shelter or on a
+ * council's page reads as the council's or the operator's unless it says otherwise, and the
+ * site's About page already does: this is the sheet's own copy of that sentence, naming the
+ * Department for Transport because its open-data service is credited one sentence earlier.
+ */
+const PUBLIC_INDEPENDENT = 'Independent: not made or endorsed by any council, bus operator or the Department for Transport.';
+
+/*
+ * THE OPENSTREETMAP CREDIT (engine 1.2.14, L-05). OpenStreetMap's attribution guidelines ask
+ * for the copyright page to be named where the credit cannot be a link, as on paper.
+ */
+const PUBLIC_OSM_CREDIT = 'Places: © OpenStreetMap contributors (ODbL), openstreetmap.org/copyright.';
+
 function publicSheet(rj) {
   const p = rj && rj.unreviewedDraft && rj.publicSheet;
   if (!p) return null;
@@ -130,8 +144,9 @@ function publicSheet(rj) {
   const coded = rj.design && rj.design.sheetUrl === p.page && rj.design.sheetQr !== false;
   return {
     sources: `Generated automatically on ${p.generated} from the Bus Open Data Service `
-      + '(Open Government Licence v3.0) and OpenStreetMap. Not checked by a person.',
+      + '(Open Government Licence v3.0) and OpenStreetMap. Not checked by a person. ' + PUBLIC_INDEPENDENT,
     checkTimes: PUBLIC_CHECK_TIMES,
+    osmCredit: PUBLIC_OSM_CREDIT,
     stamp: `Map: CC BY 4.0 · engine ${p.release}`,
     validSuffix: `Spotted a mistake? ${coded ? 'Scan the code' : p.page} · ${PUBLIC_FEED_LACKS}`,
   };
@@ -151,4 +166,4 @@ function titleSize(font, text, x, right) {
   return want >= TITLE_MAX ? TITLE_MAX : Math.max(TITLE_MIN, Math.floor(want * 10) / 10);
 }
 
-module.exports = { titleSize, W, H, RASTER_W, RASTER_H, svgOpen, draftWatermark, DRAFT_SOURCES_NOTE, publicSheet, PUBLIC_CHECK_TIMES, PUBLIC_FEED_LACKS };
+module.exports = { titleSize, W, H, RASTER_W, RASTER_H, svgOpen, draftWatermark, DRAFT_SOURCES_NOTE, publicSheet, PUBLIC_CHECK_TIMES, PUBLIC_FEED_LACKS, PUBLIC_INDEPENDENT, PUBLIC_OSM_CREDIT };

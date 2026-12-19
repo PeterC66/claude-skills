@@ -81,7 +81,7 @@ for (const [gen, sheet] of [['gen_internal.js', 'internal'], ['gen_external_radi
  * wording on 1 December 2026. Without `unreviewedDraft` the key is ignored, because a
  * person who checked the sheet must not leave it saying "not checked by a person".
  */
-const { publicSheet, PUBLIC_CHECK_TIMES, PUBLIC_FEED_LACKS } = require(path.join(ENGINE_DIR, 'page.js'));
+const { publicSheet, PUBLIC_CHECK_TIMES, PUBLIC_FEED_LACKS, PUBLIC_INDEPENDENT, PUBLIC_OSM_CREDIT } = require(path.join(ENGINE_DIR, 'page.js'));
 const PUB = { page: 'busmaps.uk/march', release: '1.0.1', generated: '1 December 2026' };
 
 test('publicSheet is inert without unreviewedDraft, and refuses a public sheet with no date', () => {
@@ -96,11 +96,18 @@ for (const [gen, sheet] of [['gen_internal.js', 'internal'], ['gen_external_radi
     const svg = run(gen, sheet, d => { d.unreviewedDraft = true; d.publicSheet = PUB; });
     assert.ok(svg.includes('Generated automatically on 1 December 2026 from the Bus Open Data Service '
       + '(Open Government Licence v3.0) and OpenStreetMap. Not checked by a person.'), 'no dated line');
-    assert.ok(svg.includes(PUBLIC_CHECK_TIMES), 'no check-times sentence');
+    const words = svg.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');   // read across the footer's wrap
+    assert.ok(words.includes(PUBLIC_CHECK_TIMES), 'no check-times sentence');
     assert.ok(svg.includes('Map: CC BY 4.0 · engine 1.0.1'), 'no licence and release stamp');
     assert.ok(/Valid from [^<]* · Spotted a mistake\? busmaps\.uk\/march · /.test(svg), 'no page address');
     // plan C15 item 4: every public sheet says the buses the feed lacks are not drawn
     assert.ok(svg.includes('busmaps.uk/march · ' + PUBLIC_FEED_LACKS + '<'), 'no standing line about missing buses');
+    // engine 1.2.14, the site readiness review: L-08 on both sheets, L-05 on the internal
+    // one, which is the sheet that draws OpenStreetMap's places
+    assert.ok(words.includes(PUBLIC_INDEPENDENT), 'the sheet does not say it is independent');
+    if (sheet === 'internal') assert.ok(words.includes(PUBLIC_OSM_CREDIT) && words.includes('OpenStreetMap contributors (ODbL), openstreetmap.org/copyright'),
+      'the OpenStreetMap credit does not name its copyright page');
+    assert.ok(words.includes('not made or endorsed by any council, bus operator or the Department for Transport'), 'the independence sentence lost its words');
     assert.ok(!svg.includes('UNREVIEWED DRAFT'), 'the watermark is still drawn');
     assert.ok(!/cross-checked|NOT yet checked|operator apps|check live times at/.test(svg), 'old footer wording left');
   });

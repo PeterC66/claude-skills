@@ -9,7 +9,8 @@
  * The sheets are the trial's own builds, which are not in any repository. They were
  * built in the scratch roots of buses-data's `phase1-zero-touch` worktree (`_phase1b/`
  * the re-run of 28 November, `_phase1c/` T1, `_phase1f/` T3, `_phase1g/` one box,
- * `_phase1i/` T3a and #422, and the later samples' roots). On 3 December 2026 the 31
+ * `_phase1i/` T3a and #422, and the later samples' roots; `_item21/` engine 1.2.14's six,
+ * copied 19 December 2026). On 3 December 2026 the 31
  * builds named below were copied out, same layout, each root with the
  * `_gtfs/naptan.sqlite` its checks place names with, to
  * `C:/Buses/runs/silent-faults-fixtures`, so that the worktree could go. So this runs on
@@ -74,6 +75,18 @@ const PAIRS = [
   // The fourth sample's round (30 November 2026), its builds in `_phase1s4/`.
   ['text-clipped', '_phase1s4/Areas/Tarleton and Hesketh Bank/S4-generate/@latest', '_phase1s4/Areas/Edwinstowe/S4-generate/@latest',
     'CONTROL, the generator does not fit a title yet: "Buses within…" under the Services heading, "…to nearby places" off the external sheet'],
+  // Engine 1.2.14 (buses-data plan item 21, 19 December 2026), its builds in `_item21/`:
+  // the three places the plan named, built by the 1.2.13 engine, red; a place with
+  // neither fault as each check's green side, a CONTROL, since no engine change fixes
+  // either: they are refusals, and the fix is a person's.
+  ['cut-off', '_item21/Areas/Flushing/S4-generate/@latest', '_item21/Areas/Girton/S4-generate/@latest',
+    'CONTROL: Falmouth\'s 60, 69A and 69S drawn as Flushing\'s, across the harbour, 5-6 km round by road'],
+  ['cut-off', '_item21/Areas/Owston Ferry/S4-generate/@latest', '_item21/Areas/Girton/S4-generate/@latest',
+    'CONTROL: the 61, 367 and 963 on the far bank of the Trent, no road across'],
+  ['end-caption', '_item21/Areas/Holywell Row/S4-generate/@latest', '_item21/Areas/Girton/S4-generate/@latest',
+    'CONTROL: the 956\'s "to Bury St Edmunds" at the end its Bury journeys do not leave by'],
+  ['end-caption', '_item21/Areas/North Chailey/S4-generate/@latest', '_item21/Areas/Girton/S4-generate/@latest',
+    'CONTROL: the 21\'s "to Lewes" printed north and "to Sheffield Park" south, the other way round'],
 ];
 // A FALSE refusal fixed is proved the other way round: the check must now PASS a sheet
 // it used to fail, and a person read that sheet as right.
@@ -86,6 +99,9 @@ const NOW_PASS = [
   ['panel-no-spoke', '_phase1s5/Areas/Mepal/S4-generate/v1.0_2026-11-30_2356', 'pills: ZIP2 and ZIP3 are the Services panel, and each has its spoke'],
   ['panel-undrawn', '_phase1s5/Areas/Mepal/S4-generate/v1.0_2026-11-30_2356', 'pills: ZIP2 and ZIP3 have their own colours and are both drawn'],
   ['badge-no-panel', '_phase1s5/Areas/East Hanney/S4-generate/v1.0_2026-11-30_2346', 'pills: OX1 and BB4 are listed in the operators panel, Thames Travel'],
+  // Engine 1.2.14's end-caption, while it was being written: two of its false refusals.
+  ['end-caption', '_item21/Areas/Dodworth/S4-generate/@latest', 'loops: the 22A\'s one direction starts and ends in Barnsley; Peter read "to Barnsley" as ok (18 Dec)'],
+  ['end-caption', '_item21/Areas/Girton/S4-generate/@latest', 'a wider locality: the 6 passes stops the register files under Cambridge on its way to Oakington'],
 ];
 
 if (!fs.existsSync(TRIAL)) {

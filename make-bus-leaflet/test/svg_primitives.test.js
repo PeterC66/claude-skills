@@ -51,15 +51,16 @@ const make = (over = {}) => {
   return { api, lines };
 };
 
-test('esc escapes the three XML text characters and leaves quotes alone', () => {
+test('esc escapes the XML text characters and the double quote', () => {
   const { api } = make();
   assert.strictEqual(api.esc('Fish & Chips'), 'Fish &amp; Chips');
   assert.strictEqual(api.esc('<b>a</b>'), '&lt;b&gt;a&lt;/b&gt;');
   assert.strictEqual(api.esc(9), '9', 'a non-string route key must not throw');
-  // Deliberate record, not an endorsement: a double quote passes through, and
-  // gk() drops esc()'s output straight into a double-quoted attribute. No
-  // committed key contains one; a key that did would produce invalid SVG.
-  assert.strictEqual(api.esc('a"b'), 'a"b');
+  // engine 1.2.14 (site readiness review S-12): gk() drops esc()'s output straight into
+  // a double-quoted attribute, where a bare quote would end it and make invalid SVG
+  assert.strictEqual(api.esc('a"b'), 'a&quot;b');
+  assert.strictEqual(api.gk ? make({ editorKeys: true }).api.gk('stop', 'K"1', '<circle/>') : null,
+    '<g data-kind="stop" data-key="K&quot;1"><circle/></g>');
 });
 
 test('gk is completely inert unless editorKeys is set', () => {

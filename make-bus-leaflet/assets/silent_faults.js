@@ -96,6 +96,12 @@ const T = {
   exitBearingDeg: 60,     // a printed "to X" this near an exit's bearing is that exit's
   edgeCrowdMarks: 8,      // …holding this many marks is crowded (third sample: usable max 7)
   armAcrossMm: 14,        // a spoke's badges may sit this far either side of its line (rows of three)
+  endBadgeMm: 8,          // end-caption: an exit badge belongs to the "to X" whose box is this near it
+  endClear: 0.6,          // …and a stop is at an end when this fraction of its distance to the other or nearer
+  cutRatio: 3,            // cut-off: a stop this many times further by road than straight…
+  cutExtraKm: 2,          // …and this much further, or unreachable, is cut off from the centre
+  cutNearKm: 0.3,         // a route with a stop this near the centre serves it
+  cutPieceNodes: 50,      // points join the road network only in a piece this big
 };
 
 // ------------------------------------------------------------------ geometry
@@ -354,7 +360,7 @@ function armsOf(full, ll, anc, reach) {
           const span = [run[0], ...run.slice(1).filter(a => km(anc, ll[a]) <= T.armSpanReach * reach)];
           const bearings = span.map(a => geoBearing(anc, ll[a]));
           arms.push({ route: r, bearing: bearings[0], bearings, beyond: rest,
-            toName: fwd && i === runs.length - 1 ? toName : null });
+            toName: fwd && i === runs.length - 1 ? toName : null, fwd, exit: run[0] });
         });
       }
     }
@@ -492,6 +498,180 @@ function checkInwardExit(b) {
     }
   }
   return { id, verdict: findings.length ? 'fail' : 'pass', exits, findings };
+}
+
+/* END-CAPTION (engine 1.2.14, buses-data plan item 21). Holywell Row's 956 printed "to
+ * Bury St Edmunds" on its way north to Lakenheath and "to Lakenheath" on its way south to
+ * Bury, and every other check passed it: each caption names a place the 956 really goes,
+ * and each sits on a road it really leaves by, so wrong-arm, which reads a route's arms
+ * both ways, found an arm for each. The two were the wrong way round. The question is
+ * the one inward-exit asks, put to the ends: which way do the journeys go once they have
+ * called at the stop nearest the centre? Read off what is PRINTED, not the config: each
+ * exit badge belongs to the "to X" whose box is nearest it, which says the caption is
+ * printed for that route (a "to Mildenhall" beside the 80A says nothing about the 411),
+ * and the config says which end it is, since a drafted sheet (terminiLiteral) prints
+ * termini.start at the line's start cut and termini.end at its end. Each of the route's
+ * directions that goes on to X (by its own name, or a stop past the sheet in X's
+ * locality) leaves the sheet at its first stop outside the frame (sheet_frame.js, the
+ * frame the generator drew), walking on from the stop nearest the anchor, and so by the
+ * end of the drawn line, the cut the generator made, that stop is nearer, when it is
+ * clearly nearer (`endClear`); a circular route's later return to the frame does not
+ * count (Dodworth's 22A comes back into Barnsley by the other end). When
+ * every such direction leaves by the other end, the caption is the wrong way round.
+ * Neither bearings nor "before or after the anchor along the line" would do: Holywell
+ * Row's 355 loops round the town and leaves by two ends on one side of it, and its 956
+ * passes the anchor twice. A caption no direction reaches is listed and not judged:
+ * wrong-arm already refuses a place it cannot find. */
+function checkEndCaption(b) {
+  const id = 'end-caption';
+  const P = b.internal, IR = b.routes && b.routes.internalRoads;
+  if (!P) return { id, verdict: 'blind', why: 'no internal.svg' };
+  if (!IR || IR.terminiLiteral !== true) return { id, verdict: 'pass', why: 'not a drafted sheet: its captions are not tied to an end' };
+  if (b.rotationDeg) return { id, verdict: 'blind', why: `the internal sheet is rotated ${b.rotationDeg}°, and this check reads north as up` };
+  const ancSheet = anchorOf(P), anc = b.ll[(b.intownCfg && b.intownCfg.anchor) || b.routes.anchor];
+  if (ancSheet.length !== 1 || !anc) return { id, verdict: 'blind', why: 'no anchor to measure from' };
+  if (!b.paths || !b.full) return { id, verdict: 'blind', why: 'no drawn line or journeys (routes_paths.json, routes_full_atco.json), so no end can be traced' };
+  const labels = P.texts.filter(t => /^to\s+\S/i.test(t.text) && (!P.mapFrame || t.x <= P.mapFrame.x1) && !t.afterPlate)
+    .map(t => { const q = textQuad(t); return { key: normPlace(t.text.replace(/^to\s+/i, '')), text: t.text,
+      x0: Math.min(...q.map(p => p[0])), x1: Math.max(...q.map(p => p[0])), y0: Math.min(...q.map(p => p[1])), y1: Math.max(...q.map(p => p[1])) }; });
+  // a label is beside, above or below its row: measure to its box, not its centre
+  const gap = (l, bd) => Math.hypot(Math.max(l.x0 - bd.cx, 0, bd.cx - l.x1), Math.max(l.y0 - bd.cy, 0, bd.cy - l.y1));
+  const owner = (bd) => { let best = null, d = T.endBadgeMm; for (const l of labels) { const e = gap(l, bd); if (e < d) { d = e; best = l; } } return best; };
+  // The frame the generator drew (sheet_frame.js, the one copy), or the reach round the
+  // anchor where it cannot be worked out.
+  let inFrame = null;
+  try { const F = require('./sheet_frame.js').internalFrame({ RJ: b.routes, dir: b.dir }); inFrame = F && F.inFrame; } catch (e) { inFrame = null; }
+  if (!inFrame) { const reach = frameReach(b.intownCfg); inFrame = (p) => km(anc, p) <= reach; }
+  const locCache = new Map();
+  const locs = (a) => { if (!b.register) return []; if (!locCache.has(a)) locCache.set(a, b.register.localitiesOf(a)); return locCache.get(a); };
+  const findings = [], unjudged = [], seen = new Set();
+  let checked = 0;
+  for (const bd of badgesOf(P)) {
+    const l = owner(bd), route = bd.label, t = (IR.termini || {})[route];
+    if (!l || !t || seen.has(route + '|' + l.key)) continue;
+    // which end: on a drafted sheet cutLabels() prints termini.start at the line's start
+    // cut and termini.end at its end cut, so the config says it, once the badge beside
+    // the caption has said the caption is this route's
+    const sides = ['start', 'end'].filter(k => typeof t[k] === 'string' && normPlace(t[k]) === l.key);
+    if (sides.length !== 1) continue;
+    seen.add(route + '|' + l.key);
+    const side = sides[0], pts = (b.paths[route] || {}).pts || [], stopT = (b.paths[route] || {}).stopT || {};
+    // the cuts as gen_internal.js makes them (its TRIM pass): the last frame crossing
+    // before the first stop on the sheet, and the first after the last; a line can
+    // leave the frame and come back between them (Holywell Row's 80A)
+    const onSheet = Object.values(stopT).filter(o => o.i < pts.length - 1)
+      .map(o => ({ k: o.i + o.t, p: [pts[o.i][0] + (pts[o.i + 1][0] - pts[o.i][0]) * o.t, pts[o.i][1] + (pts[o.i + 1][1] - pts[o.i][1]) * o.t] }))
+      .filter(o => inFrame(o.p)).map(o => o.k);
+    if (!onSheet.length) continue;
+    const lo = Math.min(...onSheet), hi = Math.max(...onSheet);
+    let ke = pts.length - 1, ks = 0;
+    for (let k = Math.max(0, Math.floor(hi)); k < pts.length - 1; k++) if (inFrame(pts[k]) && !inFrame(pts[k + 1])) { ke = k; break; }
+    for (let k = Math.min(pts.length - 1, Math.ceil(lo)); k > 0; k--) if (inFrame(pts[k]) && !inFrame(pts[k - 1])) { ks = k; break; }
+    const ds = (b.full[route] && b.full[route].directions) || [];
+    const ends = new Set();
+    stopsOf(b.full[route]).forEach((chain, di) => {
+      const st = chain.filter(a => b.ll[a]);
+      if (st.length < 2) return;
+      let m = 0;
+      st.forEach((a, i) => { if (km(anc, b.ll[a]) < km(anc, b.ll[st[m]])) m = i; });
+      const walk = st.slice(m + 1), off = walk.findIndex(a => !inFrame(b.ll[a]));
+      if (off < 0) return;                                    // it ends on the sheet
+      const rest = walk.slice(off);
+      const toName = ds[di] && ds[di].name ? normPlace(ds[di].name) : null;
+      // it goes to X when its destination is X: the direction's name, or else the
+      // localities of its last stop; a stop on the way that the register places in a
+      // wider X (Girton's 6 passes stops it files under Cambridge on the way to
+      // Oakington) is not where it goes, and a chain that starts in X too is circular
+      const inX = (a) => locs(a).includes(l.key);
+      const named = toName && (toName === l.key || toName.startsWith(l.key + ' '));
+      if (!(named || inX(st[st.length - 1]))) return;
+      if (inX(st[0])) return;
+      const p = b.ll[rest[0]], dS = km(p, pts[ks]), dE = km(p, pts[ke]);
+      if (Math.min(dS, dE) <= T.endClear * Math.max(dS, dE)) ends.add(dS < dE ? 'start' : 'end');
+    });
+    if (!ends.size) { unjudged.push(`${route} ${l.text}`); continue; }
+    checked++;
+    if (!ends.has(side)) findings.push({ route, label: l.text, side, leaves: [...ends].join('/') });
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', checked, findings, unjudged };
+}
+
+/* CUT-OFF (engine 1.2.14, buses-data plan item 21). Flushing's sheet drew Falmouth's
+ * buses, across the harbour, as Flushing's, and Owston Ferry's drew the 61, 367 and 963
+ * along the far bank of the Trent: each stop was within the drafting circle as the crow
+ * flies and nowhere near by road, and nothing on either sheet said so. The plan asked
+ * for a test on mapped water, but the water that does this is not always in the build:
+ * the local OpenStreetMap index keeps `waterway` and not `natural`, so Owston Ferry's
+ * Trent is there and Flushing's harbour, which is sea, is not. What both have in common
+ * is the road. A bridge is a road across the water, so a stop that is cut off from the
+ * centre by water except at a bridge is one the road network reaches only the long way
+ * round, or not at all. The network is S2's own (_roads_osm.json, the frame's streets
+ * with a margin). A route is CUT OFF when every one of its stops within the frame's
+ * reach, other than any by the centre, is at least `cutRatio` times and `cutExtraKm`
+ * further by road than straight, or unreachable; a route with a stop by the centre
+ * (`cutNearKm`) is not. One cut-off route refuses the sheet. Points join the network at
+ * its nearest non-service road in a piece of at least `cutPieceNodes` nodes, so that a
+ * car park's own spur cannot cut the centre off from everything. */
+function roadGraph(osm) {
+  const adj = new Map(), pos = new Map(), main = new Set();
+  for (const e of (osm && osm.elements) || []) {
+    if (e.type !== 'way' || !e.nodes || !e.geometry || e.nodes.length !== e.geometry.length) continue;
+    const svc = (e.tags && e.tags.highway) === 'service';
+    e.nodes.forEach((n, i) => { pos.set(n, [e.geometry[i].lat, e.geometry[i].lon]); if (!svc) main.add(n); });
+    for (let i = 1; i < e.nodes.length; i++) {
+      const a = e.nodes[i - 1], c = e.nodes[i], w = km(pos.get(a), pos.get(c));
+      if (!adj.has(a)) adj.set(a, []); if (!adj.has(c)) adj.set(c, []);
+      adj.get(a).push([c, w]); adj.get(c).push([a, w]);
+    }
+  }
+  const piece = new Map(), size = new Map();
+  let id = 0;
+  for (const n of adj.keys()) {
+    if (piece.has(n)) continue;
+    const st = [n]; piece.set(n, id); let k = 0;
+    while (st.length) { const x = st.pop(); k++; for (const [y] of adj.get(x)) if (!piece.has(y)) { piece.set(y, id); st.push(y); } }
+    size.set(id++, k);
+  }
+  const snaps = [...main].filter(n => adj.has(n) && size.get(piece.get(n)) >= T.cutPieceNodes);
+  const snap = (p) => { let best = null, d = Infinity; for (const n of snaps) { const e = km(p, pos.get(n)); if (e < d) { d = e; best = n; } } return best === null ? null : { n: best, d }; };
+  const from = (src) => {
+    const dist = new Map([[src, 0]]), heap = [[0, src]];
+    const push = (x) => { heap.push(x); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    while (heap.length) { const [d, x] = pop(); if (d > dist.get(x)) continue; for (const [y, w] of adj.get(x)) { const e = d + w; if (!dist.has(y) || e < dist.get(y)) { dist.set(y, e); push([e, y]); } } }
+    return dist;
+  };
+  return { snap, from, nodes: adj.size };
+}
+
+function checkCutOff(b) {
+  const id = 'cut-off';
+  if (!b.internal) return { id, verdict: 'blind', why: 'no internal.svg' };
+  const ancAtco = (b.intownCfg && b.intownCfg.anchor) || (b.routes && b.routes.anchor);
+  const anc = ancAtco && b.ll[ancAtco];
+  if (!anc) return { id, verdict: 'blind', why: 'no anchor to measure from' };
+  if (!b.full || !b.paths) return { id, verdict: 'blind', why: 'no routes_full_atco.json or routes_paths.json' };
+  if (!b.roads) return { id, verdict: 'blind', why: 'no _roads_osm.json, so no stop can be reached by road' };
+  const G = roadGraph(b.roads), at = G.snap(anc);
+  if (!at) return { id, verdict: 'blind', why: `no road in a piece of ${T.cutPieceNodes} nodes or more near the anchor` };
+  const dist = G.from(at.n), reach = frameReach(b.intownCfg), findings = [];
+  let checked = 0;
+  for (const route of Object.keys(b.paths)) {
+    const stops = [...new Set(stopsOf(b.full[route]).flat())].filter(a => b.ll[a] && km(anc, b.ll[a]) <= reach);
+    if (!stops.length) continue;
+    checked++;
+    if (stops.some(a => km(anc, b.ll[a]) < T.cutNearKm)) continue;
+    const far = stops.map(a => {
+      const s = km(anc, b.ll[a]), q = G.snap(b.ll[a]);
+      const d = q && dist.has(q.n) ? dist.get(q.n) + at.d + q.d : Infinity;
+      return { a, s, d };
+    });
+    if (far.every(x => x.d >= Math.max(T.cutRatio * x.s, x.s + T.cutExtraKm))) {
+      const w = far.reduce((m, x) => (x.s < m.s ? x : m));
+      findings.push({ route, stops: far.length, nearestKm: +w.s.toFixed(2), byRoadKm: Number.isFinite(w.d) ? +w.d.toFixed(1) : null });
+    }
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', checked, roadNodes: G.nodes, findings };
 }
 
 function checkPanelNoSpoke(b) {
@@ -789,7 +969,7 @@ function checkBadgeOffArm(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', checked, findings };
 }
 
-const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal, checkInwardExit,
+const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal, checkInwardExit, checkEndCaption, checkCutOff,
   checkTextOverText, checkPanelUndrawn, checkTextClipped, checkIndexDuplicate, checkEdgeCrowd, checkBadgeOffArm];
 
 /* Read one build folder and run every check. `opts.naptan` names the register. */
@@ -804,6 +984,7 @@ function checkBuild(dir, opts = {}) {
     full: readJson(dir, 'routes_full_atco.json'),
     intown: readJson(dir, 'routes_intown_atco.json'),
     paths: (readJson(dir, 'routes_paths.json') || {}).routes || null,
+    roads: readJson(dir, '_roads_osm.json'),
     ll: readJson(dir, 'atco2ll.json') || {},
     intownCfg: readJson(dir, 'intown_cfg.json'),
     rotationDeg: meta.sheet === 'internal' ? (+meta.rotationDeg || 0) : 0,
@@ -821,6 +1002,8 @@ function summaryLine(c) {
   const f = c.findings.map(x => {
     if (c.id === 'wrong-arm' && !x.arms.length) return `"${x.label}" points off the sheet, but ${x.how.replace(/^on-sheet: /, '')}`;
     if (c.id === 'wrong-arm') return `"${x.label}" printed at ${x.labelBearing}°, its arm${x.arms.length > 1 ? 's' : ''} ${x.arms.map(a => a.route + ' ' + a.bearing + '°').join(', ')} (${x.off}° off)`;
+    if (c.id === 'end-caption') return `${x.route}'s "${x.label}" is at its ${x.side} end, but the journeys that go there leave by its ${x.leaves} end`;
+    if (c.id === 'cut-off') return `${x.route}'s ${x.stops} stop${x.stops > 1 ? 's' : ''} in the frame ${x.stops > 1 ? 'are' : 'is'} cut off from the centre: the nearest is ${x.nearestKm} km away straight and ${x.byRoadKm === null ? 'not reachable' : x.byRoadKm + ' km'} by road`;
     if (c.id === 'inward-exit') return `${x.route}'s "${x.label}" at ${x.bearing}° is on a road it only comes in by (nearest way out ${x.outKm === null ? 'none' : x.outKm + ' km'} off)`;
     if (c.id === 'panel-no-spoke') return `${x.route} "${x.panel}" reaches ${x.farKm} km and has no external spoke`;
     if (c.id === 'spoke-under-panel') return `${x.what} "${x.name}" at ${x.at} under the ${x.under}`;

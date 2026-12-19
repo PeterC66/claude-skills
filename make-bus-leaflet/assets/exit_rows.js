@@ -44,4 +44,34 @@ function mergeSharedExits(clusters, { styled, dist }) {
   return out;
 }
 
-module.exports = { capExitRows, mergeSharedExits };
+/* A ROW READS IN THE ORDER OF THE LANES BENEATH IT (engine 1.2.14, buses-data plan
+ * item 21). A row of badges was laid out left to right in draw order, whatever order the
+ * lanes reached the frame in, and Peter found Forton's rows at both ends of its A6 bundle
+ * reading 40, 41, 42, 940, 941 over lanes reading the other way. Where the exit is through
+ * the top or bottom of the frame (the cluster's outward vector `dx, dy` mostly vertical)
+ * each row is sorted by the x at which its route's ink meets the frame: the cut point,
+ * which is already on the route's lane, or for a ribbon member the nearest point of its
+ * own drawn parallel within 4 mm (`ink`, r -> polylines), since a ribbon's members share
+ * one lane and so one cut. A row through a side of the frame runs across lanes stacked
+ * the other way, so it keeps its order. Ties keep it too. Changes `groups` in place. */
+function inkX(m, ink) {
+  const p = m.cut.p; let best = 4, bx = p[0];
+  for (const pl of (ink && ink[m.r]) || []) for (let i = 0; i + 1 < pl.length; i++) {
+    const a = pl[i], b = pl[i + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy;
+    const t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2)) : 0;
+    const cx = a[0] + vx * t, cy = a[1] + vy * t, d = Math.hypot(p[0] - cx, p[1] - cy);
+    if (d < best) { best = d; bx = cx; }
+  }
+  return bx;
+}
+function orderRowsByInk(groups, { dx, dy, ink }) {
+  if (Math.abs(dy) <= Math.abs(dx)) return groups;
+  for (const g of groups) {
+    const keyed = g.ms.map((m, i) => ({ m, i, x: inkX(m, ink) }));
+    keyed.sort((a, b) => (Math.abs(a.x - b.x) > 1e-6 ? a.x - b.x : a.i - b.i));
+    g.ms = keyed.map(k => k.m);
+  }
+  return groups;
+}
+
+module.exports = { capExitRows, mergeSharedExits, orderRowsByInk };

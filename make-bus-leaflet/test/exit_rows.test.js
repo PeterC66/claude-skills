@@ -2,7 +2,7 @@
 // plan, the fifth sample, 1 December 2026).
 const test = require('node:test');
 const assert = require('node:assert');
-const { capExitRows, mergeSharedExits } = require('./_engine.js').load('exit_rows.js');
+const { capExitRows, mergeSharedExits, orderRowsByInk } = require('./_engine.js').load('exit_rows.js');
 
 const row = (label, ...rs) => ({ label, ms: rs.map(r => ({ r })) });
 const eastFarleigh = () => [row('Tunbridge Wells', '6', '7'), row('Pembury', '6X'), row('Five Oak Green', '506'),
@@ -50,4 +50,21 @@ test('CONTROL: no styled route, different captions, too far apart or a gap devic
   assert.deepStrictEqual(same(mergeSharedExits(far, { styled: inRibbon, dist: 7 })), same(far));
   const gap = streetly(); gap[1].push(ev('997', 106, 'to Birmingham', true));
   assert.deepStrictEqual(same(mergeSharedExits(gap, { styled: inRibbon, dist: 7 })), same(gap));
+});
+
+// Engine 1.2.14 (buses-data plan item 21): Forton's rows read in the reverse order to the
+// lanes under them. A row across a north-south exit reads in the lanes' order, west to east.
+test('orderRowsByInk: a row over a vertical exit takes the order of the ribbon lanes beneath it', () => {
+  const m = (r, x) => ({ r, cut: { p: [x, 100] } });
+  const ink = { 40: [[[10, 90], [10, 110]]], 41: [[[11, 90], [11, 110]]], 42: [[[12, 90], [12, 110]]] };
+  const g = [{ label: 'Lancaster', ms: [m('42', 11), m('41', 11), m('40', 11)] }];
+  orderRowsByInk(g, { dx: 0, dy: 1, ink });
+  assert.deepStrictEqual(g[0].ms.map(x => x.r), ['40', '41', '42']);
+  const h = [{ label: 'Lancaster', ms: [m('42', 11), m('40', 11)] }];
+  orderRowsByInk(h, { dx: 1, dy: 0.2, ink });
+  assert.deepStrictEqual(h[0].ms.map(x => x.r), ['42', '40'], 'a horizontal exit is left alone');
+  const far = { 40: [[[30, 90], [30, 110]]] };
+  const k = [{ label: 'L', ms: [m('40', 12), m('41', 11)] }];
+  orderRowsByInk(k, { dx: 0, dy: 1, ink: far });
+  assert.deepStrictEqual(k[0].ms.map(x => x.r), ['41', '40'], 'ink over 4 mm away: the cut\'s own x');
 });

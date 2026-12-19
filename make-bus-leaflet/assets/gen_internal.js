@@ -1074,6 +1074,7 @@ for(const f of FEATURES) drawFeature(f);
 let rseq={};                      // classic model's filtered sequences (old termini block)
 let TRIM=null, SKEL=null;         // internalRoads artefacts used later (arrows/badges/labels)
 let CORUN=null;                   // MEMR: r -> {segIdx:[routes physically co-running there]}
+const RIBINK={};                  // r -> its drawn ribbon parallels, for the exit rows (exit_rows.js orderRowsByInk)
 const TRUNKCFG=TS.trunkConfig(IR&&IR.trunkSegments); let TRUNKS=null;   // OA-549, opt-in: trunk_segments.js says why
 const trunkOf=(r,si)=>(TRUNKS&&TRUNKS.hidden[r]&&TRUNKS.hidden[r][si])||null, inTrunk=(r,tr,i)=>trunkOf(r,segIdxOf(tr,i));
 const inFrame=p=>p[0]>=MX0&&p[0]<=MX1&&p[1]>=MY0&&p[1]<=MY1;
@@ -1145,6 +1146,7 @@ if(IR){
   // The co-running pass lives in corun.js (engine release 4), because the drafter's
   // shared-road finder must measure exactly what this sheet measures. Unchanged code.
   const { CD, CA, RIBBON, RIBBON_W } = CRN.corunConfig(IR, DESIGN);
+  const LANE_JITTER=2.0;   // mm: lane_normals.js orientSegments `minLen`, engine 1.2.14 (Clyst St Mary)
   const orderIdx={}; order.forEach((r,k)=>{orderIdx[r]=k;});
   const FOLDED = CRN.foldRetraces(order, RPP, { CD, CA, RIBBON, RIBBON_W }, process.env.DBG_LANES
     ? (r,m)=>console.error(`FOLD ${r}	k=${m.k}	onto=${m.i}	d=${m.d.toFixed(2)}	from=${m.from[0].toFixed(2)},${m.from[1].toFixed(2)}	to=${m.to[0].toFixed(2)},${m.to[1].toFixed(2)}	fr=${inFrame(m.from)?1:0}`) : null);
@@ -1209,7 +1211,7 @@ if(IR){
   // That second number is the one that means "this corridor has no consistent
   // orientation to find", and it is what the S4 warning below reads.
   const ORIENT=DESIGN.laneOrientation!==false
-    ? LN.orientSegments(SEG,CORPAIRS,LN.chainPairs(SEG,{cosAngle:-1}),{chainRel:RIBBON?'continue':'heading'})
+    ? LN.orientSegments(SEG,CORPAIRS,LN.chainPairs(SEG,{cosAngle:-1}),{chainRel:RIBBON?'continue':'heading',minLen:RIBBON?LANE_JITTER:0})   // LANE_JITTER: lane_normals.js orientSegments, engine 1.2.14
     : {sign:null,components:0,conflicts:0,bridges:0};
   // UNCONDITIONAL since 2026-08-30 (OA-118), and re-worded from `LANEFIELD …` to
   // the `measure: ` prefix build_log.js now classifies as MEASURED. Three things
@@ -1297,11 +1299,15 @@ if(IR){
         // no pinch at stops. r0's heading is continuous along its own polyline, so
         // NO hemisphere flip is needed (a flip would reverse lane order mid-curve,
         // i.e. make co-running lines cross over) -- use the raw perpendicular.
-        let [dx0,dy0]=refDir(arr[0],(Pp[i][0]+Pp[i+1][0])/2,(Pp[i][1]+Pp[i+1][1])/2,ox,oy);
+        // ribbon key: the reference is a ROUTE that is here (lane_normals.js laneRefRoute, engine 1.2.14)
+        const R0=RIBBON ? LN.laneRefRoute(arr[0],MEMR[r]&&MEMR[r][i],laneKey) : arr[0];
+        const mxi=(Pp[i][0]+Pp[i+1][0])/2, myi=(Pp[i][1]+Pp[i+1][1])/2;
+        let [dx0,dy0]=refDir(R0,mxi,myi,ox,oy);
         // ribbon key: r0 had no segment alongside this one (its lead is a family
         // member's, or it turned off) — take the route's own heading, oriented
-        // by its own sign, which is on-axis and corridor-consistent by construction
-        if(RIBBON && !refDir.last.parallel && ORIENT.sign){ const si=segAt[r]&&segAt[r][i];
+        // by its own sign, which is on-axis and corridor-consistent by construction;
+        // so too where the reference is over 2*CD off (engine 1.2.14, laneRefRoute)
+        if(RIBBON && (!refDir.last.parallel || refDir.last.off > 2*CD) && ORIENT.sign){ const si=segAt[r]&&segAt[r][i];
           const sg=(si!=null?ORIENT.sign[si]:1)||1; dx0=ox*sg; dy0=oy*sg; }
         const L=Math.hypot(dx0,dy0)||1; const nx=-dy0/L, ny=dx0/L;
         sx=nx*so; sy=ny*so;
@@ -1568,6 +1574,8 @@ if(IR){
     const st=CORR.lead[r] && CORR.style[CORR.lead[r]]; if(!st)continue;
     const runs=LN.sharedRuns(tr.pts.length-1, i=>{ const g=famAt(r,segIdxOf(tr,i)); return (g[0]===r && g.length>1 && !inTrunk(r,tr,i)) ? g : null; });
     for(const run of runs){ const g=run.group;
+      // a ribbon's order is the corridor's, not its leader's (lane_normals.js ribbonSide, engine 1.2.14)
+      const flip=RIBBON ? LN.ribbonSide(Array.from({length:run.i1-run.i0+1},(_,k)=>segAt[r]&&segAt[r][segIdxOf(tr,run.i0+k)]),ORIENT.sign,SEG) : 1;
       for(const rn of clipOutCore(tr.pts.slice(run.i0, run.i1+2))){ if(rn.length<2)continue;
         if(st.kind==='alternate'){ const W=Math.max(...g.map(fw)), d=pathD(rn);
           g.forEach((m,j)=>out(gk('shared',g[0]+'/'+m,`<path d="${d}" fill="none" stroke="${C[m]}" stroke-width="${W}" stroke-dasharray="${LN.alternation(g.length,j,st.block)}" stroke-linecap="butt" stroke-linejoin="round"/>`)));
@@ -1578,8 +1586,9 @@ if(IR){
           // does where the route runs alone, and not the other members' lines beneath. A
           // ribbon with no dashed member draws exactly as it did.
           if(g.some(m=>fdash(m))) out(gk('shared',g[0]+'/_under',`<path d="${pathD(rn)}" fill="none" stroke="#ffffff" stroke-width="${tot.toFixed(2)}" stroke-linecap="butt" stroke-linejoin="round"/>`));
-          for(const m of g){ const o=at+fw(m)/2; at+=fw(m);
-            out(gk('shared',g[0]+'/'+m,`<path d="${pathD(LN.offsetPolyline(rn,o))}" fill="none" stroke="${C[m]}" stroke-width="${fw(m)}"${fdash(m)} stroke-linecap="${fdash(m)?'butt':'round'}" stroke-linejoin="round"/>`)); } }
+          for(const m of g){ const o=(at+fw(m)/2)*flip; at+=fw(m);
+            const pl=LN.offsetPolyline(rn,o); (RIBINK[m]=RIBINK[m]||[]).push(pl);
+            out(gk('shared',g[0]+'/'+m,`<path d="${pathD(pl)}" fill="none" stroke="${C[m]}" stroke-width="${fw(m)}"${fdash(m)} stroke-linecap="${fdash(m)?'butt':'round'}" stroke-linejoin="round"/>`)); } }
       } } }
   // OA-549: each trunk once, over the lanes it hides, as one neutral ribbon (trunk_segments.js)
   if(TRUNKS) for(const t of TRUNKS.trunks){ t.w=TRUNKCFG.width; t.runs=[].concat(...t.polys.map(clipOutCore)).filter(rn=>rn.length>1); if(!t.runs.length)continue; const d=t.runs.map(pathD).join(' ');
@@ -2374,6 +2383,7 @@ if(IR && TRIM){
     // Keep the whole 3.0 mm badge inside the drawing frame.
     const groups=[], gi2={};                   // same "to X" text -> one shared row
     for(const m of ms){ const k=m.label||''; if(!(k in gi2)){ gi2[k]=groups.length; groups.push({label:m.label,ms:[]}); } groups[gi2[k]].ms.push(m); }  require(_dep('exit_rows.js')).capExitRows(groups, DESIGN.exitRowsMax);   // design.exitRowsMax: see exit_rows.js
+    if(CRN.corunConfig(IR, DESIGN).RIBBON) require(_dep('exit_rows.js')).orderRowsByInk(groups, { dx, dy, ink:RIBINK });   // engine 1.2.14, Forton
     // A row is centred on bx and spreads (n-1)/2*BS each way, so clamping the
     // CENTRE to the frame is not enough once a bundled family puts 3+ badges in
     // one row: High Wycombe's six-badge "to Loudwater & Beaconsfield" row ran

@@ -486,3 +486,30 @@ test('trimSwallowtails leaves a loop longer on the route than reach, which is no
   assert.strictEqual(cut.length, 0);
   assert.deepStrictEqual(points, drawn);
 });
+
+// Engine 1.2.14 (buses-data plan item 21): the lane swaps Peter found on the 1.2.13 sheets.
+test('minLen: two short segments side by side are no evidence of a corridor\'s direction (Clyst St Mary)', () => {
+  // A stop's 1 mm dance back and forth, laterally paired with another route's, turned
+  // the whole corridor round. Under minLen the pair is not an edge: each keeps its own.
+  const jig = [seg('A', 0, 10, 0, 9.2, 0), seg('B', 0, 9.3, 1, 10, 1)];
+  assert.deepStrictEqual([...LN.orientSegments(jig, [[0, 1]], []).sign], [1, -1], 'without minLen they are paired');
+  assert.deepStrictEqual([...LN.orientSegments(jig, [[0, 1]], [], { minLen: 2 }).sign], [1, 1]);
+  // a long segment paired with a short one still counts: only short-with-short is a jitter
+  const long = [seg('A', 0, 0, 0, 10, 0), seg('B', 0, 10, 1, 9, 1)];
+  assert.deepStrictEqual([...LN.orientSegments(long, [[0, 1]], [], { minLen: 2 }).sign], [1, -1]);
+});
+
+test('laneRefRoute: a family lane takes its normal from a member that is here (Morley)', () => {
+  const key = m => (m === '47A' ? '47' : m);
+  assert.strictEqual(LN.laneRefRoute('47', ['201', '47A', '213'], key), '47A');
+  assert.strictEqual(LN.laneRefRoute('47', ['201'], key), '47', 'no member here: the key, as before');
+  assert.strictEqual(LN.laneRefRoute('201', null, key), '201');
+});
+
+test('ribbonSide: the corridor\'s direction, by length, not the leader\'s digitisation (Perranarworthal)', () => {
+  const SEG = [{ L: 10 }, { L: 1 }, { L: 4 }];
+  assert.strictEqual(LN.ribbonSide([0, 1], [1, -1, 1], SEG), 1);
+  assert.strictEqual(LN.ribbonSide([0, 2], [-1, 1, 1], SEG), -1);
+  assert.strictEqual(LN.ribbonSide([null, 1], [1, 1, 1], SEG), 1);
+  assert.strictEqual(LN.ribbonSide([0], null, SEG), 1, 'no orientation field: the leader\'s side, as before');
+});

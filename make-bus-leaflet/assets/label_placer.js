@@ -89,7 +89,7 @@ function labelPlacer(deps) {
   // straying outside the frame is only COSTED, and on a congested edge the cost is
   // sometimes the cheapest thing going (caught in the first St Ives v2 render).
   const LAB = V2 ? new Labeller({ page:[297,210], frame:{x0:MX0,y0:MY0,x1:MX1,y1:MY1},
-                                  bounds:{x0:1, y0:1, x1:MX1+2, y1:FOOTER_PLATE_TOP-0.4} }) : null;
+                                  bounds:{x0:1, y0:MY0, x1:MX1+2, y1:FOOTER_PLATE_TOP-0.4} }) : null;   // y0: the frame top, engine 1.2.14 (St Ives)
   // `labToo:false` claims the box for the old placer and the ink probes only, leaving
   // the labeller to be told later (design.exitCaptionsInPanel, gen_internal.js).
   function reserve(x0,y0,x1,y1,tag,labToo){placed.push([x0,y0,x1,y1]); placedTags[placed.length-1]=tag||'';

@@ -1870,13 +1870,10 @@
 <path d="M177.29 80.88L175.48 79.57" stroke="#dd5f6f" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="175.03" y="78.55" font-family="Arial" font-size="2.7" fill="#dd5f6f" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">to Gerrards Cross &amp; Heathrow</text>
 <text x="74.17" y="115.85" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">The Beaconsfield</text>
-<path d="M148.90 29.36L148.90 26.98" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="148.90" y="26.00" font-family="Arial" font-size="2.5" fill="#222" text-anchor="middle" stroke="#fff" stroke-width="0.7" paint-order="stroke">Jordans Village Hall</text>
 <path d="M72.66 66.13L72.66 72.55" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="72.66" y="74.79" font-family="Arial" font-size="2.5" fill="#222" text-anchor="middle" stroke="#fff" stroke-width="0.7" paint-order="stroke">The Curzon Centre</text>
 <text x="56.48" y="111.46" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Beaconsfield High</text>
 <text x="67.69" y="81.69" font-family="Arial" font-size="2.5" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Davenies</text>
-<text x="124.97" y="29.92" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Seer Green Church of England</text>
 <text x="43.11" y="59.00" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">St Michael's Hall</text>
 <text x="61.07" y="105.99" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Butlers Court</text>
 <text x="27.68" y="62.92" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">High March</text>
@@ -1884,8 +1881,6 @@
 <text x="38.34" y="67.21" font-family="Arial" font-size="2.5" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Waitrose</text>
 <text x="122.25" y="133.10" font-family="Arial" font-size="2.5" fill="#222" text-anchor="middle" stroke="#fff" stroke-width="0.7" paint-order="stroke">Beaconsfield Rugby Club clubhouse</text>
 <text x="48.29" y="50.96" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Beaconsfield Tennis Club</text>
-<path d="M129.13 29.83L124.51 26.28" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="124.06" y="25.30" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Green Park</text>
 <text x="44.39" y="88.94" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">M&amp;S Simply Food</text>
 <text x="6" y="16" font-family="Arial" font-weight="bold" font-size="11" fill="#EE6677">Buses within Beaconsfield</text>
 <text x="6" y="23" font-family="Arial" font-size="5" fill="#444">(from July 2026)</text>
@@ -1949,23 +1944,31 @@
 <text x="96.02" y="93.42" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="middle" stroke="#fff" stroke-width="0.7" paint-order="stroke">1</text>
 <path d="M15.20 140.09L14.18 140.09" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="13.73" y="141.34" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">2</text>
+<path d="M146.80 31.46L145.78 31.46" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
+<text x="145.33" y="32.71" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">3</text>
+<path d="M126.90 33.35L125.88 33.35" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
+<text x="125.43" y="34.60" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">4</text>
 <path d="M73.80 68.82L76.35 68.82" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="76.80" y="70.61" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">3</text>
+<text x="76.80" y="70.61" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">5</text>
 <path d="M17.28 146.88L14.82 149.24" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="14.37" y="151.41" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">4</text>
-<path d="M97.71 116.22L100.26 116.22" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="100.71" y="118.01" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">5</text>
+<text x="14.37" y="151.41" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">6</text>
+<path d="M97.71 116.22L98.73 116.22" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
+<text x="99.18" y="117.47" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">7</text>
 <text x="200" y="130.77" font-family="Arial" font-weight="bold" font-size="3.4" fill="#111">Numbered on the map</text>
 <text x="204.20" y="136.48" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">1</text>
 <text x="205.40" y="136.48" font-family="Arial" font-size="2.5" fill="#222">Beaconsfield Squash Club</text>
 <text x="204.20" y="139.88" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">2</text>
 <text x="205.40" y="139.88" font-family="Arial" font-size="2.5" fill="#222">Holtspur School &amp; Pre-School</text>
 <text x="204.20" y="143.28" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">3</text>
-<text x="205.40" y="143.28" font-family="Arial" font-size="2.5" fill="#222">St Mary and All Saints CofE Primary</text>
+<text x="205.40" y="143.28" font-family="Arial" font-size="2.5" fill="#222">Jordans Village Hall</text>
 <text x="204.20" y="146.68" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">4</text>
-<text x="205.40" y="146.68" font-family="Arial" font-size="2.5" fill="#222">The Beacon Center</text>
+<text x="205.40" y="146.68" font-family="Arial" font-size="2.5" fill="#222">Seer Green Church of England</text>
 <text x="204.20" y="150.08" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">5</text>
-<text x="205.40" y="150.08" font-family="Arial" font-size="2.5" fill="#222">The Fitzwilliams Centre</text>
+<text x="205.40" y="150.08" font-family="Arial" font-size="2.5" fill="#222">St Mary and All Saints CofE Primary</text>
+<text x="204.20" y="153.48" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">6</text>
+<text x="205.40" y="153.48" font-family="Arial" font-size="2.5" fill="#222">The Beacon Center</text>
+<text x="204.20" y="156.88" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">7</text>
+<text x="205.40" y="156.88" font-family="Arial" font-size="2.5" fill="#222">The Fitzwilliams Centre</text>
 <line x1="15.00" y1="179.00" x2="11.08" y2="172.03" stroke="#666" stroke-width="0.8"/>
 <path d="M11.08 172.03L13.47 173.43L11.03 174.81Z" fill="#666"/>
 <text x="9.61" y="170.41" font-family="Arial" font-weight="bold" font-size="3.4" fill="#666" text-anchor="middle">N</text>

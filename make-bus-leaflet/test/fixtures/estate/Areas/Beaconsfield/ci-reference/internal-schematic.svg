@@ -1241,8 +1241,7 @@
 <text x="158.94" y="175.82" font-family="Arial" font-size="2.7" fill="#478ea6" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">to High Wycombe</text>
 <path d="M150.28 180.91L148.47 180.91" stroke="#228833" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="148.02" y="182.82" font-family="Arial" font-size="2.7" fill="#228833" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">to Slough &amp; Windsor</text>
-<path d="M161.65 30.33L161.65 29.09" stroke="#ce672c" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="161.65" y="28.07" font-family="Arial" font-size="2.7" fill="#ce672c" text-anchor="middle" stroke="#fff" stroke-width="0.7" paint-order="stroke">to Holtspur &amp; Loudwater</text>
+<text x="165.68" y="34.94" font-family="Arial" font-size="2.7" fill="#ce672c" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">to Holtspur &amp; Loudwater</text>
 <path d="M90.75 95.38L94.90 95.57" stroke="#4477AA" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="95.35" y="97.96" font-family="Arial" font-size="2.7" fill="#4477AA" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">to High Wycombe</text>
 <path d="M80.81 43.35L79.00 43.35" stroke="#AA3377" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
@@ -1258,7 +1257,6 @@
 <text x="59.80" y="107.05" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Beaconsfield High</text>
 <path d="M67.10 80.90L71.72 77.35" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="72.17" y="76.37" font-family="Arial" font-size="2.5" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Davenies</text>
-<text x="127.25" y="28.07" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Seer Green Church of England</text>
 <text x="45.38" y="64.03" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">St Michael's Hall</text>
 <text x="64.40" y="101.09" font-family="Arial" font-size="2.5" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Butlers Court</text>
 <text x="102.72" y="108.04" font-family="Arial" font-size="2.5" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">The Fitzwilliams Centre</text>
@@ -1333,10 +1331,12 @@
 <text x="34.43" y="73.14" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">2</text>
 <path d="M16.24 134.55L15.22 134.55" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="14.77" y="135.80" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">3</text>
+<path d="M133.38 31.49L134.40 31.49" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
+<text x="134.85" y="32.74" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">4</text>
 <path d="M74.70 67.74L77.25 67.74" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="77.70" y="69.52" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">4</text>
+<text x="77.70" y="69.52" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">5</text>
 <path d="M20.85 138.38L18.30 138.38" stroke="#111" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
-<text x="17.85" y="140.16" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">5</text>
+<text x="17.85" y="140.16" font-family="Arial" font-size="2.4" font-weight="bold" fill="#111" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">6</text>
 <text x="200" y="130.77" font-family="Arial" font-weight="bold" font-size="3.4" fill="#111">Numbered on the map</text>
 <text x="204.20" y="136.48" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">1</text>
 <text x="205.40" y="136.48" font-family="Arial" font-size="2.5" fill="#222">Beaconsfield Squash Club</text>
@@ -1345,9 +1345,11 @@
 <text x="204.20" y="143.28" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">3</text>
 <text x="205.40" y="143.28" font-family="Arial" font-size="2.5" fill="#222">Holtspur School &amp; Pre-School</text>
 <text x="204.20" y="146.68" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">4</text>
-<text x="205.40" y="146.68" font-family="Arial" font-size="2.5" fill="#222">St Mary and All Saints CofE Primary</text>
+<text x="205.40" y="146.68" font-family="Arial" font-size="2.5" fill="#222">Seer Green Church of England</text>
 <text x="204.20" y="150.08" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">5</text>
-<text x="205.40" y="150.08" font-family="Arial" font-size="2.5" fill="#222">The Beacon Center</text>
+<text x="205.40" y="150.08" font-family="Arial" font-size="2.5" fill="#222">St Mary and All Saints CofE Primary</text>
+<text x="204.20" y="153.48" font-family="Arial" font-weight="bold" font-size="2.5" fill="#111" text-anchor="end">6</text>
+<text x="205.40" y="153.48" font-family="Arial" font-size="2.5" fill="#222">The Beacon Center</text>
 <line x1="191.00" y1="179.00" x2="187.08" y2="172.03" stroke="#666" stroke-width="0.8"/>
 <path d="M187.08 172.03L189.47 173.43L187.03 174.81Z" fill="#666"/>
 <text x="185.61" y="170.41" font-family="Arial" font-weight="bold" font-size="3.4" fill="#666" text-anchor="middle">N</text>

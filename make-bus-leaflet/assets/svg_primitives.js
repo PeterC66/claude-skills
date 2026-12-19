@@ -53,7 +53,8 @@
  * generator that resolves on this laptop and throws inside the portal is a
  * failure this project has already shipped once. This file is vendored today.
  */
-const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// `"` too (engine 1.2.14, review S-12): esc() output goes into attribute values as well as text
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function svgPrimitives(deps) {
   const {

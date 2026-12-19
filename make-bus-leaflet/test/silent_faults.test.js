@@ -66,6 +66,7 @@ function internalSvg(o) {
     `<rect x="${ax - 1}" y="${ay - 1}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`,
     `<text x="${ax + 2.6}" y="${ay + 1}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111">Middleton</text>`,
     `<text x="${lx}" y="${ly}" font-family="Arial" font-size="2.7" fill="#111" text-anchor="end">to Eastham</text>`,
+    ...(o.endBadge ? [B(lx + 4, ly - 1, 2.4, 'R1')] : []),   // the exit row's badge beside its caption (end-caption)
     '<text x="200" y="14" font-family="Arial" font-weight="bold" font-size="5" fill="#222">Services</text>',
     B(204, 22, 4, 'R1'),
     `<text x="210" y="21.6" font-family="Arial" font-weight="bold" font-size="3.5" fill="#111">${o.longTitle ? 'Middleton – Westville / Eastham / Newcastle upon Tyne' : 'Middleton – Westville / Eastham'}</text>`,
@@ -117,7 +118,7 @@ function build(o = {}) {
   fs.writeFileSync(path.join(s4, 'external.svg'), externalSvg(o));
   const w = (f, v) => fs.writeFileSync(path.join(s4, f), JSON.stringify(v));
   w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton', external: [{ route: 'R1', label: 'Eastham' }],
-    ...(o.drafted ? { internalRoads: { terminiLiteral: true, termini: { R1: { start: 'Eastham', end: 'Westville' } } } } : {}) });
+    ...(o.drafted ? { internalRoads: { terminiLiteral: true, termini: { R1: o.swapEnds ? { start: 'Westville', end: 'Eastham' } : { start: 'Eastham', end: 'Westville' } } } } : {}) });
   w('intown_cfg.json', { anchor: 'A', coreRadiusKm: 1.2 });
   w('atco2ll.json', o.loop ? { ...LL, N1: [52.015, 0], N2: [52.015, 0.01], A2: [52.001, 0.003] } : LL);
   w('routes_full_atco.json', {
@@ -131,14 +132,41 @@ function build(o = {}) {
     if (o.waysOut) R1.ways = o.waysOut.map(way => way.map(s => LL[s]));
     if (o.bothWays) R1.directions.push({ name: 'Eastham', stops: ['W2', 'W1', 'A', 'E1', 'E2'] });
     w('routes_full_atco.json', { R1 });
-    if (!o.noPaths) w('routes_paths.json', { routes: { R1: { pts: [0.05, 0.04, 0.03, 0.02, 0.01, 0, -0.01, -0.02, -0.03].map(x => [52, x]) } } });
+    if (!o.noPaths) w('routes_paths.json', { routes: { R1: { pts: [0.05, 0.04, 0.03, 0.02, 0.01, 0, -0.01, -0.02, -0.03].map(x => [52, x]),
+      ...(o.endBadge ? { stopT: { E1: { i: 3, t: 0 }, A: { i: 5, t: 0 }, W1: { i: 7, t: 0 } } } : {}) } } });
   }
-  w('routes_intown_atco.json', { R1: ['W1', 'A', 'E1'], R2: ['A', 'E1'] });
+  // end-caption measures to the frame the generator drew, fitted to the stops whose codes
+  // start like the anchor's, here the anchor alone: with `endBadge` it falls back to the
+  // reach round the anchor, which takes in a line long enough to have two ends
+  if (!o.endBadge) w('routes_intown_atco.json', { R1: ['W1', 'A', 'E1'], R2: ['A', 'E1'] });
   w('build-meta.json', { sheet: 'internal', rotationDeg: 0 });
+  // S2's streets (cut-off, engine 1.2.14): one road along the town's line of stops, and
+  // with `farBank` a second, R3's, 1.1 km north across a river, joined to the first by a
+  // bridge at `bridgeLon` (none: no road across at all).
+  const ways = [road(1, 52, -0.07, 0.17)];
+  if (o.farBank) {
+    ways.push(road(1000, 52.01, -0.03, 0.19));   // 56 nodes: a piece big enough to snap to
+    if (o.bridgeLon != null) ways.push({ type: 'way', tags: { highway: 'primary' }, nodes: [1 + Math.round((o.bridgeLon + 0.07) / 0.004), 1000 + Math.round((o.bridgeLon + 0.03) / 0.004)],
+      geometry: [{ lat: 52, lon: o.bridgeLon }, { lat: 52.01, lon: o.bridgeLon }] });
+    const full = JSON.parse(fs.readFileSync(path.join(s4, 'routes_full_atco.json'), 'utf8'));
+    full.R3 = { directions: [{ name: 'Northbank', stops: ['N3', 'N4'] }] };
+    w('routes_full_atco.json', full);
+    w('atco2ll.json', { ...JSON.parse(fs.readFileSync(path.join(s4, 'atco2ll.json'), 'utf8')), N3: [52.01, -0.004], N4: [52.01, 0.004] });
+  }
+  w('_roads_osm.json', { elements: ways });
+  if (!o.noPaths && !fs.existsSync(path.join(s4, 'routes_paths.json')))
+    w('routes_paths.json', { routes: { R1: { pts: [[52, -0.06], [52, 0.06]] }, ...(o.farBank ? { R3: { pts: [[52.01, -0.01], [52.01, 0.01]] } } : {}) } });
   return s4;
+}
+// a straight street of nodes 0.004 degrees apart, ids from `id0`
+function road(id0, lat, lon0, lon1) {
+  const n = Math.round((lon1 - lon0) / 0.004) + 1;
+  return { type: 'way', tags: { highway: 'residential' }, nodes: Array.from({ length: n }, (_, i) => id0 + i),
+    geometry: Array.from({ length: n }, (_, i) => ({ lat, lon: +(lon0 + i * 0.004).toFixed(6) })) };
 }
 const verdicts = (r) => Object.fromEntries(r.checks.map(c => [c.id, c.verdict]));
 const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass', 'inward-exit': 'pass',
+  'end-caption': 'pass', 'cut-off': 'pass',
   'text-over-text': 'pass', 'panel-undrawn': 'pass', 'text-clipped': 'pass', 'index-duplicate': 'pass', 'edge-crowd': 'pass',
   'badge-off-arm': 'pass' };
 const onlyFails = (r, id) => assert.deepStrictEqual(verdicts(r), { ...ALL_PASS, [id]: 'fail' });
@@ -319,4 +347,41 @@ test('badge-off-arm: a badge under the hub box fails', () => {
 });
 test('badge-off-arm: a badge in a row beside its own line passes', () => {
   assert.deepStrictEqual(verdicts(checkBuild(build({ r1At: [240, 118.6] }))), ALL_PASS);
+});
+
+// CUT-OFF (engine 1.2.14, buses-data plan item 21): Flushing and Owston Ferry drew buses on
+// the far bank of water as the town's. The real sheets are proved in
+// tools/prove-red-silent-faults.js; here, R3 runs 1.1 km north of the anchor.
+test('cut-off: a route on a far bank with no road across fails', () => {
+  const c = checkBuild(build({ farBank: true })).checks.find(x => x.id === 'cut-off');
+  assert.strictEqual(c.verdict, 'fail');
+  assert.deepStrictEqual(c.findings.map(f => [f.route, f.byRoadKm]), [['R3', null]]);
+});
+
+test('cut-off: across a bridge far downstream it still fails; a bridge by the centre passes', () => {
+  const far = checkBuild(build({ farBank: true, bridgeLon: 0.15 })).checks.find(x => x.id === 'cut-off');
+  assert.strictEqual(far.verdict, 'fail');
+  assert.ok(far.findings[0].byRoadKm > 15, `round by the bridge, got ${far.findings[0].byRoadKm} km`);
+  assert.strictEqual(checkBuild(build({ farBank: true, bridgeLon: 0 })).checks.find(x => x.id === 'cut-off').verdict, 'pass');
+});
+
+test('cut-off: no streets from S2 is blind, never a pass', () => {
+  const s4 = build();
+  fs.unlinkSync(path.join(s4, '_roads_osm.json'));
+  assert.strictEqual(checkBuild(s4).checks.find(x => x.id === 'cut-off').verdict, 'blind');
+});
+
+// END-CAPTION (engine 1.2.14, buses-data plan item 21): Holywell Row's 956 printed "to Bury
+// St Edmunds" at the end its Bury journeys do not leave by. A drafted R1 is drawn from
+// Eastham's side, so termini.start is the east end, where "to Eastham" is printed.
+test('end-caption: "to Eastham" at the end the Eastham journeys leave by passes', () => {
+  const c = checkBuild(build({ drafted: true, bothWays: true, endBadge: true })).checks.find(x => x.id === 'end-caption');
+  assert.strictEqual(c.verdict, 'pass');
+  assert.strictEqual(c.checked, 1, 'the caption was judged, not skipped');
+});
+
+test('end-caption: the same caption the config puts at the other end fails', () => {
+  const c = checkBuild(build({ drafted: true, bothWays: true, endBadge: true, swapEnds: true })).checks.find(x => x.id === 'end-caption');
+  assert.strictEqual(c.verdict, 'fail');
+  assert.deepStrictEqual([c.findings[0].route, c.findings[0].label, c.findings[0].side, c.findings[0].leaves], ['R1', 'to Eastham', 'end', 'start']);
 });

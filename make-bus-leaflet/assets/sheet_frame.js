@@ -60,7 +60,8 @@ function internalFooter(RJ) {
   const PRINT_SAFE = DESIGN.printSafe === false ? null : (DESIGN.printSafe != null ? +DESIGN.printSafe : 5);
   const PUB = page.publicSheet(RJ);
   const notes = [PUB ? PUB.sources : RJ.unreviewedDraft ? page.DRAFT_SOURCES_NOTE : `Routes & stops: UK Bus Open Data Service, cross-checked at bustimes.org${CHECKED_AT}, Open Government Licence v3.0.`,
-    'Places: © OpenStreetMap contributors (ODbL). Stop positions are approximate' + (PUB ? '. ' + PUB.checkTimes : '; check live times at bustimes.org.')];
+    PUB ? `${PUB.osmCredit} Stop positions are approximate. ${PUB.checkTimes}`
+      : 'Places: © OpenStreetMap contributors (ODbL). Stop positions are approximate; check live times at bustimes.org.'];
   const opts = { notes, safe: PRINT_SAFE,
     url: DESIGN.sheetUrl || null, qr: DESIGN.sheetQr === false ? null : (DESIGN.sheetQr || { mm: 14 }),
     sheetVersion: PUB ? PUB.stamp : DESIGN.sheetVersion || null,

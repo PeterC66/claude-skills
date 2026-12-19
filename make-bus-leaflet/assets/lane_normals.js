@@ -234,8 +234,23 @@ function chainPairs(segs, { cosAngle }) {
  * against its corridor, unavoidably — and a chain edge is applied only as a
  * bridge, so the lateral structure still wins wherever it has an opinion.
  * Default 'heading', so a caller that does not ask gets the field as it was.
+ *
+ * A JITTER AT A STOP IS NOT A STREET (`minLen`, engine 1.2.14, buses-data plan
+ * item 21). Map-matching often leaves a route dancing at a stop: Clyst St Mary's
+ * 52 overshoots the Shelter by a millimetre, backs up 1.5 mm, turns again, dips
+ * 1.7 mm into a lay-by and out, and only then carries on west. Every one of those
+ * reversals is a lateral pair, within the route and against every other route
+ * that dances the same way, and each one honestly says "opposite". Three of them
+ * is an odd number, so the corridor came out of the stop pointing the other way
+ * and all eleven lanes mirrored there, with `conflicts` at zero because by these
+ * rules nothing disagreed. Peter found it on the 1.2.13 contact sheet. A lateral
+ * pair in which BOTH segments are shorter than `minLen` mm is not evidence about
+ * which way a street runs, so it does not vote; each short segment still takes
+ * its sign from a long neighbour beside it, or from its own route's continuity
+ * through the chain bridges. A pair with one long segment still votes: a long
+ * segment's heading is the street's. Absent (0), every pair votes, as before.
  */
-function orientSegments(segs, lateral, chain, { chainRel = 'heading' } = {}) {
+function orientSegments(segs, lateral, chain, { chainRel = 'heading', minLen = 0 } = {}) {
   const n = segs.length;
   const parent = new Int32Array(n);
   const rank = new Int32Array(n);
@@ -273,6 +288,7 @@ function orientSegments(segs, lateral, chain, { chainRel = 'heading' } = {}) {
   let conflicts = 0, bridges = 0;
   for (let p = 0; p < lateral.length; p++) {
     const i = lateral[p][0], j = lateral[p][1];
+    if (minLen > 0 && segs[i].L < minLen && segs[j].L < minLen) continue;
     if (union(i, j, rel(segs[i], segs[j])) === 'conflict') conflicts++;
   }
   for (let p = 0; p < chain.length; p++) {
@@ -321,7 +337,7 @@ function orientSegments(segs, lateral, chain, { chainRel = 'heading' } = {}) {
  * was the nearest of all is returned as before so the caller can decide.
  */
 function makeRefDir(segs, indexByRoute, sign, { cosAngle } = {}) {
-  const last = { r0: null, at: -1, ux: 0, uy: 0, dist: 0, sign: 1, parallel: true };
+  const last = { r0: null, at: -1, ux: 0, uy: 0, dist: 0, off: 0, sign: 1, parallel: true };
   const refDir = (r0, mx, my, fx, fy) => {
     const idx = indexByRoute[r0];
     if (!idx || !idx.length) { last.at = -1; last.parallel = false; return [fx, fy]; }
@@ -343,6 +359,9 @@ function makeRefDir(segs, indexByRoute, sign, { cosAngle } = {}) {
     const sg = (sign && bSeg >= 0) ? (sign[bSeg] || 1) : 1;
     last.r0 = r0; last.at = bAt; last.ux = bux * sg; last.uy = buy * sg;
     last.dist = Math.sqrt(best); last.sign = sg;
+    // `off`: how far the asking point is from the chosen SEGMENT, not its midpoint;
+    // a long segment's midpoint can be far off while the segment runs alongside
+    last.off = bSeg >= 0 ? pointSegDist(mx, my, segs[bSeg]) : Infinity;
     return [bux * sg, buy * sg];
   };
   refDir.last = last;
@@ -702,4 +721,36 @@ function alternation(n, j, block) {
   return phase > 0 ? `0 ${f(phase)} ${f(block)} ${f(P - block - phase)}` : `${f(block)} ${f(P - block)}`;
 }
 
-module.exports = { pointSegDist, corridorNeighbours, liesAlongside, chainPairs, orientSegments, makeRefDir, laneVertex, smoothHeadings, foldRetrace, sharedRuns, offsetPolyline, trimSwallowtails, alternation };
+/*
+ * laneRefRoute — which ROUTE a ribbon lane takes its reference normal from (engine
+ * 1.2.14, buses-data plan item 21). `key` is a lane key, and a family's key is its lead,
+ * which need not be on this street at all: on Morley's High Street the "47" lane held only
+ * the 47A, and the normal came from the 47's nearest parallel segment 25.8 mm away, a
+ * different far segment for each member of the bundle, so the 201 and the 213 crossed.
+ * The lane's first member that co-runs here (`here`, the co-running routes in draw order)
+ * is on this street by construction. The generator also treats a reference segment
+ * further off than twice the bundling distance as not alongside (makeRefDir's `off`).
+ */
+function laneRefRoute(key, here, laneKey) {
+  return ((here || []).find(m => laneKey(m) === key)) || key;
+}
+
+/*
+ * ribbonSide — which side of the leader's polyline a ribbon's members go, +1 or -1
+ * (engine 1.2.14, plan item 21). A ribbon is drawn along its LEADER's polyline, digitised
+ * whichever way its journeys run, so where the leader changes or retraces the order
+ * flipped with it: Perranarworthal's 32 and 36, led by the 32 up School Hill and by the
+ * 36A along Station Road, traded sides at the Chapel, and Preesall's 89 and 88 did the
+ * same by the Village Hall. The run takes the corridor's agreed direction instead (the
+ * orientation field the lanes use, `sign` per segment), as a length-weighted vote over
+ * the leader's segments in the run, so one jittery segment cannot turn a run round.
+ * `segs` are the run's segment indices (null where it has none).
+ */
+function ribbonSide(segs, sign, SEG) {
+  if (!sign) return 1;
+  let acc = 0;
+  for (const si of segs) if (si != null) acc += sign[si] * SEG[si].L;
+  return acc < 0 ? -1 : 1;
+}
+
+module.exports = { pointSegDist, corridorNeighbours, liesAlongside, chainPairs, orientSegments, makeRefDir, laneVertex, smoothHeadings, foldRetrace, sharedRuns, offsetPolyline, trimSwallowtails, alternation, laneRefRoute, ribbonSide };

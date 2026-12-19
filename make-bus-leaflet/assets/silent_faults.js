@@ -511,12 +511,15 @@ function checkInwardExit(b) {
  * printed for that route (a "to Mildenhall" beside the 80A says nothing about the 411),
  * and the config says which end it is, since a drafted sheet (terminiLiteral) prints
  * termini.start at the line's start cut and termini.end at its end. Each of the route's
- * directions that goes on to X (by its own name, or a stop past the sheet in X's
- * locality) leaves the sheet at its first stop outside the frame (sheet_frame.js, the
- * frame the generator drew), walking on from the stop nearest the anchor, and so by the
- * end of the drawn line, the cut the generator made, that stop is nearer, when it is
- * clearly nearer (`endClear`); a circular route's later return to the frame does not
- * count (Dodworth's 22A comes back into Barnsley by the other end). When
+ * directions that goes to X (its name, or the localities of its LAST stop: a stop on the
+ * way the register files under a wider X is not where it goes, Girton's 6 passing
+ * "Cambridge" stops on its way to Oakington), and does not start in X too (circular:
+ * Dodworth's 22A starts and ends in Barnsley), leaves the sheet for good at the first
+ * stop after its last one inside the frame (sheet_frame.js, the frame the generator
+ * drew), walking on from the stop nearest the anchor; not at its first stop outside,
+ * since a route may step out and back in (Cubert's 85 runs out along Holywell Road and
+ * back before leaving for Truro). It leaves by the end of the drawn line, the cut the
+ * generator made, that stop is clearly nearer (`endClear`). When
  * every such direction leaves by the other end, the caption is the wrong way round.
  * Neither bearings nor "before or after the anchor along the line" would do: Holywell
  * Row's 355 loops round the town and leaves by two ends on one side of it, and its 956
@@ -574,9 +577,11 @@ function checkEndCaption(b) {
       if (st.length < 2) return;
       let m = 0;
       st.forEach((a, i) => { if (km(anc, b.ll[a]) < km(anc, b.ll[st[m]])) m = i; });
-      const walk = st.slice(m + 1), off = walk.findIndex(a => !inFrame(b.ll[a]));
-      if (off < 0) return;                                    // it ends on the sheet
-      const rest = walk.slice(off);
+      const walk = st.slice(m + 1);
+      let last = -1;
+      walk.forEach((a, i) => { if (inFrame(b.ll[a])) last = i; });
+      const rest = walk.slice(last + 1);
+      if (!rest.length) return;                               // it ends on the sheet
       const toName = ds[di] && ds[di].name ? normPlace(ds[di].name) : null;
       // it goes to X when its destination is X: the direction's name, or else the
       // localities of its last stop; a stop on the way that the register places in a

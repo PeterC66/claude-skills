@@ -9,7 +9,7 @@
  * The sheets are the trial's own builds, which are not in any repository. They were
  * built in the scratch roots of buses-data's `phase1-zero-touch` worktree (`_phase1b/`
  * the re-run of 28 November, `_phase1c/` T1, `_phase1f/` T3, `_phase1g/` one box,
- * `_phase1i/` T3a and #422, and the later samples' roots; `_item21/` engine 1.2.14's six,
+ * `_phase1i/` T3a and #422, and the later samples' roots; `_item21/` engine 1.2.14's seven,
  * copied 19 December 2026). On 3 December 2026 the 31
  * builds named below were copied out, same layout, each root with the
  * `_gtfs/naptan.sqlite` its checks place names with, to
@@ -102,6 +102,7 @@ const NOW_PASS = [
   // Engine 1.2.14's end-caption, while it was being written: two of its false refusals.
   ['end-caption', '_item21/Areas/Dodworth/S4-generate/@latest', 'loops: the 22A\'s one direction starts and ends in Barnsley; Peter read "to Barnsley" as ok (18 Dec)'],
   ['end-caption', '_item21/Areas/Girton/S4-generate/@latest', 'a wider locality: the 6 passes stops the register files under Cambridge on its way to Oakington'],
+  ['end-caption', '_item21/Areas/Cubert/S4-generate/@latest', 'out and back: the 85 runs out along Holywell Road and back in before it leaves for Truro (the 1.2.14 sample)'],
 ];
 
 if (!fs.existsSync(TRIAL)) {

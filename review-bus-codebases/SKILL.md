@@ -1,23 +1,28 @@
 ---
 name: review-bus-codebases
-description: Run the recurring style, standards, consistency, structure and maintainability review of the three BusMaps.uk codebases — buses-data, claude-skills (the engine and satellite skills) and community-bus-maps (the portal) — the same way every time, so each run is comparable with the last. Six read-only reviewers take one slice each from fixed briefs, classify every prior finding as closed, still open or changed before listing new ones, and a measurer prints the standing counts (generator sizes, helper copies, laptop paths, test wiring) as numbers rather than impressions; the consolidating session re-measures the heaviest claims, writes the dated plan and evidence documents into Development Docs, updates the backlog row and re-dates the commitment. Use when asked to "review the codebases", "run the codebase review", "how is the refactor holding", "has the estate drifted", "is it time for the code review", or when the codebase-review commitment on the board falls due. Recommends and records; it does not change code.
+description: Run the recurring style, standards, consistency, structure and maintainability review of the codebases the new BusMaps.uk approach runs — buses-data (the records and checkers), claude-skills (the engine code busmaps builds with) and busmaps (the public pipeline, site and worker) — the same way every time, so each run is comparable with the last. The portal and the hand-map tooling are out of scope. Four read-only reviewers take one slice each from fixed briefs, classify every prior finding as closed, still open or changed before listing new ones, and a measurer prints the standing counts (generator sizes, helper copies, laptop paths, test wiring) as numbers rather than impressions; the consolidating session re-measures the heaviest claims, writes the dated plan and evidence documents into Development Docs, updates the backlog row and re-dates the commitment. Use when asked to "review the codebases", "run the codebase review", "how is the refactor holding", "has the estate drifted", "is it time for the code review", or when the codebase-review commitment on the board falls due. Recommends and records; it does not change code.
 ---
 
 # Review the bus codebases, the same way every time
 
 **What this is for.** On 2026-09-01 a one-off review found that a refactor's rule had been stated and not followed: the main generator regrew 29% in five days under a rule that said new logic goes in a module. The finding was only possible because somebody compared a number in a headline with `wc -l`. This skill makes that comparison routine. Each run reads the previous run's findings, says which are closed, and prints the same counts, so drift is measured rather than felt. The first run and its plan are `Development Docs\codebase-review_2026-09-01.md` in buses-data (`C:\Buses\buses-data`), and the evidence shape every later run copies is its companion `codebase-review-findings_2026-09-01.md`.
 
-**Cadence, decided by Peter on 2026-09-02:** once after each tier of OA-224 lands, and then fortnightly once Tier 5 is done. The chase is a dated entry `codebase-review` in `Development Docs/commitments.json` in buses-data, which the board prints and bus-work ranks; the last step of every run is to re-date it.
+**Cadence, decided by Peter on 2026-09-02:** once after each tier of OA-224 lands, and then fortnightly once Tier 5 is done. The chase is a dated entry `codebase-review` in `Development Docs/commitments.json` in buses-data, which the board prints and bus-work ranks; the last step of every run is to re-date it. **Since 19 December 2026 the plan waits on this review:** item 7, the catalogue run, names it as something to run before the first catalogue build, so a run now is a gate on the catalogue, not only a periodic check.
 
 **This skill changes no code.** Its output is two documents, a backlog row and a commitment date. If a run finds something that needs fixing now, it files it and says so in the plan.
 
-## The three codebases
+## The three codebases, and what is in scope
 
-| Repo | Where | What it holds |
-|---|---|---|
-| buses-data | `C:\Buses\buses-data` | map data, the documentation checkers, the backlog, the hooks, CI |
-| claude-skills | `C:\Buses\claude-skills` | the engine (`make-bus-leaflet/assets/`), the place skill, bus-work, this skill |
-| community-bus-maps | `C:\Buses\community-bus-maps` | the portal: `src/`, `scripts/`, `engine/` (vendored copies), workflows |
+The review measures the NEW approach: the plan *Every English town, unattended* (`BusMapsUK/Every English town, unattended - the plan 2026-11-30.md` in buses-data), in which busmaps builds every town's map with the engine it pins. Scope was set on 2026-12-21, when the portal was frozen and retiring and the hand-map process was superseded. Code that the new approach does not run is not reviewed and not measured.
+
+| Repo | Where | In scope | Out of scope |
+|---|---|---|---|
+| buses-data | `C:\Buses\buses-data` | the documentation checkers, `assemble.mjs`, the hooks, `gates.yml`, the root files, the plan and the backlog | `Areas/`, `Places/` (hand maps), `_archive/`, `_gtfs/` (the old monthly refresh, retired by `_gtfs/refresh-retired.json`) |
+| claude-skills | `C:\Buses\claude-skills` | the engine's closure in `make-bus-leaflet/assets/` (the 42 files `engineFiles()` lists), the Python that busmaps calls, the engine's tests and tools | the hand-map tooling in `assets/` (rollout, verify, stage, edit), the satellite skills (`make-place-bus-leaflet`, `bus-work`, `audit-bus-leaflet`, `audit-map-tailoring`), this skill |
+| busmaps | `C:\Buses\busmaps` | `pipeline/`, `site/`, `worker/`, `tests/`, the workflows, `towns/` and `state/` as the runbook describes them | none of it: the whole repository is the new approach |
+| community-bus-maps | `C:\Buses\community-bus-maps` | nothing | the whole portal (frozen since 4 December 2026, retiring at plan stage E; plan item 10 removes what served the old approach) |
+
+**Run the scope again whenever the plan retires something.** The lists above are the state on 21 December 2026. Plan items 10 and 11 will remove most of what is out of scope; when they land, the out-of-scope rows become empty and the measurer's populations shrink with them. A file the closure stops reaching drops out of the measure by itself.
 
 ## Procedure
 
@@ -33,18 +38,16 @@ node assets/measure.mjs
 node assets/measure.mjs --json > "C:/Buses/buses-data/Development Docs/codebase-review-measures_<date>.json"
 ```
 
-`<date>` is today as `YYYY-MM-DD`. Compare with the previous JSON by eye or with `diff`; a count that rose is a finding before any reviewer has started. **Exit 2 means a checkout or the ratchet ledger was not found**, and nothing was measured; it never prints zeros for a path it cannot read. Every population it counts comes from `git ls-files`, so a worktree or a stray file inside a checkout is not counted, and its wiring figures are `check-wiring.js`'s own verdict rather than a count of its own. Its test is `npm run test:measure` from this folder, which CI runs.
+`<date>` is today as `YYYY-MM-DD`. Compare with the previous JSON by eye or with `diff`; a count that rose is a finding before any reviewer has started. **The JSON from 2026-10-11 and earlier is NOT comparable with this one**, because the populations changed on 21 December 2026 (the portal is gone from the measure, the engine is its closure, and busmaps replaces the portal's groups); the first run in this scope records the new baseline and says so in the plan. **Exit 2 means a checkout, the ratchet ledger or the engine's closure was not found**, and nothing was measured; it never prints zeros for a path it cannot read. Every population it counts comes from `git ls-files` or from the engine's own closure (`engineFiles()`), so a worktree or a stray file inside a checkout is not counted, and its wiring figures are `check-wiring.js`'s own verdict rather than a count of its own. Its flags are `--buses`, `--skills` and `--busmaps`, with the env variables `BUSES_DIR`, `SKILLS_DIR` and `BUSMAPS_DIR`. Its test is `npm run test:measure` from this folder, which CI runs.
 
-**3. Fan out the six reviewers, in parallel, from the briefs.** The briefs are in [`references/briefs/`](references/briefs/), one per slice, and they are the same text every run apart from the date and the previous findings file you name at the top of each. Give every reviewer the path to the previous findings document and require its three-way classification — CLOSED, STILL OPEN, CHANGED — of every prior finding in its slice before it lists anything NEW. That classification is the point of running the same briefs.
+**3. Fan out the four reviewers, in parallel, from the briefs.** (Six until 21 December 2026; the portal and satellite slices were retired with that scope.) The briefs are in [`references/briefs/`](references/briefs/), one per slice, and they are the same text every run apart from the date and the previous findings file you name at the top of each. Give every reviewer the path to the previous findings document and require its three-way classification — CLOSED, STILL OPEN, CHANGED — of every prior finding in its slice before it lists anything NEW. That classification is the point of running the same briefs.
 
-| Brief | Slice |
-|---|---|
-| [engine-generators.md](references/briefs/engine-generators.md) | the drawing core: generators and drawing modules |
-| [engine-pipeline.md](references/briefs/engine-pipeline.md) | stage, gates, Python, tools, tests, the skill's docs |
-| [satellite-skills.md](references/briefs/satellite-skills.md) | make-place-bus-leaflet, bus-work, audit-bus-leaflet |
-| [portal-src.md](references/briefs/portal-src.md) | the portal's application source, views, container |
-| [portal-ops.md](references/briefs/portal-ops.md) | the portal's scripts, vendoring, workflows, changelog, backups |
-| [data-repo-and-cross-repo.md](references/briefs/data-repo-and-cross-repo.md) | buses-data's own code, and what only a cross-repo view sees |
+| # | Brief | Slice |
+|---|---|---|
+| 1 | [engine-generators.md](references/briefs/engine-generators.md) | the drawing core: the 42 files the town entry points reach |
+| 2 | [engine-pipeline.md](references/briefs/engine-pipeline.md) | the Python and tools busmaps runs, the engine's tests and gates |
+| 3 | [busmaps.md](references/briefs/busmaps.md) | the public pipeline, site and report Worker |
+| 4 | [data-repo-and-cross-repo.md](references/briefs/data-repo-and-cross-repo.md) | buses-data's own code, and what only a cross-repo view sees |
 
 Every brief is read-only and says so. Reviewers report in one shape: what to preserve, a findings table with file-and-line or a measured count per row, and the smallest structural moves.
 
@@ -54,7 +57,7 @@ Every brief is read-only and says so. Reviewers report in one shape: what to pre
 
 **4b. "All of X now does Y" is a claim about a JOIN, and prose cannot hold one.** This review's own plan and three separate documents said both engine falsification harnesses ran in CI. One never had — `git log -S "prove-red.js"` over `gates.yml` returned nothing — and it took a check that enumerates both sets to notice, five days later. If a finding or a plan item is about coverage, the deliverable is the enumeration, not the sentence.
 
-**5. Write the two documents** into `Development Docs/` in buses-data, following [consolidation.md](references/briefs/consolidation.md): `codebase-review-findings_<date>.md` holds the six reports as delivered, and `codebase-review_<date>.md` holds the verdict, the re-check table, the findings grouped, the plan in tiers with effort per item, a not-recommended list, how it sits with the backlog, what surprised us, and a *Where this stands* section that later sessions fill in. Paragraphs are one line; every command names its folder; tables are checked by `check-tables.mjs`.
+**5. Write the two documents** into `Development Docs/` in buses-data, following [consolidation.md](references/briefs/consolidation.md): `codebase-review-findings_<date>.md` holds the four reports as delivered, and `codebase-review_<date>.md` holds the verdict, the re-check table, the findings grouped, the plan in tiers with effort per item, a not-recommended list, how it sits with the backlog, what surprised us, and a *Where this stands* section that later sessions fill in. Paragraphs are one line; every command names its folder; tables are checked by `check-tables.mjs`.
 
 **6. Backlog and commitment.** Update the backlog row's body with what this run found and what is left; file a new row only for work the plan cannot hold. Then re-date the `codebase-review` entry in `Development Docs/commitments.json`: after the next OA-224 tier while tiers remain, otherwise fourteen days from today. Delete-and-re-add is the convention there, not a done flag.
 
@@ -125,3 +128,11 @@ Then write the round into the project memory store (a `project_codebase_review_<
 - **A folder move is a refactor of every absolute path, and the move's read-backs prove only that the new home works.** OA-611's read-backs all passed and none asked whether anything still named the old homes; the measurer's laptop-path lines did not move either, because a dead path and a live one match the same pattern. The measurer now has a third line per repository — files naming a home ABSENT from this disk — beside the two it had. After any move, read that line first.
 - **A test can look dead from one shell and alive from another.** `stale_inputs.test.js` defaulted to the old home and did a bare `return` when it was missing, so it read as "green without running since the move" — and on the laptop a user-scope `BUSES_DIR` made it run. Anything leaning on a user-scope variable works on one machine and skips silently on the next; the fix is the shared skip helper, not the variable.
 - **A list filed for a reader in another repository is a list nobody reads.** OA-507 was filed so the next hash-mover would find the ride-along items, and lived only in buses-data; two hash-moving changes in claude-skills went past it. A pointer now sits where the hash-mover works (`changing-the-engine.md` and the place `SKILL.md`'s hash note). When a plan files a row for "whoever next touches X", put one sentence beside X.
+
+## What the scope change of 21 December 2026 decided
+
+- **The review follows the new approach, not the old one.** The portal was frozen on 4 December 2026 and retires at plan stage E; the hand maps and the monthly refresh are retired; busmaps builds every town with the engine it pins. A review that spends a reviewer's time on code the build never runs is measuring the past, so the slices were cut to what runs.
+- **The engine population is the engine's own closure.** `engineFiles()` in `engine_version.js` lists the files the town entry points reach, and the measurer and the engine brief both start from it, so the list is never kept by hand here. Python is the exception: a `.py` file counts when a busmaps file names it, which is the same join the measurer makes.
+- **Three briefs went and one came.** `portal-src.md`, `portal-ops.md` and `satellite-skills.md` were deleted, and `busmaps.md` replaced them. The two engine briefs and the data brief were narrowed rather than replaced. The headings were renumbered 1 to 4, so the first run in this scope is not comparable with the six-slice runs by slice number.
+- **The first run in this scope must record a new baseline.** Its measures are not diffable against the JSON from 2026-10-11, and its findings document says so in the header, so nobody reads a fall in a count as progress.
+- **Each run checks the scope against the plan.** If the plan has retired more since, the out-of-scope rows in the table above move, and the briefs change to match, dated, in the same commit.

@@ -42,9 +42,7 @@ node assets/measure.mjs --json > "C:/Buses/buses-data/Development Docs/codebase-
 
 **3. Fan out the four reviewers, in parallel, from the briefs.** (Six until 21 December 2026; the portal and satellite slices were retired with that scope.) The briefs are in [`references/briefs/`](references/briefs/), one per slice, and they are the same text every run apart from the date and the previous findings file you name at the top of each. Give every reviewer the path to the previous findings document and require its three-way classification — CLOSED, STILL OPEN, CHANGED — of every prior finding in its slice before it lists anything NEW. That classification is the point of running the same briefs.
 
-| Brief | Slice |
-|---|---|
-| Review | Brief | Slice |
+| # | Brief | Slice |
 |---|---|---|
 | 1 | [engine-generators.md](references/briefs/engine-generators.md) | the drawing core: the 42 files the town entry points reach |
 | 2 | [engine-pipeline.md](references/briefs/engine-pipeline.md) | the Python and tools busmaps runs, the engine's tests and gates |

@@ -521,6 +521,8 @@ There are **four** states and each needs its own evidence: merged → deployed �
 
 Measured on High Wycombe, 2026-08-31: route **300** (Redline, service `23008`) has a Mon–Fri base for 20260831–20270531 plus **263 additions** covering every weekend of the registration, and the operator runs 25 journeys on Sat 12 Sept and 12 on Sun 13 Sept. Taken at face value, the refresh would have downgraded 130 and 300 from "Daily" to "Mon-Fri" and **the byte gate would have passed it**, because the gate compares the drawing with `ci-reference/`, not with the world. Tracked as OA-204.
 
+**A feed can also be too short to test a weekday (engine 1.2.15).** Carousel published only 18 to 23 December 2026 in the feed of 18 December, so its Mon–Fri buses ran on no Thursday in the sample and High Wycombe was told they do not run on Thursdays. A weekday the calendar row declares, with no date of it between the first and last day the route ran, now keeps its declaration (`never_tested()`); a day missing from the middle of the span is still dropped. A route filed only as dates, all within a week, has no weekdays to tell at all, so it gains `daysUntil` and the sheet prints "until 18 December 2026" where the days would be.
+
 **So: a days change on a route you already draw is a disagreement to resolve, never a fact to apply.** Take it to the operator's own timetable before touching `routes.json` — that is what the S1 "operator wins" rule is for, and it is the only thing that settled this one. Two specifics worth keeping:
 
 - **Redline publishes 130/130B/130D/130M/300/300M as ONE interleaved Aylesbury–High Wycombe timetable** (130 via The Red Lion, 300 via The Whip/Parkwood). Do not read either number's days in isolation.

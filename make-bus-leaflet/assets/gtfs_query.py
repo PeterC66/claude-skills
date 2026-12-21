@@ -364,6 +364,8 @@ def _journey_stats(cur, rids, ph, IN, SVCF, cal, exc, mondays):
         if not c: continue
         for i,dn in enumerate(DOW):
             if str(c[dn])=="1": declared[i]=1
+    # The dates this route ran on in the sample, for never_tested() below.
+    ran=set()
     # (week, weekday) -> [(minutes, direction)], for the day-shape fields below.
     # Weekdays only: a Saturday timetable is a different product, not a thin Tuesday.
     profiles={}
@@ -383,7 +385,7 @@ def _journey_stats(cur, rids, ph, IN, SVCF, cal, exc, mondays):
                 # (week, weekday) -- which is what makes this a count of WEEKS and not
                 # of journeys. A route with forty journeys on one Tuesday still scores
                 # that Tuesday once.
-                if per_day[j]==1: servedWeeks[j]+=1
+                if per_day[j]==1: servedWeeks[j]+=1; ran.add(d)
                 if j<5 and t["dep"]: profiles.setdefault((wi,j),[]).append((_mins(t["dep"]),str(t["dir"])))
                 if m is mondays[0]:
                     if str(t["dir"])=="1": back_n+=1
@@ -399,6 +401,13 @@ def _journey_stats(cur, rids, ph, IN, SVCF, cal, exc, mondays):
     # school-term-heavy -- profiling "this week" would read those routes as absent
     # through August. Nothing to configure, which is the point.
     best=max(profiles, key=lambda k:(len(profiles[k]),-k[0],-k[1])) if profiles else None
+    flags=[1 if (n and (declared[j] or n>len(mondays)*EXCEPTION_DAY_MIN_FRACTION))
+           else 0 for j,n in enumerate(servedWeeks)]
+    # A declared weekday that never had a chance to run keeps its declaration, beside at least one
+    # that was seen; with none seen, query()'s own fallback speaks, and labels itself as declared.
+    if any(flags):
+        untested=never_tested([cal[x] for x in {t["service_id"] for t in trips} if x in cal], ran)
+        flags=[a or b for a,b in zip(flags,untested)]
     return {
       "journeysPerWeek":typical,
       "journeysPerWeekRange":[min(weekly),max(weekly)] if weekly else [0,0],
@@ -414,8 +423,7 @@ def _journey_stats(cur, rids, ph, IN, SVCF, cal, exc, mondays):
       # measurement. `len(mondays)` rather than WEEKS_SAMPLED, because the window is short
       # near the end of a feed and 3-of-4 is a pattern where 3-of-12 is three bank
       # holidays.
-      "servedFlags":[1 if (n and (declared[j] or n>len(mondays)*EXCEPTION_DAY_MIN_FRACTION))
-                     else 0 for j,n in enumerate(servedWeeks)],
+      "servedFlags":flags,
       # The counts and the declaration the flags were derived from, so a caller that
       # disagrees with a day string can see WHY without re-expanding the calendar. Both
       # are popped by query() beside servedFlags and never reach the output.
@@ -423,6 +431,35 @@ def _journey_stats(cur, rids, ph, IN, SVCF, cal, exc, mondays):
       "declaredFlags":declared,
       **_day_shape(profiles.get(best) if best else None),
     }
+
+def never_tested(cals, ran):
+    """Seven flags: the weekdays a calendar row declares that never had a chance to run.
+
+    An operator that publishes only a week or two ahead leaves a sample shorter than a week. The
+    BODS feed of 18 December 2026 held Carousel's network from Friday 18 to Wednesday 23, so its
+    Mon-Fri timetable ran on no Thursday, the Thursday it declares was dropped, and High Wycombe's
+    page said its buses do not run on Thursdays (buses-data plan item 8, SC-09). A weekday is
+    untested when NO date of it falls between the first and last date the route ran; its calendar
+    row then stands. A seasonal day is still dropped, because a day that is missing from the middle
+    of the span had its chance. Only a row in effect somewhere in that span is asked, so a
+    timetable that has expired or not begun declares nothing."""
+    if not ran: return [0]*7            # no journey at all: query()'s own fallback speaks
+    first,last=min(ran),max(ran)
+    if (last-first).days>=6: return [0]*7
+    chance={(first+datetime.timedelta(i)).weekday() for i in range((last-first).days+1)}
+    lo,hi=first.strftime("%Y%m%d"),last.strftime("%Y%m%d")
+    live=[c for c in cals if c["start_date"]<=hi and c["end_date"]>=lo]
+    return [1 if j not in chance and any(str(c[dn])=="1" for c in live) else 0 for j,dn in enumerate(DOW)]
+
+
+def days_until(declares, valid_to, ref):
+    """`validTo` when a route's days cannot be told, else None: no calendar row declares a weekday
+    and the feed lists the route for less than a week from `ref`. A school bus filed as dates, in
+    the last week of term, had one Friday in the feed of 18 December 2026 and was printed "Fri"
+    (SC-09). The date is a fact; the weekday was not."""
+    if declares or not valid_to: return None
+    return valid_to if valid_to<(ref+datetime.timedelta(7)).strftime("%Y%m%d") else None
+
 
 def query(db, prefixes=None, near=None, town=None, asof=None):
     con=sqlite3.connect(db); con.row_factory=sqlite3.Row; cur=con.cursor()
@@ -511,7 +548,7 @@ def query(db, prefixes=None, near=None, town=None, asof=None):
         # apart from a day string alone.
         served=freq.pop("servedFlags")
         weeks=freq.pop("servedWeeks")
-        freq.pop("declaredFlags")
+        until=days_until(any(freq.pop("declaredFlags")), max(ed) if ed else None, ref)
         # OA-410: the basis now says the rule, because a reader who disagrees with a day
         # string needs to know that a weekday reached only through calendar_dates can be
         # dropped for running too rarely. The PREFIXES are unchanged -- "resolved" and
@@ -532,6 +569,7 @@ def query(db, prefixes=None, near=None, town=None, asof=None):
             basis = "declared calendar pattern -- no journey at this town in the sampled window"
         out.append({"route":sn,"operator":" / ".join(sorted(d["ops"])),
           "days":fmt_days(flags),"daysFlags":flags,"daysBasis":basis,
+          **({"daysUntil":until} if until else {}),
           "validFrom":min(sd) if sd else None,"validTo":max(ed) if ed else None,
           "longName":" / ".join(sorted(d["long"])) if d["long"] else "",
           "headsigns":heads,"termini":sorted(ends),

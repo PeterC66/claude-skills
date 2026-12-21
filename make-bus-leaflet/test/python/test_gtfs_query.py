@@ -466,12 +466,14 @@ class WhichDaysTheRouteActuallyRuns(unittest.TestCase):
 
     def test_a_date_REMOVED_from_a_weekday_takes_that_day_off_the_sheet(self):
         """The other direction of the same rule, and the one a school-term break
-        takes. Every Monday of the one sampled week is removed."""
-        cal = [_cal("TERM", [0, 1], "20260101", "20260110")]
+        takes. Every Monday of three weeks is removed; two of them fall between the first and
+        last Tuesday it ran, so Monday had its chance and did not run (never_tested)."""
+        cal = [_cal("TERM", [0, 1], "20260101", "20260121")]
         trip = _trip("T1", "TERM", [(TOWN + "001", "09:00:00"),
                                     ("0500CCITY001", "09:40:00")])
         db = _town_db([trip], cal,
-                      [{"service_id": "TERM", "date": "20260105", "exception_type": "2"}])
+                      [{"service_id": "TERM", "date": d, "exception_type": "2"}
+                       for d in ("20260105", "20260112", "20260119")])
         svc = _one(gq.query(db, prefixes=[TOWN], town="St Ives", asof=ASOF))
         self.assertEqual(svc["daysFlags"], [0, 1, 0, 0, 0, 0, 0])
 
@@ -489,6 +491,77 @@ class WhichDaysTheRouteActuallyRuns(unittest.TestCase):
         self.assertTrue(svc["daysBasis"].startswith("declared"))
         self.assertEqual(svc["journeysPerWeek"], 0)
         self.assertEqual(svc["weeksActive"], 0)
+
+
+class AFeedShorterThanAWeek(unittest.TestCase):
+    """SC-09 (buses-data `Development Docs/sc09-the-missing-thursday_2026-12-21.md`). The BODS feed of
+    18 December 2026 held Carousel's network from Friday 18 to Wednesday 23, while other operators'
+    ran on for months, so the sample was the full twelve weeks and no Thursday could run. A small
+    copy of that cut: the calendars and exceptions are the shape of the note's reproduction."""
+
+    CALLS = [(TOWN + "001", "09:00:00"), ("0500CCITY001", "09:40:00")]
+
+    def _days(self, cals, dates=(), asof="20261218"):
+        """One Carousel route on `cals`, beside a route that runs to June and sets the window."""
+        trips = [_trip("T%d" % i, sid, self.CALLS) for i, sid in enumerate(
+            sorted({c["service_id"] for c in cals} | {d["service_id"] for d in dates}))]
+        trips.append(_trip("L1", "LONG", self.CALLS, route_id="R2"))
+        db = _town_db(trips, list(cals) + [_cal("LONG", range(7), "20261218", "20270630")], list(dates),
+                      routes=[{"route_id": r, "agency_id": "A1", "route_short_name": n, "route_long_name": ""}
+                              for r, n in (("R1", "31"), ("R2", "99"))])
+        return next(s for s in gq.query(db, prefixes=[TOWN], town="High Wycombe", asof=asof)["services"]
+                    if s["route"] == "31")
+
+    def test_a_declared_thursday_the_feed_never_reached_is_kept(self):
+        cut = ("20261218", "20261223")
+        daily = [_cal("WD", range(5), *cut), _cal("SA", [5], *cut), _cal("SU", [6], *cut)]
+        self.assertEqual(self._days(daily)["days"], "Daily")
+        self.assertEqual(self._days(daily[:2])["days"], "Mon-Sat")       # the 104: still no Sunday
+        self.assertNotIn("daysUntil", self._days(daily))
+
+    def test_the_same_when_christmas_eve_is_removed_rather_than_cut(self):
+        cals = [_cal("WD", range(5), "20261218", "20261224"), _cal("WE", [5, 6], "20261218", "20261224")]
+        gone = [{"service_id": "WD", "date": "20261224", "exception_type": "2"}]
+        self.assertEqual(self._days(cals, gone)["days"], "Daily")
+
+    def test_a_sample_starting_on_the_monday_keeps_the_weekend_it_cannot_see(self):
+        cut = ("20261221", "20261223")
+        self.assertEqual(self._days([_cal("WD", range(5), *cut), _cal("SA", [5], *cut)],
+                                    asof="20261221")["days"], "Mon-Sat")
+
+    def test_a_timetable_not_in_effect_in_the_span_declares_nothing(self):
+        """The expired or future Sunday timetable is somebody else's season."""
+        cals = [_cal("WD", range(5), "20261218", "20261223"), _cal("OLD", [6], "20260601", "20261130"),
+                _cal("NEW", [5], "20270401", "20270430")]
+        self.assertEqual(gq.never_tested(cals[:2], {datetime.date(2026, 12, 18), datetime.date(2026, 12, 23)}),
+                         [0, 0, 0, 1, 0, 0, 0])
+        self.assertEqual(self._days(cals[:2])["days"], "Mon-Fri")
+        # the last timetable's Thursday, which this one does not run
+        no_thu = [_cal("WD", [0, 1, 2, 4], "20261218", "20261223"), _cal("OLD", [3], "20260601", "20261130")]
+        self.assertEqual(gq.never_tested(no_thu, {datetime.date(2026, 12, 18), datetime.date(2026, 12, 23)}), [0] * 7)
+
+    def test_one_stray_exception_day_does_not_call_the_declared_days_seen(self):
+        """Sundays declared and all removed, one added Tuesday: the days are the declaration's, and the
+        basis must say so (tools/prove-red-days-resolution.py, case 12)."""
+        cals = [_cal("SU", [6], "20261214", "20270131")]
+        dates = [{"service_id": "SU", "date": "20261215", "exception_type": "1"}] + [
+            {"service_id": "SU", "date": d, "exception_type": "2"}
+            for d in ("20261220", "20261227", "20270103", "20270110", "20270117", "20270124", "20270131")]
+        got = self._days(cals, dates, asof="20261214")
+        self.assertEqual(got["days"], "Sun")
+        self.assertTrue(got["daysBasis"].startswith("declared"), got["daysBasis"])
+
+    def test_a_day_missing_from_the_middle_of_the_span_is_still_dropped(self):
+        ran = {datetime.date(2026, 12, 14) + datetime.timedelta(i) for i in (0, 1, 2, 4, 7)}
+        self.assertEqual(gq.never_tested([_cal("WD", range(5))], ran), [0] * 7)
+
+    def test_a_school_bus_filed_as_dates_says_until_and_not_the_one_friday(self):
+        one = [{"service_id": "SCH", "date": "20261218", "exception_type": "1"}]
+        self.assertEqual(self._days([], one)["daysUntil"], "20261218")
+
+    def test_dates_running_a_week_or_more_ahead_keep_their_days(self):
+        many = [{"service_id": "SCH", "date": "202612%d" % d, "exception_type": "1"} for d in (18, 25)]
+        self.assertNotIn("daysUntil", self._days([], many))
 
 
 class CountingJourneysRatherThanRows(unittest.TestCase):

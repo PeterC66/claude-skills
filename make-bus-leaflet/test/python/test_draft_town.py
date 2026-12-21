@@ -1796,6 +1796,12 @@ class TheHouseStyle(unittest.TestCase):
         self.assertNotIn("Hemingford Grey", long)
         self.assertEqual(dt.panel_subtitle("Mon-Sat", [], ""), "Mon-Sat")
 
+    def test_a_route_the_data_lists_for_days_says_until_not_a_weekday(self):
+        """SC-09: gtfs_query.py's daysUntil replaces the one Friday the feed happened to hold."""
+        self.assertEqual(dt.panel_days({"days": "Fri", "daysUntil": "20261218"}), "until 18 December 2026")
+        self.assertEqual(dt.panel_days({"days": "Mon-Sat"}), "Mon-Sat")
+        self.assertEqual(dt.panel_days({}), "")
+
     # item 1: a vertex every 40 m, so parallel tracks bend together under the focus
     def test_densify_puts_a_vertex_every_forty_metres_and_keeps_the_ends(self):
         seg = [[52.0, 0.0], [52.01, 0.0]]                        # about 1.1 km

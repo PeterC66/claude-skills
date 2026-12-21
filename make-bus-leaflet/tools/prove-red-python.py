@@ -646,6 +646,21 @@ MUTATIONS = [
      "to": '        return f"{ABBR[on[0]]}-{ABBR[on[-1]]}" if len(on)>1 else " & ".join(ABBR[i] for i in on)'},
 
     {"suite": "test_gtfs_query.py", "file": "gtfs_query.py",
+     "what": "SC-09: a declared weekday the feed never reached is dropped again, so High Wycombe's Carousel buses have no Thursday",
+     "find": '        flags=[a or b for a,b in zip(flags,untested)]',
+     "to": '        pass'},
+
+    {"suite": "test_gtfs_query.py", "file": "gtfs_query.py",
+     "what": "SC-09: an expired timetable declares days for this one, so a summer Sunday comes back in December",
+     "find": '    live=[c for c in cals if c["start_date"]<=hi and c["end_date"]>=lo]',
+     "to": '    live=list(cals)'},
+
+    {"suite": "test_gtfs_query.py", "file": "gtfs_query.py",
+     "what": "SC-09: a school bus with one Friday in the feed is printed Fri, with no word that the data stops",
+     "find": '    if declares or not valid_to: return None',
+     "to": '    return None'},
+
+    {"suite": "test_gtfs_query.py", "file": "gtfs_query.py",
      "what": "calendar_dates ADDITIONS stop counting, which is OA-204 exactly: High Wycombe's 300 files Mon-Fri and adds 263 weekend dates, so the sheet says 'no Sunday bus' on a day 12 journeys run",
      "find": '    if e=="1": return True',
      "to": '    if e=="1": pass'},
@@ -732,9 +747,9 @@ MUTATIONS = [
     # counting, the fraction, and the exemption for a weekday the operator declared.
     {"suite": "test_gtfs_query.py", "file": "gtfs_query.py",
      "what": "a weekday counts as soon as ONE journey is found on it anywhere in the sampled window, so a single calendar_dates addition -- a bank holiday, a rail replacement -- becomes a running day on the printed sheet. This is the OA-410 bug exactly: St Neots C2 read 'Tue & Thu' off one added Tuesday",
-     "find": '''      "servedFlags":[1 if (n and (declared[j] or n>len(mondays)*EXCEPTION_DAY_MIN_FRACTION))
-                     else 0 for j,n in enumerate(servedWeeks)],''',
-     "to": '''      "servedFlags":[1 if n else 0 for j,n in enumerate(servedWeeks)],'''},
+     "find": '''    flags=[1 if (n and (declared[j] or n>len(mondays)*EXCEPTION_DAY_MIN_FRACTION))
+           else 0 for j,n in enumerate(servedWeeks)]''',
+     "to": '''    flags=[1 if n else 0 for j,n in enumerate(servedWeeks)]'''},
 
     {"suite": "test_gtfs_query.py", "file": "gtfs_query.py",
      "what": "the fraction becomes a COUNT, so the rule stops being relative to the sampled window -- three bank-holiday Mondays in twelve weeks and three in a four-week window at the end of a registration are then the same answer, and one of them is wrong whichever number is chosen",

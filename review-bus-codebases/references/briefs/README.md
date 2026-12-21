@@ -2,7 +2,7 @@
 
 One file per slice, plus the consolidation brief. Each is the prompt handed to one read-only reviewer, verbatim apart from two things the consolidating session fills in at the top: today's date and the path of the previous run's findings document. Keep the briefs stable; a brief that changes between runs breaks the comparison the skill exists for. If a slice genuinely needs a new question, add it at the end under *Also look at*, dated, rather than rewriting what is there.
 
-Every brief carries the same preamble and the same output shape, so the six reports can be reproduced side by side in the findings document.
+Every brief carries the same preamble and the same output shape, so the reports can be reproduced side by side in the findings document. Four slices as of 21 December 2026, numbered 1 to 4; the portal and satellite-skill briefs were deleted with the scope change recorded in SKILL.md, and a run before that date used six.
 
 ## The common preamble
 

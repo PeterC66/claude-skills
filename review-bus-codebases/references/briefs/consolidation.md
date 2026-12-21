@@ -1,12 +1,12 @@
-# Brief: consolidating the six reports into the plan
+# Brief: consolidating the four reports into the plan
 
 This is for the session running the skill, not for a reviewer.
 
-**The findings document** (`Development Docs/codebase-review-findings_<date>.md`) opens with one paragraph saying what it is, which run it follows, and that the heaviest claims were re-measured; then a line naming the three repositories; then the six reports as delivered, each under `## Review n — <slice heading>` with the slice headings exactly as the briefs name them, so the next run's reviewers can find their section. Do not edit a reviewer's findings beyond fixing a table that `check-tables.mjs` rejects.
+**The findings document** (`Development Docs/codebase-review-findings_<date>.md`) opens with one paragraph saying what it is, which run it follows, and that the heaviest claims were re-measured; then a line naming the three repositories in scope; then the four reports as delivered, each under `## Review n — <slice heading>` with the slice headings exactly as the briefs name them, so the next run's reviewers can find their section. Do not edit a reviewer's findings beyond fixing a table that `check-tables.mjs` rejects.
 
 **The plan document** (`Development Docs/codebase-review_<date>.md`), in this order:
 
-1. A header paragraph: date, scope, method (six reviewers, the measurer, what was re-checked), and that nothing was changed unless the run also fixed the no-decision items.
+1. A header paragraph: date, scope, method (four reviewers, the measurer, what was re-checked), the scope as the SKILL.md table states it on that date, and that nothing was changed unless the run also fixed the no-decision items.
 2. *Verdict up front*: what is good and is not at risk, then the two or three findings that change what the plan should do first. Lead with the measurer's diff against the previous run.
 3. *What was re-checked before it drove the plan*: a table of claim, how it was re-measured, result.
 4. *The findings that matter, grouped*: each group names the reviews and IDs behind it. Say which prior findings closed since the last run and which did not.

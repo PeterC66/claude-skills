@@ -67,6 +67,7 @@ import gtfs_regions
 import index_guard
 import on_demand
 import overpass_fetch
+import same_number
 import services_census
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -79,7 +80,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.15"  # 1.2.15: a weekday a timetable declares, that no date in a feed shorter than a week could test, is kept (gtfs_query.py never_tested; High Wycombe's Carousel buses had no Thursday), and a route filed only as dates for less than a week is printed "until <date>" in place of that week's days (daysUntil; buses-data plan item 8, SC-09). 1.2.14: parallel lanes keep their order where nothing forces a swap: a stop's short back-and-forth no longer turns a corridor round (lane_normals.js minLen; Clyst St Mary), a family lane takes its normal from a member on the street (laneRefRoute; Morley), and a ribbon's members keep the corridor's side, not its leader's (ribbonSide; Perranarworthal, Preesall); exit badge rows read in the order of the lanes beneath them (exit_rows.js orderRowsByInk; Forton); silent_faults.js refuses a route whose stops near the centre are reached by road only the long way round or not at all (cut-off; Flushing, Owston Ferry) and an end caption at the end its journeys do not leave by (end-caption; Holywell Row); a public sheet says it is independent of councils, operators and the Department for Transport (L-08) and names openstreetmap.org/copyright (L-05); esc() escapes the double quote (S-12). 1.2.13: a new route's colour is the free one whose smallest CIEDE2000 difference from the routes beside it, across normal vision and simulated deuteranopia, protanopia and tritanopia, is largest (colour_register.py, site-readiness review A-04), and badges on the orange, red and teal print #111 text, not white (A-06). 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it makes at least half the trips of the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15); one line per operator and date; and silent_faults.js no longer reads that note's lines as numbered-index rows when it sits under the index. 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.16"  # 1.2.16: a town where one route number is two operators' different buses is refused (same_number.py; Wisbech's two 46s were drawn as one, codebase review 7, R2 N53); a place is not left off as closed because of what the building used to be, and an OpenStreetMap end date is read against the day printed on the sheet (landmark_rule.js, R1 N47, N48); rung 0 is recorded as applied only when it left a route off (R2 N56). 1.2.15: a weekday a timetable declares, that no date in a feed shorter than a week could test, is kept (gtfs_query.py never_tested; High Wycombe's Carousel buses had no Thursday), and a route filed only as dates for less than a week is printed "until <date>" in place of that week's days (daysUntil; buses-data plan item 8, SC-09). 1.2.14: parallel lanes keep their order where nothing forces a swap: a stop's short back-and-forth no longer turns a corridor round (lane_normals.js minLen; Clyst St Mary), a family lane takes its normal from a member on the street (laneRefRoute; Morley), and a ribbon's members keep the corridor's side, not its leader's (ribbonSide; Perranarworthal, Preesall); exit badge rows read in the order of the lanes beneath them (exit_rows.js orderRowsByInk; Forton); silent_faults.js refuses a route whose stops near the centre are reached by road only the long way round or not at all (cut-off; Flushing, Owston Ferry) and an end caption at the end its journeys do not leave by (end-caption; Holywell Row); a public sheet says it is independent of councils, operators and the Department for Transport (L-08) and names openstreetmap.org/copyright (L-05); esc() escapes the double quote (S-12). 1.2.13: a new route's colour is the free one whose smallest CIEDE2000 difference from the routes beside it, across normal vision and simulated deuteranopia, protanopia and tritanopia, is largest (colour_register.py, site-readiness review A-04), and badges on the orange, red and teal print #111 text, not white (A-06). 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it makes at least half the trips of the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15); one line per operator and date; and silent_faults.js no longer reads that note's lines as numbered-index rows when it sits under the index. 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -799,6 +800,33 @@ def refuse_at_s1(town_dir, town, what, lines, stage="S1"):
                  f"drawn.\n\n" + "\n".join(f"- {ln}" for ln in lines) + "\n")
     print(f"REFUSED ({what}) -- see {review}")
     sys.exit(1)
+
+
+def two_buses(db, routes, prefixes, town_stops, namer):
+    """What refuses a town where one route number is two operators' different buses, a line per number."""
+    con = sqlite3.connect(db)
+    try:
+        stops = set(town_stops or ()) or {r[0] for p in prefixes for r in con.execute(
+            "SELECT stop_id FROM stops WHERE stop_id LIKE ?", (p + "%",))}
+        found = same_number.find(con.cursor(), routes, stops)
+    finally:
+        con.close()
+    ll, nm = gtfs_coords(db, sorted({b["to"] for f in found for b in f["buses"]}))
+    return same_number.lines(found, lambda s: (namer.name(s, *ll[s])[0] if s in ll else "") or nm.get(s, s))
+
+
+def rung_0(s2):
+    """Apply the ladder's rung 0. ("" or why it failed, the routes it newly left off): the record says
+    what happened, not that it was asked for (engine 1.2.16; 378 builds said "auto-applied" and none was)."""
+    def skipped():
+        with open(os.path.join(s2, "match_cfg.json"), encoding="utf-8") as fh:
+            return json.load(fh).get("skipRoutes") or []
+    before = skipped()
+    p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "curate_services.js"), "--apply"],
+                       cwd=s2, capture_output=True, text=True, encoding="utf-8")
+    if p.returncode:
+        return ((p.stderr or p.stdout).strip().splitlines() or [f"exit {p.returncode}"])[-1][:200], []
+    return "", [r for r in skipped() if r not in before]
 
 
 def gtfs_coords(db, atcos):
@@ -3048,6 +3076,11 @@ def main():
                          + [ln.strip() for ln in census_lines if ln.strip().startswith("LOST")])
         if census_code == 2:
             raise SystemExit("services census could not be taken:\n" + "\n".join(census_lines))
+    # ONE NUMBER, TWO BUSES (engine 1.2.16): S1 grouped the feed by number, so the services can no
+    # longer say it, and everything below draws one line for both. See same_number.py.
+    twins = two_buses(a.db, routes, prefixes, town_stops, namer)
+    if twins:
+        refuse_at_s1(town_dir, a.town, "one number, two buses", twins)
 
     # ---- S2: geometry
     s2 = node("stage.js", "new", "S2", cwd=town_dir)
@@ -3274,14 +3307,17 @@ def main():
     curated = []
     if band == "AMBER":
         print("AMBER -- applying rung 0 (curate_services.js --apply), then re-scoring...")
-        node("curate_services.js", "--apply", cwd=s2, check=False)
-        node("match_routes.js", cwd=s2)                  # rung 0 changes the geometry
+        failed, left_off_0 = rung_0(s2)
+        if left_off_0:
+            node("match_routes.js", cwd=s2)              # rung 0 changed the geometry
         complexity = score()
         newband = complexity.get("band", "UNKNOWN")
         if newband not in ("GREEN", "AMBER", "RED"):
             raise SystemExit("complexity gate could not score this town after rung 0, so it is not drawn: "
                              + complexity.get("why", "no reason given"))
-        curated.append(f"rung 0 auto-applied; band {band} -> {newband}")
+        curated.append((f"rung 0 FAILED and was not applied ({failed})" if failed else
+                        f"rung 0 applied, leaving {', '.join(left_off_0)} off the map" if left_off_0 else
+                        "rung 0 found nothing to leave off") + f"; band {band} -> {newband}")
         print(f"  after rung 0: {newband}")
         band = newband
     ladder = [f"rung {l.get('rung')}: {l.get('action')} -> predicted {l.get('band')}"
@@ -3318,10 +3354,9 @@ def main():
     # ---- S3: routes.json -- the CURRENT-standard config, not a v1 one
     print("naming places (NaPTAN localities; the nearest ONS place for a stop NaPTAN does not know)...")
     # S1's GTFS facts carry NO `key` field -- that is added later, by curation -- so
-    # this genuinely is keyed on the route number, and a town with two same-numbered
-    # routes would silently give one operator's days and headsigns to the other's
-    # spoke. Refuse instead: an auto-draft that cannot tell two routes apart should
-    # stop and say so, not guess. See OA-134.
+    # this genuinely is keyed on the route number. gtfs_query.py groups by number, so
+    # this index can never meet a duplicate: a town whose one number is two operators'
+    # different buses is refused after S1, by same_number.py. See OA-134.
     facts_by_route = index_guard.index_unique(
         json.load(open(os.path.join(s1, "gtfs-services.json"), encoding="utf-8")).get("services", []),
         key=lambda s: str(s["route"]),

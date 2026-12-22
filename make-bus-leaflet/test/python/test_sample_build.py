@@ -99,6 +99,17 @@ class TestClassify(Base):
         self.assertEqual(o["Census"]["missing"], ["1", "2", "3"])
         self.assertEqual(o["Faulty"]["band"], "6+")
 
+    def test_a_deliberate_refusal_is_not_a_crash(self):
+        """R2 N58: these were `other`, "the build failed", and busmaps tried the town again every run."""
+        for said, kind in (("no services left to draw", "services"), ("road box too big", "roadbox"),
+                           ("one number, two buses", "numbers")):
+            self.place("Saner", "Saner", 1, f"REFUSED ({said}) -- see x\n")
+            _, o = self.classify()
+            self.assertEqual(o["Saner"]["kind"], kind)
+            self.assertNotIn("(", sb.stopped_by(kind))          # it has words of its own
+        self.place("Saner", "Saner", 1, "Traceback (most recent call last):\n")
+        self.assertEqual(self.classify()[1]["Saner"]["kind"], "other")
+
     def test_a_colour_refusal_and_the_colours_drawn_are_read(self):
         # plan C15: "REFUSED (colours)" is its own kind, and the newest S3's palette and register
         # entry ride on the outcome for the gate and for busmaps' state.
@@ -348,6 +359,23 @@ class Gate(unittest.TestCase):
 
     def test_routes_falling_by_half_exactly_are_published(self):
         code, g, _ = self.gate({"A": outcome("S5", "1234")}, {"A": outcome("S5", "12", {"internal.svg": "b"})})
+        self.assertEqual((code, g["A"]["decision"]), (0, "publish"))
+
+    def test_the_same_number_of_other_routes_is_held(self):
+        """R2 N54: 1, 2, 3, 4 becoming 5, 6, 7, 8 was "4 routes before and 4 now", and published."""
+        code, g, _ = self.gate({"A": outcome("S5", "1234")}, {"A": outcome("S5", "5678", {"internal.svg": "b"})})
+        self.assertEqual((code, g["A"]["decision"]), (1, "hold"))
+        self.assertEqual(g["A"]["why"], "4 of its 4 routes are gone (lost 1, 2, 3, 4; new 5, 6, 7, 8)")
+        code, g, _ = self.gate({"A": outcome("S5", "1234")}, {"A": outcome("S5", "3456", {"internal.svg": "b"})})
+        self.assertEqual((code, g["A"]["decision"]), (0, "publish"))      # half are still there
+
+    def test_the_gate_reads_the_lines_drawn_where_both_builds_say_them(self):
+        """Ramsey's S1 lists 8 routes and its sheet draws 5; losing 3 of the 5 is most of the map."""
+        was = dict(outcome("S5", "12345678"), colours={r: "#111111" for r in "12345"})
+        now = dict(outcome("S5", "12678", {"internal.svg": "b"}), colours={r: "#111111" for r in "12"})
+        code, g, _ = self.gate({"A": was}, {"A": now})
+        self.assertEqual((code, g["A"]["why"]), (1, "routes fell from 5 to 2 (lost 3, 4, 5)"))
+        code, g, _ = self.gate({"A": dict(was, colours={})}, {"A": now})      # an outcome from before colours
         self.assertEqual((code, g["A"]["decision"]), (0, "publish"))
 
     def test_the_same_sheets_are_unchanged_and_a_new_town_is_published(self):

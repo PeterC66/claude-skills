@@ -385,6 +385,12 @@ def classify_place(root, row, run):
     lost = re.findall(r"  LOST (\S+) \(([^)]*)\): .*?; (ends \d+|.*?)[;,]", log)
     if "REFUSED (services census)" in log:
         kind = "census"
+    elif "REFUSED (one number, two buses)" in log:
+        kind = "numbers"
+    elif "REFUSED (no services left to draw)" in log:
+        kind = "services"
+    elif "REFUSED (road box too big)" in log:
+        kind = "roadbox"
     elif "REFUSED (colours)" in log:
         kind = "colours"
     elif "STOPPED (RED)" in log:
@@ -481,10 +487,21 @@ def cmd_judge(a):
 # town with its last PUBLISHED outcome and holds a town -- its published sheets stay, and an issue
 # is opened -- when it drew sheets before and now:
 #   * stops RED, or draws none at all (refused, or failed), or
-#   * draws fewer than MIN_SHARE of the routes it drew before (plan C9: "fall by more than about half").
+#   * still draws fewer than MIN_SHARE of the routes it drew before (plan C9: "fall by more than about
+#     half"), asked of WHICH routes and not of how many: 1, 2, 3, 4 becoming 5, 6, 7, 8 published as "4
+#     routes before and 4 now" until engine 1.2.16 (codebase review 7, R2 N54).
 # A real change -- a service withdrawn -- looks the same, which is why a held town is released by a
 # person, by name and with a reason (--release), and never by a flag that releases everything.
 MIN_SHARE = 0.5
+
+
+def drawn_routes(prev, cur):
+    """The routes each outcome's sheet draws a line for, before and now: the coloured ones where BOTH
+    outcomes have them, else S1's list for both. S1 counts what is folded into another's line (Ramsey
+    lists 8 and draws 5), and an old outcome has no colours, so the two must be read the same way."""
+    if prev.get("colours") and cur.get("colours"):
+        return list(prev["colours"]), list(cur["colours"])
+    return list(prev.get("kept") or []), list(cur.get("kept") or [])
 
 
 def gate_place(prev, cur, min_share, register_entry=None):
@@ -503,10 +520,13 @@ def gate_place(prev, cur, min_share, register_entry=None):
         else:
             why = f"no longer drawn ({cur.get('kind')})"
         return "hold", why
-    n0, n1 = len(prev.get("kept") or []), len(cur.get("kept") or [])
-    if n1 < min_share * n0:
-        lost = [r for r in prev.get("kept") or [] if r not in (cur.get("kept") or [])]
-        return "hold", f"routes fell from {n0} to {n1} (lost {', '.join(lost)})"
+    was_drawn, now_drawn = drawn_routes(prev, cur)
+    n0, n1 = len(was_drawn), len(now_drawn)
+    lost = [r for r in was_drawn if r not in now_drawn]
+    if n0 - len(lost) < min_share * n0:
+        new = [r for r in now_drawn if r not in was_drawn]
+        return "hold", (f"routes fell from {n0} to {n1} (lost {', '.join(lost)})" if n1 < n0 and not new else
+                        f"{len(lost)} of its {n0} routes are gone (lost {', '.join(lost)}; new {', '.join(new) or 'none'})")
     if prev.get("sheets") and prev.get("sheets") == cur.get("sheets"):
         return "unchanged", "same sheets"
     # plan C15 item 2: a route keeps its colour, and only a person changes it, by editing the
@@ -526,6 +546,9 @@ def gate_place(prev, cur, min_share, register_entry=None):
 STOPPED_BY = {"RED": "stopped RED by the complexity score", "colours": "refused by the colour register",
               "census": "refused by the services census", "T6": "refused by the T6 checks",
               "sanity": "refused by the T6 sanity checks", "centre": "refused at the town centre",
+              "numbers": "refused because one route number is two different buses",
+              "services": "refused because no bus service was left to draw",
+              "roadbox": "refused because its routes need more road than a build will read",
               "other": "the build failed"}
 RUNBOOK = "https://github.com/PeterC66/busmaps/blob/main/RUNBOOK.md#a-rebuild-held-email"
 
@@ -634,7 +657,8 @@ def print_table(o):
         print(f"{b:4} places {c['places']:2} S5 {s5:2} usable {c['usable']:2} "
               f"({round(100 * c['usable'] / s5) if s5 else 0}%) faults {c['faults']:2} false {c['false']} "
               f"centre {c['centre']} census {c['census']} T6 {c['T6']} sanity {c['sanity']} RED {c['RED']} "
-              f"colours {c['colours']} other {c['other']}")
+              f"colours {c['colours']} numbers {c['numbers']} services {c['services']} roadbox {c['roadbox']} "
+              f"other {c['other']}")
 
 
 def main(argv=None):

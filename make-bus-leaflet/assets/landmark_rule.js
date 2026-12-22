@@ -15,7 +15,8 @@
  *
  * THE RULE, in the order it runs:
  *   1. A CANDIDATE is a kept POI that OpenStreetMap does not mark closed
- *      (`disused:*`, `was:*`, `abandoned:*`, or an `end_date` before today) and
+ *      (a `disused:*`, `was:*` or `abandoned:*` tag and no live one that differs, or an
+ *      `end_date` before the build's day) and
  *      that stands within WALK_M of a drawn stop. The distance is straight-line:
  *      "about 500 m walk" in the plan, and a straight 500 m is a short walk in a
  *      town. It does for every town what The Shelfords' hand-written exclusion
@@ -85,10 +86,23 @@ function band(p, tags) {
   return 'low';                         // pub, park, allotments, industrial
 }
 
+/* WHAT IT USED TO BE IS NOT WHAT IT IS (engine 1.2.16, codebase review 7, R1 N47). `disused:shop=carpet`
+ * beside `shop=supermarket` is Huntingdon's open Food Warehouse, which was a carpet shop. So a former tag
+ * closes a place only when it has no live tag of a kind the sheet draws, or the live one says the same. */
+const LIVE_TAGS = ['amenity', 'shop', 'leisure', 'tourism', 'landuse', 'railway'];
 function closedInOsm(tags, today) {
-  if (Object.keys(tags).some(k => /^(disused|was|abandoned):/.test(k))) return true;
+  const former = Object.keys(tags).map(k => /^(?:disused|was|abandoned):(.+)$/.exec(k)).filter(Boolean);
+  if (former.length && (!LIVE_TAGS.some(k => tags[k]) || former.some(m => LIVE_TAGS.includes(m[1]) && tags[m[1]] === tags[m[0]]))) return true;
   const e = String(tags.end_date || '');
-  return /^\d{4}(-\d\d(-\d\d)?)?$/.test(e) && e <= today;
+  if (!/^\d{4}(-\d\d(-\d\d)?)?$/.test(e)) return false;
+  return e.length === 10 ? e <= today : e < today.slice(0, e.length);   // "2027" ends with 2027, not on its first day
+}
+
+/* The day a sheet is built, from the date it prints ("21 December 2026"), so the same config draws the
+ * same places whenever it is drawn (R1 N48); the clock only for a sheet that prints none. */
+function buildDay(generated, now = new Date()) {
+  const t = Date.parse(String(generated || '') + ' UTC');
+  return (Number.isNaN(t) ? now : new Date(t)).toISOString().slice(0, 10);
 }
 
 /* Square metres of the element's bounds, when the pull gave them, else 0. A pull
@@ -176,4 +190,4 @@ function landmarkReport(rule, budget, drawn, offForSpace) {
   };
 }
 
-module.exports = { REACH_MM, landmarkRule, landmarkBudget, landmarkReport, band, closedInOsm, sizeM2, sizeScore, secondary, REASON, WALK_M, CELL_MM, PER_CELL, SHEET_CAP };
+module.exports = { REACH_MM, buildDay, landmarkRule, landmarkBudget, landmarkReport, band, closedInOsm, sizeM2, sizeScore, secondary, REASON, WALK_M, CELL_MM, PER_CELL, SHEET_CAP };

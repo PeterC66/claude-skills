@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { landmarkRule, landmarkBudget, landmarkReport, band, closedInOsm, sizeScore, secondary, WALK_M } = require('./_engine.js').load('landmark_rule.js');
+const { buildDay, landmarkRule, landmarkBudget, landmarkReport, band, closedInOsm, sizeScore, secondary, WALK_M } = require('./_engine.js').load('landmark_rule.js');
 
 const stop = [52.0, 0.0];
 const north = (m) => [52.0 + m / 111320, 0.0];          // a point m metres north of the stop
@@ -21,6 +21,27 @@ test('a place OpenStreetMap marks closed is left off', () => {
   assert.strictEqual(closedInOsm({ end_date: '2025-06' }, '2026-11-30'), true);
   assert.strictEqual(closedInOsm({ end_date: '2027' }, '2026-11-30'), false);
   assert.strictEqual(closedInOsm({ amenity: 'library' }, '2026-11-30'), false);
+  assert.strictEqual(closedInOsm({ amenity: 'library', 'disused:amenity': 'library' }, '2026-11-30'), true);
+});
+
+test('an open place is not closed by what the building used to be (R1 N47)', () => {
+  // Huntingdon's Food Warehouse, way/150714987, and the Old Queen Elizabeth School, as OpenStreetMap has them
+  assert.strictEqual(closedInOsm({ shop: 'supermarket', 'disused:shop': 'carpet' }, '2026-12-22'), false);
+  assert.strictEqual(closedInOsm({ amenity: 'community_centre', 'disused:school': 'yes' }, '2026-12-22'), false);
+});
+
+test('a year or a month closes a place when it is over, not on its first day (R1 N48)', () => {
+  assert.strictEqual(closedInOsm({ shop: 'supermarket', end_date: '2027' }, '2027-06-01'), false);
+  assert.strictEqual(closedInOsm({ shop: 'supermarket', end_date: '2027' }, '2028-01-01'), true);
+  assert.strictEqual(closedInOsm({ shop: 'supermarket', end_date: '2027-03' }, '2027-03-31'), false);
+  assert.strictEqual(closedInOsm({ shop: 'supermarket', end_date: '2027-03-31' }, '2027-03-31'), true);
+});
+
+test("the day is the one the sheet prints, and the clock's only where it prints none (R1 N48)", () => {
+  const now = new Date('2031-05-05T12:00:00Z');
+  assert.strictEqual(buildDay('21 December 2026', now), '2026-12-21');
+  assert.strictEqual(buildDay('1 June 2026', now), '2026-06-01');
+  assert.strictEqual(buildDay(undefined, now), '2031-05-05');
 });
 
 test('the score orders by category band, then Wikidata, size and closeness; ties by OpenStreetMap id', () => {

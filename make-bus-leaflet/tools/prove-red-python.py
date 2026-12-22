@@ -50,6 +50,19 @@ MUTATIONS = [
     # ---------------------------------------------------------------- draft_town.py, engine 1.2.4
     # The S1 record says where each bus goes, for the page of a town that is not drawn. No sheet
     # reads it, so no byte gate sees any of this.
+    # engine 1.2.17
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a circular bus from elsewhere is titled as starting in the town (Talke's 3)",
+     "find": "    if title and (not ends or title.startswith(CIRCULAR_FROM)):",
+     "to": "    if title and not ends:"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a bus out and back by one road is called circular",
+     "find": "        if same > CIRCLE_SAME_SHARE * len(back):",
+     "to": "        if False:"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a through route with one spoke is titled as starting in the town (Talke's 36)",
+     "find": "        if ends[0] in both and other:",
+     "to": "        if False:"},
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "a route is credited only with its own ticks, so a place's row leaves out a bus that goes there",
      "find": "        places = [p for p in a[\"called\"] if p in ticked]",

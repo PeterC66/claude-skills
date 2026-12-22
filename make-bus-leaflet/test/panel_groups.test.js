@@ -13,7 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { ENGINE_DIR, load } = require('./_engine');
-const { groupsFit, indexRows } = load('panel_groups.js');
+const { groupsFit, panelMode, operatorSub, indexRows } = load('panel_groups.js');
 
 // The panel's own rhythm, reduced to what the list reads: each gap is 5 mm.
 const rhythm = { gapDown: () => 5, AIR_ABOVE_HEAD: 0, AIR_BELOW_HEAD: 0, CAP: 0.7 };
@@ -44,6 +44,29 @@ test('a note waiting for the space under the Key has it', () => {
   assert.strictEqual(fit(120, 145, { notesWaiting: true }), false);
 });
 
+test('where headings do not fit, each row names its company, on a line more only if the map loses nothing', () => {
+  const mode = (grouped, rows, tight, o = {}) => panelMode({ names: 0, heads: [40], notesWaiting: false, footerTop: FOOT, ...o,
+    measure: (g) => ({ endY: g === true ? grouped : g === 'rows' ? rows : tight, rhythm, x: 200, x1: 294 }) });
+  assert.strictEqual(mode(145, 125, 120), true);
+  assert.strictEqual(mode(186, 165, 160), 'rows');
+  assert.strictEqual(mode(190, 186, 160), 'tight');
+  assert.strictEqual(mode(190, 172, 150, { names: 5 }), 'tight', 'the extra lines would cost a numbered name');
+  assert.strictEqual(mode(190, 165, 160, { notesWaiting: true }), 'tight');
+  assert.strictEqual(mode(190, 160, 160, { notesWaiting: true, names: 9 }), 'rows', 'no taller, so nothing is lost');
+});
+
+test('a row gives up its "via" before its company, and takes a line more only where it may', () => {
+  const said = [], row = (room, mode, op = 'Trent') => operatorSub({ route: '9', forms: ['Daily · via Ely', 'Daily'], mode, size: 3, room,
+    operators: [{ name: 'Other', routes: ['8'] }, { name: op, routes: ['9'] }], measure: (t, z) => t.length * z, warn: (m) => said.push(m) });
+  assert.strictEqual(row(69, 'tight'), 'Daily · via Ely · Trent');
+  assert.strictEqual(row(56, 'tight'), 'Daily · via Ely · Trent', 'shrunk to 2.4 mm it still fits');
+  assert.strictEqual(row(50, 'tight'), 'Daily · Trent');
+  assert.strictEqual(row(20, 'rows'), 'Daily · via Ely · Trent', 'subLines breaks it');
+  assert.deepStrictEqual(said, []);
+  assert.strictEqual(row(20, 'tight'), 'Daily · via Ely');
+  assert.match(said[0], /no room to name its company, Trent/);
+});
+
 const FIXTURE = path.join(__dirname, 'fixtures', 'estate', 'Areas', 'March', 'ci-reference');
 function draw(panelGroups, keyRow, company) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'panelgroups-'));
@@ -62,13 +85,16 @@ function draw(panelGroups, keyRow, company) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-test('"ifRoom" draws exactly the grouped sheet where it fits and exactly the plain one where it does not', () => {
+test('"ifRoom" draws exactly the grouped sheet where it fits, and names the company on each row where it does not', () => {
   const grouped = draw(true), plain = draw(null);
   assert.match(grouped, />DEWS COACHES</);
   assert.doesNotMatch(plain, />DEWS COACHES</);
   assert.ok(draw('ifRoom') === grouped, 'March has the room: the same bytes as a hand config that says true');
   const ROW = 8;   // the Key opened out until headings above it would push it into the footer
-  assert.ok(draw('ifRoom', ROW) === draw(null, ROW), 'no room: the same bytes as no headings at all');
+  const rows = draw('ifRoom', ROW);
+  assert.doesNotMatch(rows, />DEWS COACHES</);
+  assert.match(rows, / · Dews Coaches</i, 'no room for headings: the company is on the row');
+  assert.doesNotMatch(draw(null, ROW), / · Dews Coaches</i);
   const LONG = 'Stagecoach Cumbria and North Lancashire / Stagecoach North East';
-  assert.ok(draw('ifRoom', null, LONG) === draw(null, null, LONG), 'one heading wider than the column: none');
+  assert.doesNotMatch(draw('ifRoom', null, LONG), new RegExp('>' + LONG.toUpperCase() + '<'), 'one heading wider than the column: none');
 });

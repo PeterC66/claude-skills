@@ -805,33 +805,24 @@ class TestMain(RegionFixtures, Scratch):
         self.assertEqual([r[0] for r in con.execute("SELECT ATCOCode FROM naptan")], ["0500A"])
 
     def test_the_rebuild_replaces_the_FILE_rather_than_writing_into_it(self):
-        """`os.remove(out)` before the connection is opened, and this is the ONLY
-        thing it does that anything can observe -- which is worth stating rather
-        than leaving to be rediscovered.
-
-        `create_table` already begins `DROP TABLE IF EXISTS naptan`, so the rows
-        above would be replaced whether the file were removed or not; the mutation
-        that turns `os.remove` into `pass` SURVIVED the first version of this case
-        for exactly that reason. What the removal alone decides is whether
-        anything ELSE in the old file survives -- a table an older version of this
-        script wrote, under a name the current one has never heard of and would
-        therefore never drop. A register is a rebuilt artefact, not an accumulating
-        one."""
+        """A register is a rebuilt artefact, not an accumulating one. `create_table` drops
+        `naptan`, so only a table of ANOTHER name can show that an old file was built on.
+        Since 1.2.16 there are two old files to ask about: the last register, which the new
+        one is moved over, and the `.part` a stopped run leaves, which is removed first."""
         self.write_regions({"cambridgeshire": {
             "status": "built", "db": self.gtfs("cambridgeshire", ["0500A"])}})
         self.serve({"050": [{"ATCOCode": "0500A"}]})
         out = self.path("out", "naptan.sqlite")
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        stale = sqlite3.connect(out)
-        stale.execute("CREATE TABLE naptan_v0 (ATCOCode TEXT)")
-        stale.execute("INSERT INTO naptan_v0 VALUES ('0500OLD')")
-        stale.commit()
-        stale.close()
+        for old in (out, out + ".part"):
+            con = sqlite3.connect(old)
+            con.execute("CREATE TABLE left_by_an_older_version (x TEXT)")
+            con.commit()
+            con.close()
         self.build()
         con = sqlite3.connect(out)
         self.addCleanup(con.close)
-        tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-        self.assertEqual(tables, ["naptan"])
+        self.assertEqual([r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")], ["naptan"])
 
     def test_keep_cache_writes_the_raw_csv_beside_the_register(self):
         self.write_regions({"cambridgeshire": {

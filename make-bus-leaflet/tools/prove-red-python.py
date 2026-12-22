@@ -1263,9 +1263,9 @@ MUTATIONS = [
      "to": '                fetched.append({"area": area, "rows": 0})'},
 
     {"suite": "test_naptan_build.py", "file": "naptan_build.py",
-     "what": "an existing register is not removed before the rebuild, so a rebuild that should have shrunk the table keeps every row the last one had",
-     "find": '        os.remove(out)',
-     "to": '        pass'},
+     "what": "a part-built register a stopped run left behind is built on, so whatever it held goes into the new one",
+     "find": "    if os.path.exists(part):\n        os.remove(part)",
+     "to": "    if os.path.exists(part):\n        pass"},
 
     {"suite": "test_naptan_build.py", "file": "naptan_build.py",
      "what": "the provenance timestamp loses its ISO UTC shape, so everything that reads how old the register is -- the board and the refresh report -- gets a string it cannot parse",

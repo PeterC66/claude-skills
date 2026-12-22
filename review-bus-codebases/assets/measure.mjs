@@ -187,9 +187,10 @@ export function measure({ BUSES, SKILLS, BUSMAPS, now = new Date() }) {
   const enginePkg = exists(path.join(ENGINE, 'package.json')) ? JSON.parse(read(path.join(ENGINE, 'package.json'))) : { scripts: {} };
   // busmaps tests: unittest discovers test_*.py under tests/ (tests.yml runs it), and the
   // report Worker's *.test.mjs runs by name. A file in either place that no workflow runs
-  // is the finding; the join is read from busmaps' own workflows.
+  // is the finding; the join is read from busmaps' own workflows. What sits under
+  // tests/fixtures/ is data a test reads, so it is neither.
   const busmapsWorkflowText = tracked(BUSMAPS, '.github/workflows', { exts: ['.yml'] }).map(read).join('\n');
-  const busmapsTestPy = tracked(BUSMAPS, 'tests', { exts: ['.py'] });
+  const busmapsTestPy = tracked(BUSMAPS, 'tests', { exts: ['.py'] }).filter(f => !/[\\/]fixtures[\\/]/.test(f));
   const unittestFiles = busmapsTestPy.filter(f => /[\\/]test_[^\\/]+\.py$/.test(f));
   const harnessFiles = busmapsTestPy.filter(f => !/[\\/]test_[^\\/]+\.py$/.test(f));
   const workerTests = tracked(BUSMAPS, 'worker', { exts: ['.test.mjs'] });

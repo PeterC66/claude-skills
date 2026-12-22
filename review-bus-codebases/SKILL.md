@@ -129,6 +129,15 @@ Then write the round into the project memory store (a `project_codebase_review_<
 - **A test can look dead from one shell and alive from another.** `stale_inputs.test.js` defaulted to the old home and did a bare `return` when it was missing, so it read as "green without running since the move" — and on the laptop a user-scope `BUSES_DIR` made it run. Anything leaning on a user-scope variable works on one machine and skips silently on the next; the fix is the shared skip helper, not the variable.
 - **A list filed for a reader in another repository is a list nobody reads.** OA-507 was filed so the next hash-mover would find the ride-along items, and lived only in buses-data; two hash-moving changes in claude-skills went past it. A pointer now sits where the hash-mover works (`changing-the-engine.md` and the place `SKILL.md`'s hash note). When a plan files a row for "whoever next touches X", put one sentence beside X.
 
+## What the seventh run taught, 2026-12-22
+
+- **Prove a guard on what reaches it, not on what it would do.** The worst finding was a refusal that is documented, tested and unreachable: its input is grouped by the very key it checks for duplicates, and its test passes because it takes its rows from a hand map where a person had already separated them. When a brief asks whether a gate fails open, trace what a real run hands it.
+- **Run a count of a fault first where the fault is known to be.** The consolidating session's first count of the same fault found almost none and missed the known case, because it matched on identical stops and the two buses use different bays. If the known case is not in the results, the count is wrong.
+- **A re-check refutes something most runs, so check the "found no match" claims too.** One reviewer reported that no test covered a log line, and a test asserts it. A claim that something is absent rests on one search and is cheap to repeat.
+- **Read what a cost is measured against before putting it to Peter.** The nightly checks' six hours a month read as money until the push preflight printed that they sit inside an allowance that was mostly unspent.
+- **Work the unattended plan must wait on goes into that plan as numbered items**, not into open actions: its item 7 waits on them by number, and it is what sessions work from. Open actions hold the rest.
+- **The transcripts were 0 bytes for the third run running**, so write each report out as it arrives.
+
 ## What the scope change of 21 December 2026 decided
 
 - **The review follows the new approach, not the old one.** The portal was frozen on 4 December 2026 and retires at plan stage E; the hand maps and the monthly refresh are retired; busmaps builds every town with the engine it pins. A review that spends a reviewer's time on code the build never runs is measuring the past, so the slices were cut to what runs.

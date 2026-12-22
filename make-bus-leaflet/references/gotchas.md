@@ -659,3 +659,11 @@ Soham was built from scratch on 2026-09-24 (buses-data `3d085dc6`), and each of 
 **One operator filing one number twice is nearly always one bus.** Of 25 such pairs in 312 places nearly all were a through route filed in two halves that meet in the town, First's A, B and C at Wisbech among them. So only different operators are compared, and Salisbury's 66, which two companies run jointly over the same stops, stays one bus.
 
 **"Applied" has to mean something changed.** Rung 0 was recorded as "auto-applied" by 378 builds, and no recent build's `match_cfg.json` holds a `skipRoutes`. The record now names the routes left off, or says there were none, or says it failed.
+
+## Three things Peter saw that no check asked (engine 1.2.17, 2026-12-22)
+
+**`match_routes.js` recorded every straight join and nothing read the record.** Where it finds no road between two stops it joins them with a straight line, writes `null` for the edge and lists the reason in `fallbacks`. Downside's 216 and UK910 crossed the sheet that way for 30 km, past every check, until Peter asked why two buses were so straight. `silent_faults.js` now refuses a sheet where such a join runs beside no road for 0.3 km inside the frame, or is over 2.5 km long and shows for 1 km. A short join along a real straight street is harmless and passes, which is most of them. The frame shows ground beyond the drafting circle, so the check reads out to 1.4 times it: at 1.0 it passed Locking, whose W1 crosses fields at the top of the sheet.
+
+**"Town – Hanley" says the bus starts in the town.** Four of Talke's buses start in Hanley, come round through Talke and go back by another road, and are now "Circular from Stoke-on-Trent". A bus that goes out and back by one road is not a circle, so `circular_from()` measures how much of the way back is beside the way out. A through route with one spoke now names its near end as well, "Kidsgrove – Talke and Talke Pits – Stoke-on-Trent".
+
+**A heading left off for want of room left the fact off too.** `panel_groups.js` drops company headings to save a place name, and the sheet then said nowhere whose buses they were. Each row now ends with its company, and only a row with no room for it stays without.

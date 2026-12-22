@@ -16,6 +16,13 @@
  *   - every heading fits the column: Corbridge's "Stagecoach Cumbria and North Lancashire /
  *     Stagecoach North East" ran 19 mm off the page, and would need type below 2.4 mm.
  * Grouping is a kindness to the reader; a name is a fact, and a fact wins.
+ *
+ * WHERE THE HEADINGS DO NOT FIT, EACH ROW NAMES ITS COMPANY (engine 1.2.17). Sutton in
+ * Ashfield, Billinge and Helsby then said nowhere whose buses they were, which Peter found on
+ * the contact sheets of 22 December 2026. panelMode() answers `true` (headings), 'rows' (each
+ * row ends with its company, on a line more where it must, when that costs the map nothing by
+ * the same tests) or 'tight' (only where the row has the room, so the panel is no taller than
+ * it was). services_panel.js operatorSub() draws both.
  */
 'use strict';
 
@@ -41,4 +48,24 @@ function groupsFit({ measure, names, heads, notesWaiting, footerTop }) {
   return indexRows(grouped, footerTop) >= Math.min(names, indexRows(measure(false), footerTop));
 }
 
-module.exports = { groupsFit, indexRows };
+function panelMode(d) {
+  if (groupsFit(d)) return true;
+  const rows = d.measure('rows'), tight = d.measure('tight');
+  if (rows.endY <= tight.endY) return 'rows';
+  return groupsFit({ ...d, heads: [], measure: (g) => (g ? rows : tight) }) ? 'rows' : 'tight';
+}
+
+/* The row's words with its company last. `forms` is the subtitle as written, then without its
+ * "via …" (services_panel.js subForms). The words stay at size, then go to the 2.4 mm floor. Then
+ * 'rows' runs to another line, and 'tight' gives up the "via" for the name, or says it could not. */
+function operatorSub({ route, forms, operators, mode, size, room, measure, warn }) {
+  const op = ((operators || []).find(o => (o.routes || []).includes(route)) || {}).name;
+  if (!op) return forms[0];
+  const named = forms.map(s => (s ? s + ' · ' + op : op));
+  for (const t of mode === 'rows' ? named.slice(0, 1) : named) for (const z of [size, Math.min(size, 2.4)]) if (measure(t, z) <= room) return t;
+  if (mode === 'rows') return named[0];
+  warn(`panel: service ${route}'s row has no room to name its company, ${op}.\n`);
+  return forms[0];
+}
+
+module.exports = { groupsFit, panelMode, operatorSub, indexRows };

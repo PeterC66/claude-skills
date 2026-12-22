@@ -102,6 +102,11 @@ const T = {
   cutExtraKm: 2,          // …and this much further, or unreachable, is cut off from the centre
   cutNearKm: 0.3,         // a route with a stop this near the centre serves it
   cutPieceNodes: 50,      // points join the road network only in a piece this big
+  chordOffKm: 0.3,        // straight-line: a route's straight joins, off every road for this long inside the frame…
+  chordInKm: 1.0,         // …or this long inside it at all…
+  chordLongKm: 2.5,       // …when the join is longer than this end to end (match_routes.js maxEdgeKm)
+  chordRoadKm: 0.06,      // a join within this of a road is on it
+  chordReach: 1.4,        // the frame shows ground out to this many times the drafting circle
 };
 
 // ------------------------------------------------------------------ geometry
@@ -232,8 +237,10 @@ function internalPanel(P) {
   return rows;
 }
 /* "Chard – Merriott / Taunton" -> ["Merriott", "Taunton"]. A line with no dash
- * ("Cirencester Town Service") names no destination. */
+ * ("Cirencester Town Service") names no destination, but "Circular from Hanley" does. */
 function destinationsOf(desc) {
+  const loop = /^Circular from (.+)$/.exec(String(desc).trim());
+  if (loop) return [loop[1]];
   const m = String(desc).split(/\s[–—-]\s/);
   if (m.length < 2) return [];
   return m.slice(1).join(' – ').split(/\s*\/\s*|,\s*/).map(s => s.replace(/^via\s+/i, '').trim()).filter(Boolean);
@@ -679,6 +686,63 @@ function checkCutOff(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', checked, roadNodes: G.nodes, findings };
 }
 
+/* STRAIGHT-LINE (engine 1.2.17, buses-data). Where match_routes.js finds no road between two
+ * stops it joins them with a straight line and writes `null` for that edge, and nothing read it:
+ * Downside's 216 and UK910 crossed the sheet as two straight lines 30 km long, which Peter found
+ * on the contact sheets. Most such joins are harmless, a few hundred metres along a real straight
+ * street, so what counts is the length inside the frame that no road runs beside, a route's
+ * joins added together, or a long join that shows for a kilometre whatever it runs beside.
+ * Over the newest build of 755 places (22 December 2026) eleven fail, among them Locking,
+ * whose W1 crosses fields, and Chirk Bank, whose Welsh half has no roads in the England extract. */
+function checkStraightLine(b) {
+  const id = 'straight-line';
+  if (!b.internal) return { id, verdict: 'blind', why: 'no internal.svg' };
+  const ancAtco = (b.intownCfg && b.intownCfg.anchor) || (b.routes && b.routes.anchor);
+  const anc = ancAtco && b.ll[ancAtco];
+  if (!anc) return { id, verdict: 'blind', why: 'no anchor to measure from' };
+  if (!b.paths) return { id, verdict: 'blind', why: 'no drawn lines (routes_paths.json)' };
+  if (!b.roads) return { id, verdict: 'blind', why: 'no streets from S2 (_roads_osm.json), so no line can be laid on a road' };
+  const reach = T.chordReach * frameReach(b.intownCfg), findings = [], STEP = 0.02;
+  // Road points every 20 m or so, in cells wider than chordRoadKm each way at our latitudes.
+  let cells = null;
+  const key = (p) => Math.floor(p[0] * 1000) + ',' + Math.floor(p[1] * 600);
+  const nearRoad = (p) => {
+    if (!cells) {
+      cells = new Map();
+      for (const e of b.roads.elements || []) for (let i = 1; i < (e.geometry || []).length; i++) {
+        const u = e.geometry[i - 1], v = e.geometry[i], n = Math.max(1, Math.ceil(km([u.lat, u.lon], [v.lat, v.lon]) / STEP));
+        for (let k = 0; k <= n; k++) {
+          const q = [u.lat + (v.lat - u.lat) * k / n, u.lon + (v.lon - u.lon) * k / n], c = key(q);
+          if (!cells.has(c)) cells.set(c, []);
+          cells.get(c).push(q);
+        }
+      }
+    }
+    for (const i of [-0.001, 0, 0.001]) for (const j of [-1 / 600, 0, 1 / 600])
+      if ((cells.get(key([p[0] + i, p[1] + j])) || []).some(q => km(p, q) < T.chordRoadKm)) return true;
+    return false;
+  };
+  for (const [route, r] of Object.entries(b.paths)) {
+    let off = 0, longIn = 0, long = 0;
+    (r.edges || []).forEach((e, i) => {
+      const u = r.pts[i], v = r.pts[i + 1];
+      if (e !== null || !u || !v) return;
+      const len = km(u, v), n = Math.max(1, Math.ceil(len / STEP));
+      let inside = 0;
+      for (let k = 0; k < n; k++) {
+        const p = [u[0] + (v[0] - u[0]) * (k + 0.5) / n, u[1] + (v[1] - u[1]) * (k + 0.5) / n];
+        if (km(anc, p) > reach) continue;
+        inside += len / n;
+        if (!nearRoad(p)) off += len / n;
+      }
+      if (inside > 0) long = Math.max(long, len);
+      if (len > T.chordLongKm) longIn += inside;
+    });
+    if (off >= T.chordOffKm || longIn >= T.chordInKm) findings.push({ route, offRoadKm: +off.toFixed(2), longKm: +long.toFixed(1) });
+  }
+  return { id, verdict: findings.length ? 'fail' : 'pass', checked: Object.keys(b.paths).length, findings };
+}
+
 function checkPanelNoSpoke(b) {
   const id = 'panel-no-spoke';
   if (!b.internal || !b.external) return { id, verdict: 'blind', why: 'needs both sheets' };
@@ -974,7 +1038,7 @@ function checkBadgeOffArm(b) {
   return { id, verdict: findings.length ? 'fail' : 'pass', checked, findings };
 }
 
-const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal, checkInwardExit, checkEndCaption, checkCutOff,
+const CHECKS = [checkWrongArm, checkPanelNoSpoke, checkSpokeUnderPanel, checkBadgeNoPanel, checkAnchorOffFrame, checkEmptyExternal, checkInwardExit, checkEndCaption, checkCutOff, checkStraightLine,
   checkTextOverText, checkPanelUndrawn, checkTextClipped, checkIndexDuplicate, checkEdgeCrowd, checkBadgeOffArm];
 
 /* Read one build folder and run every check. `opts.naptan` names the register. */
@@ -1009,6 +1073,7 @@ function summaryLine(c) {
     if (c.id === 'wrong-arm') return `"${x.label}" printed at ${x.labelBearing}°, its arm${x.arms.length > 1 ? 's' : ''} ${x.arms.map(a => a.route + ' ' + a.bearing + '°').join(', ')} (${x.off}° off)`;
     if (c.id === 'end-caption') return `${x.route}'s "${x.label}" is at its ${x.side} end, but the journeys that go there leave by its ${x.leaves} end`;
     if (c.id === 'cut-off') return `${x.route}'s ${x.stops} stop${x.stops > 1 ? 's' : ''} in the frame ${x.stops > 1 ? 'are' : 'is'} cut off from the centre: the nearest is ${x.nearestKm} km away straight and ${x.byRoadKm === null ? 'not reachable' : x.byRoadKm + ' km'} by road`;
+    if (c.id === 'straight-line') return `${x.route} is drawn as a straight line where no road was found (the longest join is ${x.longKm} km; ${x.offRoadKm} km in the frame runs beside no road)`;
     if (c.id === 'inward-exit') return `${x.route}'s "${x.label}" at ${x.bearing}° is on a road it only comes in by (nearest way out ${x.outKm === null ? 'none' : x.outKm + ' km'} off)`;
     if (c.id === 'panel-no-spoke') return `${x.route} "${x.panel}" reaches ${x.farKm} km and has no external spoke`;
     if (c.id === 'spoke-under-panel') return `${x.what} "${x.name}" at ${x.at} under the ${x.under}`;

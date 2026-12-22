@@ -166,7 +166,7 @@ function road(id0, lat, lon0, lon1) {
 }
 const verdicts = (r) => Object.fromEntries(r.checks.map(c => [c.id, c.verdict]));
 const ALL_PASS = { 'wrong-arm': 'pass', 'panel-no-spoke': 'pass', 'spoke-under-panel': 'pass', 'badge-no-panel': 'pass', 'anchor-off-frame': 'pass', 'empty-external': 'pass', 'inward-exit': 'pass',
-  'end-caption': 'pass', 'cut-off': 'pass',
+  'end-caption': 'pass', 'cut-off': 'pass', 'straight-line': 'pass',
   'text-over-text': 'pass', 'panel-undrawn': 'pass', 'text-clipped': 'pass', 'index-duplicate': 'pass', 'edge-crowd': 'pass',
   'badge-off-arm': 'pass' };
 const onlyFails = (r, id) => assert.deepStrictEqual(verdicts(r), { ...ALL_PASS, [id]: 'fail' });
@@ -363,6 +363,39 @@ test('cut-off: across a bridge far downstream it still fails; a bridge by the ce
   assert.strictEqual(far.verdict, 'fail');
   assert.ok(far.findings[0].byRoadKm > 15, `round by the bridge, got ${far.findings[0].byRoadKm} km`);
   assert.strictEqual(checkBuild(build({ farBank: true, bridgeLon: 0 })).checks.find(x => x.id === 'cut-off').verdict, 'pass');
+});
+
+// STRAIGHT-LINE (engine 1.2.17): Downside's 216 crossed the sheet as a straight line 30 km long.
+// The town's one street runs along latitude 52, so a join along it is on a road and one north is not.
+const joined = (from, to, edge = null) => {
+  const s4 = build();
+  fs.writeFileSync(path.join(s4, 'routes_paths.json'), JSON.stringify({ routes: { R1: { pts: [[52, -0.06], from, to], edges: [7, edge] } } }));
+  return checkBuild(s4).checks.find(x => x.id === 'straight-line');
+};
+test('straight-line: a join no road runs beside fails, and the same line on a matched road does not', () => {
+  const c = joined([52, 0], [52.008, 0.004]);
+  assert.strictEqual(c.verdict, 'fail');
+  assert.ok(c.findings[0].route === 'R1' && c.findings[0].offRoadKm > 0.7, JSON.stringify(c.findings));
+  assert.strictEqual(joined([52, 0], [52.008, 0.004], 9).verdict, 'pass');
+});
+test('straight-line: a short join along a real street, or one far outside the frame, passes', () => {
+  assert.strictEqual(joined([52, 0], [52, 0.012]).verdict, 'pass');
+  assert.strictEqual(joined([52.1, 0], [52.12, 0]).verdict, 'pass');
+});
+test('straight-line: a long join fails for the kilometre it shows, though a street runs beside it', () => {
+  const c = joined([52, -0.01], [52, 0.05]);
+  assert.strictEqual(c.verdict, 'fail');
+  assert.ok(c.findings[0].longKm > 4 && c.findings[0].offRoadKm < 0.05, JSON.stringify(c.findings));
+});
+test('straight-line: no streets from S2 is blind, never a pass', () => {
+  const s4 = build();
+  fs.rmSync(path.join(s4, '_roads_osm.json'));
+  assert.strictEqual(checkBuild(s4).checks.find(x => x.id === 'straight-line').verdict, 'blind');
+});
+
+test('destinationsOf: a circular row names the place it comes round from', () => {
+  assert.deepStrictEqual(load('silent_faults.js').destinationsOf('Circular from Hanley'), ['Hanley']);
+  assert.deepStrictEqual(load('silent_faults.js').destinationsOf('Circular via Teversal'), []);
 });
 
 test('cut-off: no streets from S2 is blind, never a pass', () => {

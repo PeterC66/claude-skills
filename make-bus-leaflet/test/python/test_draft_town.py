@@ -1945,6 +1945,29 @@ class AThroughRouteIsTitledThroughTheTown(unittest.TestCase):
     def test_without_through_nothing_changes(self):
         self.assertEqual(dt.describe_route("302", "Chatteris", self.EXT, {}), "Chatteris – St Ives / March")
 
+    def test_a_through_route_with_one_spoke_names_its_near_end_too(self):
+        """Talke's 36 starts at Clough Hall in Kidsgrove, too near for a spoke."""
+        def title(start, town="Talke", end="Hanley", near=None):
+            return dt.describe_route("36", town, [{"route": "36", "label": "Hanley"}], {"36": {"start": start, "end": end}},
+                                     None, set(), None, {"36": {start, end} if near is None else near})
+        self.assertEqual(title("Kidsgrove"), "Kidsgrove – Talke – Hanley")
+        self.assertEqual(title("Kidsgrove", near={"Hanley"}), "Talke – Hanley", "it does not end in Kidsgrove itself")
+        # The spoke and the arrow call the far end by two names: which is the near one is not known.
+        self.assertEqual(title("Kidsgrove", end="Stoke-on-Trent"), "Talke – Hanley")
+        for near, town in (("Blandford", "Blandford Forum"), ("Bishops Cleeve", "Bishop's Cleeve"),
+                           ("Bowness on Windermere", "Bowness-on-Windermere"), ("Old Felixstowe", "Felixstowe")):
+            self.assertEqual(title(near, town), f"{town} – Hanley")
+
+    def test_an_end_in_a_citys_suburb_across_the_village_is_not_the_city(self):
+        """Nether Poppleton's 5 ends in Acomb, filed under York, and York is the other way."""
+        namer = _namer(self, [_stop("T001", "Town"), _stop("A001", "Acomb", "York"), _stop("K001", "Clough", "Kidsgrove"),
+                              _stop("P001", "Brow", "Town")],
+                       ipn=[("BUA", "York", *_at(3)), ("BUA", "Kidsgrove", *_at(1)), ("BUA", "Town", *_at(0)), ("LOC", "Brow", *_at(0.3))])
+        ll = {"T001": _at(0), "A001": _at(0.5), "K001": _at(0.5), "P001": _at(0.3)}
+        near = lambda *stops: dt.near_ends({"canonical": [{"stops": list(stops)}]}, ll, namer, "Town")
+        self.assertEqual(near("A001", "T001", "K001"), {"Kidsgrove"})
+        self.assertEqual(near("P001", "T001", "A001"), set())
+
     def test_through_routes_reads_the_patterns(self):
         chains = {"302": {"directions": [{"stops": ["M1", "T001", "T002", "S1"]}]},
                   "303": {"directions": [{"stops": ["H1", "T001"]}, {"stops": ["T002", "H1"]}]},
@@ -2096,6 +2119,28 @@ class WhereEachBusGoesIsKnownBeforeAnyRefusal(unittest.TestCase):
         chain = self._arms([["E001", "E000", "T001"]], [])[2]
         got = dt.route_destinations(["R"], {"R": chain}, self.ll, ("T00",), "T001", self.namer, "Town")
         self.assertEqual(got, {"where": {"R": "Bby – Town"}, "spokes": []})
+
+    def _circle(self, stops):
+        """A bus from Eastby round through Town: E on one road, N on the other."""
+        for i in range(3):
+            self.ll[f"N{i:03}"] = [x + 0.02 for x in _at(1 + i)]
+            self.namer.naptan[f"N{i:03}"] = ("Northby", None)
+        got, title, _c = self._arms([stops], stops)
+        return title, dt.describe_route("R", "Town", [{"route": "R", "label": "Cby"}], {}, None, None, {"R": title})
+
+    def test_a_circular_bus_from_elsewhere_says_where_it_comes_round_from(self):
+        """Talke's 3: out of Hanley by one road, home by another (Peter, 22 December 2026)."""
+        title, row = self._circle(["E002", "E001", "E000", "T001", "N000", "N001", "N002", "E002"])
+        self.assertEqual((title, row), ("Circular from Cby", "Circular from Cby"))
+
+    def test_out_and_back_by_one_road_is_not_a_circle(self):
+        title, row = self._circle(["E002", "E001", "E000", "T001", "E000", "E001", "E002"])
+        self.assertEqual((title, row), (None, "Town – Cby"))
+
+    def test_a_bus_that_ends_elsewhere_or_starts_in_town_is_not_a_circle(self):
+        self.assertIsNone(self._circle(["E002", "E001", "E000", "T001", "N000", "N001", "N002"])[0])
+        self.assertEqual(self._circle(["T001", "E000", "E001", "E002", "N002", "N001", "N000", "T001"])[0],
+                         "Circular via Northby")
 
     def test_a_route_that_ends_in_the_towns_own_outlying_part_is_a_town_service(self):
         """St Neots' 61 ends in Eynesbury, which NaPTAN files under St Neots."""

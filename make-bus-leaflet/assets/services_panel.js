@@ -42,6 +42,7 @@ const path = require('path');
 // where the printable area ends. The three left below are quoting the number to a
 // reader, not computing with it.
 const { W: PAGE_W } = require(path.join(__dirname, 'page.js'));
+const { operatorSub } = require(path.join(__dirname, 'panel_groups.js'));
 
 /* minorityNotes — the words for the workings a route's drawn line leaves out
  * (buses-data OA-452 item 1).
@@ -349,6 +350,9 @@ function drawServicesPanel(deps) {
     process.stderr.write(`panel: service ${routeKey} runs minority workings the line leaves out (${mn.long}), but its row has no room to say so — shorten its subtitle, or set routes.json minorityNote["${routeKey}"].\n`);
     return sub;
   }
+  // The row's company, where its headings found no room (panel_groups.js operatorSub).
+  const OPROWS = RJ.panelGroups==='rows' || RJ.panelGroups==='tight';
+  const opSub = (r, sub, x, size)=>OPROWS ? operatorSub({ route:r, forms:subForms(sub), operators:RJ.operators, mode:RJ.panelGroups, size, room:PAGE_W-(PRINT_SAFE||0)-x, measure:(t,z)=>FONT.textWidth(t,z,false), warn:(m)=>process.stderr.write(m) }) : sub;
   if(MINORITY) for(const r of panelOrder) if(MINORITY[r])
     process.stderr.write(`panel: service ${r} — ${MINORITY[r].long} (`
       + MINORITY[r].runs.map((u)=>u.journeys+' of '+u.of+': '+u.words.join(', ')).join('; ') + ').\n');
@@ -636,7 +640,7 @@ function drawServicesPanel(deps) {
     if(PCOLS&&PCOLS.keyAt&&PCOLS.keyAt.y!=null && bottom > PCOLS.keyAt.y-(PS?PS.head*CAP:3.2))
       process.stderr.write(`panelCorridors: the services list now ends at y=${bottom.toFixed(1)}mm and the pinned Key starts at ${(PCOLS.keyAt.y-(PS?PS.head*CAP:3.2)).toFixed(1)}mm — move panelCols.keyAt.y down or add a column.\n`);
     py = bottom;
-  } else if(RJ.panelGroups){
+  } else if(RJ.panelGroups && !OPROWS){
     // group the panel by operator (operators[] from routes.json)
     const groups=(RJ.operators||[]).map(op=>({name:op.name, rs:panelOrder.filter(r=>(op.routes||[]).includes(r))})).filter(g=>g.rs.length);
     const ungrouped=panelOrder.filter(r=>!groups.some(g=>g.rs.includes(r)));
@@ -751,7 +755,7 @@ function drawServicesPanel(deps) {
     out(`<text x="${PX+10+2*PXW}" y="${py-0.6}" font-family="Arial" font-weight="bold" font-size="${titleFit(r,t0,PX+10+2*PXW,PS?PS.title:3.5,PAGE_W-(PRINT_SAFE||0))}" fill="#111">${esc(t0)}</text>`);
     // subFit: one column, so the boundary is the print-safe trim (the sheet is 297mm
     // wide). With printSafe absent this keeps the old behaviour — nothing to measure to.
-    const _sx=PX+10+2*PXW, _ssz=PS?PS.sub:2.8, _stext=panelSub(r,d[1],_sx,_ssz);
+    const _sx=PX+10+2*PXW, _ssz=PS?PS.sub:2.8, _stext=opSub(r,panelSub(r,d[1],_sx,_ssz),_sx,_ssz);
     const _sextra=drawSubLines(subLines(r,_stext,_sx,_ssz,PAGE_W-(PRINT_SAFE||0)),_sx,py+3.0);
     lastSubY=py+3.0+_sextra; py+=_sextra;
   }

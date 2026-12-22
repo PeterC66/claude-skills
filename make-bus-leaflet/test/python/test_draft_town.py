@@ -1949,7 +1949,12 @@ class AThroughRouteIsTitledThroughTheTown(unittest.TestCase):
         """Talke's 36 starts at Clough Hall in Kidsgrove, too near for a spoke."""
         ext, ends = [{"route": "36", "label": "Hanley"}], {"36": {"start": "Kidsgrove", "end": "Hanley"}}
         self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, {"36"}), "Kidsgrove – Talke – Hanley")
-        self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, set()), "Talke – Hanley")
+        self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, set()), "Kidsgrove – Talke – Hanley")
+        self.assertEqual(dt.describe_route("36", "Talke", ext, {"36": {"end": "Hanley"}}, None, set()), "Talke – Hanley")
+        for near, town in (("Blandford", "Blandford Forum"), ("Bishops Cleeve", "Bishop's Cleeve"),
+                           ("Bowness on Windermere", "Bowness-on-Windermere"), ("Old Felixstowe", "Felixstowe")):
+            t = {"36": {"start": near, "end": "Hanley"}}
+            self.assertEqual(dt.describe_route("36", town, ext, t, None, set()), f"{town} – Hanley")
         # The spoke and the arrow call the far end by two names: which is the near one is not known.
         ends = {"36": {"start": "Kidsgrove", "end": "Stoke-on-Trent"}}
         self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, {"36"}), "Talke – Hanley")

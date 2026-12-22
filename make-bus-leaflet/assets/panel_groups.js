@@ -56,13 +56,13 @@ function panelMode(d) {
 }
 
 /* The row's words with its company last. `forms` is the subtitle as written, then without its
- * "via …" (services_panel.js subForms). The words stay at size, then go to the 2.4 mm floor, then
- * lose the "via" for the name; 'rows' may then run to another line, and 'tight' says it could not. */
+ * "via …" (services_panel.js subForms). The words stay at size, then go to the 2.4 mm floor. Then
+ * 'rows' runs to another line, and 'tight' gives up the "via" for the name, or says it could not. */
 function operatorSub({ route, forms, operators, mode, size, room, measure, warn }) {
   const op = ((operators || []).find(o => (o.routes || []).includes(route)) || {}).name;
   if (!op) return forms[0];
   const named = forms.map(s => (s ? s + ' · ' + op : op));
-  for (const t of named) for (const z of [size, Math.min(size, 2.4)]) if (measure(t, z) <= room) return t;
+  for (const t of mode === 'rows' ? named.slice(0, 1) : named) for (const z of [size, Math.min(size, 2.4)]) if (measure(t, z) <= room) return t;
   if (mode === 'rows') return named[0];
   warn(`panel: service ${route}'s row has no room to name its company, ${op}.\n`);
   return forms[0];

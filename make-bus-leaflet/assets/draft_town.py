@@ -2349,6 +2349,13 @@ def through_routes(chains, prefixes, town_stops=()):
     return out
 
 
+def _one_name(a, b):
+    """Is every word of one name in the other? "Blandford – Blandford Forum – Salisbury" and "Bishops
+    Cleeve – Bishop's Cleeve – Cheltenham" name the town twice, and would be read as two places."""
+    a, b = ({*_place_key(re.sub("['’]", "", x)).split()} for x in (a, b))
+    return a <= b or b <= a
+
+
 def describe_route(route, town, externals, termini, lead_of=None, through=None, titles=None):
     """The Services panel's title for a route, in the house form -> str.
 
@@ -2366,7 +2373,9 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None, 
 
     A through route can have one spoke: its other end is under a kilometre out, or a place too
     near to draw. `termini` still names it, and "<Town> – Stoke-on-Trent" for Talke's 36, which
-    starts at Clough Hall in Kidsgrove, said the bus starts in Talke.
+    starts at Clough Hall in Kidsgrove, said the bus starts in Talke. termini_for_route() keeps an
+    end only when it is outside the town, so two of them are a bus that passes through; `through`
+    is not asked, because its stop-number block takes Clough Hall for Talke's.
 
     What it never prints is the fallback it replaces: the first GTFS headsign, which is
     a stop ("Durham Road - South Street", "Middelburg Square F3", "BASFORD BRIDGE LANE
@@ -2389,9 +2398,9 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None, 
     title = (titles or {}).get(key)
     if title and (not ends or title.startswith(CIRCULAR_FROM)):
         return title
-    if len(ends) == 1 and through and key in through:
+    if len(ends) == 1 and through is not None:
         both = list((termini.get(key) or {}).values())
-        other = [v for v in both if v and v not in (ends[0], town) and "<check>" not in v]
+        other = [v for v in both if v and "<check>" not in v and not any(_one_name(v, n) for n in (ends[0], town))]
         if ends[0] in both and other:
             return f"{other[0]} – {town} – {ends[0]}"
     if not ends:

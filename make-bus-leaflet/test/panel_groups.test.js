@@ -61,7 +61,7 @@ test('a row gives up its "via" before its company, and takes a line more only wh
   assert.strictEqual(row(69, 'tight'), 'Daily · via Ely · Trent');
   assert.strictEqual(row(56, 'tight'), 'Daily · via Ely · Trent', 'shrunk to 2.4 mm it still fits');
   assert.strictEqual(row(50, 'tight'), 'Daily · Trent');
-  assert.strictEqual(row(20, 'rows'), 'Daily · via Ely · Trent', 'subLines breaks it');
+  assert.strictEqual(row(50, 'rows'), 'Daily · via Ely · Trent', 'subLines breaks it, and the "via" stays (Helsby)');
   assert.deepStrictEqual(said, []);
   assert.strictEqual(row(20, 'tight'), 'Daily · via Ely');
   assert.match(said[0], /no room to name its company, Trent/);

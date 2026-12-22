@@ -2359,5 +2359,32 @@ class DifferentRoutesSharingARoad(unittest.TestCase):
         self.assertEqual(dt.weak_family_rows(report, {"610"}), [])
 
 
+class RungNought(unittest.TestCase):
+    """The record says what rung 0 did (R2 N56): 378 builds said "auto-applied" and none left a route off."""
+
+    def rung_0(self, code, writes=None, err=""):
+        s2 = _stubs.scratch("rung-0-")
+        cfg = os.path.join(s2, "match_cfg.json")
+        _stubs.write_json(cfg, {"skipRoutes": ["9"]})
+
+        def run(cmd, **kw):
+            if writes:
+                _stubs.write_json(cfg, {"skipRoutes": writes})
+            return types.SimpleNamespace(returncode=code, stdout="report\n", stderr=err)
+        saved, dt.subprocess.run = dt.subprocess.run, run
+        try:
+            return dt.rung_0(s2)
+        finally:
+            dt.subprocess.run = saved
+
+    def test_a_failure_is_a_failure_and_says_why(self):
+        self.assertEqual(self.rung_0(1, err="curate_services: --apply needs match_cfg.json\n"),
+                         ("curate_services: --apply needs match_cfg.json", []))
+
+    def test_only_a_route_it_newly_left_off_counts_as_applied(self):
+        self.assertEqual(self.rung_0(0, writes=["9", "S1"]), ("", ["S1"]))
+        self.assertEqual(self.rung_0(0), ("", []))
+
+
 if __name__ == "__main__":
     unittest.main()

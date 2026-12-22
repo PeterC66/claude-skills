@@ -644,7 +644,7 @@ class TestMain(RegionFixtures, Scratch):
         sys.argv = ["naptan_build.py", "--out", out, "--root", self.dir] + list(argv)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            nb.main()
+            self.code = nb.main()
         self.printed = buf.getvalue()
         return out
 
@@ -697,11 +697,36 @@ class TestMain(RegionFixtures, Scratch):
         self.build("--areas", "040")
         self.assertEqual(self.fetched, ["040"])
 
+    def test_a_short_national_register_is_refused_and_the_last_good_one_kept(self):
+        """R2 N57: a download cut short built a register of any size and exited 0."""
+        self.write_regions({})
+        self.serve({}, national=[{"ATCOCode": "0500A"}, {"ATCOCode": "0500B"}])
+        out = self.build("--all", "--min-stops", "2")
+        self.serve({}, national=[{"ATCOCode": "0500C"}])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.build("--all", "--min-stops", "2")
+        self.assertEqual(self.code, 1)
+        self.assertIn("arrived with 1 stops", err.getvalue())
+        con = sqlite3.connect(out)
+        self.assertEqual([r[0] for r in con.execute("SELECT ATCOCode FROM naptan ORDER BY 1")], ["0500A", "0500B"])
+        con.close()
+        self.assertEqual(self.sidecar(out)["stops"], 2)
+        self.assertFalse(os.path.exists(out + ".part"))
+
+    def test_the_floor_is_four_fifths_of_the_last_known_register_unless_told(self):
+        self.write_regions({})
+        self.serve({}, national=[{"ATCOCode": "0500A"}])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.build("--all")
+        self.assertEqual(self.code, 1)
+        self.assertIn("a build needs 348691", err.getvalue())
+
     def test_all_fetches_the_national_register_in_one_request(self):
         self.write_regions({"cambridgeshire": {
             "status": "built", "db": self.gtfs("cambridgeshire", ["0500A"])}})
         self.serve({}, national=[{"ATCOCode": "0500A"}, {"ATCOCode": "0400A"}])
-        out = self.build("--all")
+        out = self.build("--all", "--min-stops", "1")
         self.assertEqual(self.fetched, ["ALL"])
         self.assertEqual(self.sidecar(out)["mode"], "national")
 

@@ -30,6 +30,8 @@ a region is added. Override with either of:
 Other options:
   --root <dir>   the Buses folder holding _gtfs/ (default: inferred from --out)
   --keep-cache   also write each area's raw CSV beside --out, for inspection
+  --min-stops N  with --all, the fewest stops to accept (default: four fifths of the last known
+                 count); a shorter register is refused, exit 1, and --out is left as it was
 
 OUTPUT. `naptan.sqlite` (git-ignored, regenerable) with one table, `naptan`,
 keyed on ATCOCode, plus `feed_info_naptan.json` beside it (committed -- it is
@@ -348,6 +350,13 @@ def coverage(con, dbs):
     return out
 
 
+# A SHORT REGISTER IS WORSE THAN AN OLD ONE (engine 1.2.16, codebase review 7, R2 N57). The bus feed has a
+# one-fifth-fall check and this had none: a download cut short built a register, exited 0, and a town whose
+# locality was missing kept the ONS point as its centre. The last known count, and the same one-fifth fall.
+NATIONAL_STOPS = 435864
+FLOOR_SHARE = 0.8
+
+
 def main():
     ap = argparse.ArgumentParser(description="Build the NaPTAN stop register (naptan.sqlite).")
     ap.add_argument("--out", required=True, help="path to naptan.sqlite to (re)build")
@@ -355,6 +364,8 @@ def main():
     ap.add_argument("--areas", help="comma-separated 3-digit ATCO area codes instead of scanning the datasets")
     ap.add_argument("--all", action="store_true", help="fetch the whole national register in one request")
     ap.add_argument("--keep-cache", action="store_true", help="write each area's CSV beside --out for inspection")
+    ap.add_argument("--min-stops", type=int, default=int(NATIONAL_STOPS * FLOOR_SHARE),
+                    help="with --all, refuse a register of fewer stops than this (default %(default)s)")
     args = ap.parse_args()
 
     out = os.path.abspath(args.out)
@@ -377,10 +388,13 @@ def main():
         print("Scanning built datasets for the ATCO areas they reference:")
         area_counts = areas_from_dbs(dbs)
 
+    # Built beside the register and moved over it at the end, so a build that fails or is refused
+    # leaves the last good register where it was.
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    if os.path.exists(out):
-        os.remove(out)
-    con = sqlite3.connect(out)
+    part = out + ".part"
+    if os.path.exists(part):
+        os.remove(part)
+    con = sqlite3.connect(part)
     con.execute("PRAGMA journal_mode=OFF")
     con.execute("PRAGMA synchronous=OFF")
     create_table(con)
@@ -392,6 +406,13 @@ def main():
         added = insert_csv(con, fetch_national(), seen)
         fetched.append({"area": "ALL", "rows": added})
         print(f"  national: {added} rows")
+        if added < args.min_stops:
+            con.close()
+            os.remove(part)
+            print(f"REFUSED: the national register arrived with {added} stops and a build needs {args.min_stops} "
+                  f"({FLOOR_SHARE:.0%} of the {NATIONAL_STOPS} of 1 December 2026), so the download is short. "
+                  f"{out} is as it was. If the register really has shrunk, give --min-stops.", file=sys.stderr)
+            return 1
     else:
         order = sorted(area_counts, key=lambda a: (-(area_counts.get(a) or 0), a))
         print(f"Fetching {len(order)} ATCO areas...")
@@ -422,6 +443,7 @@ def main():
     active = con.execute("SELECT COUNT(*) FROM naptan WHERE Status='active'").fetchone()[0]
     cov = coverage(con, dbs)
     con.close()
+    os.replace(part, out)
 
     print()
     print(f"Built {rows} stops ({active} active), {stands} carrying a stand code.")
@@ -451,7 +473,8 @@ def main():
             "coverage": cov,
         }, fh, indent=1)
     print(f"\nProvenance written to {sidecar}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

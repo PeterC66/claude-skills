@@ -195,7 +195,7 @@ const _from = siblingOf(_LABELLER);   // see engine_paths.js: the metrics table 
 const FONT = require(_from('font_metrics.js'));
 const LN = require(_dep('lane_normals.js'));
 const CRN = require(_dep('corun.js'));
-const { landmarkRule, landmarkBudget, landmarkReport, REACH_MM: LM_REACH } = require(_dep('landmark_rule.js'));   // design.landmarkRule (buses-data plan T5)
+const { buildDay, landmarkRule, landmarkBudget, landmarkReport, REACH_MM: LM_REACH } = require(_dep('landmark_rule.js'));   // design.landmarkRule (buses-data plan T5)
 const { selectPois, placerIds, mergePoiOverlay, printsName, labelPriority, poiLabelOverride, culledAfterTiers, culledAfterTiersNote, poiOverride, givesWay, placeOptInSymbols, seatStrandedSymbols, optInNudge, optInNote, pushOffBoxes } = require(_dep('poi_select.js'));
 const { fitSet } = require(_dep('fit_set.js'));
 const { projection } = require(_dep('projection.js'));
@@ -865,7 +865,7 @@ if (_fit.excluded) {
 const { XY, MX0, MX1, MY0, MY1, sc, theta, APPLIED_ROTATION_DEG, CPF, R1, LENSES } = _proj;
 /* design.landmarkRule (buses-data plan T5): candidates, scores and a per-sheet budget in landmark_rule.js; every symbol then gives way. */
 const LMR = DESIGN.landmarkRule ? landmarkRule({ pois, elements: POI_ELS.flat(),
-  stopLL: [...new Set(Object.values(routes).flat())].map(a => atco2ll[a]).filter(Boolean), today: new Date().toISOString().slice(0, 10) }) : null;
+  stopLL: [...new Set(Object.values(routes).flat())].map(a => atco2ll[a]).filter(Boolean), today: buildDay((RJ.publicSheet || {}).generated) }) : null;
 if(LMR) pois.splice(0, pois.length, ...LMR.kept);
 const LMB = LMR && landmarkBudget({ frame: { x0: MX0, y0: MY0, x1: MX1, y1: MY1 } }), lmAdmit = LMB ? (e => LMB.admit(e.p, ...XY(e.p.ll))) : undefined;
 const GIVES_WAY = LMR ? ((p, o) => !(o && (o.pos || o.move))) : givesWay;

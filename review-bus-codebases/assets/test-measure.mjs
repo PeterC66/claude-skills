@@ -62,6 +62,7 @@ const BUSMAPS = repo('busmaps', {
   'pipeline/notes.py': LAPTOP,        // busmaps code naming the laptop, on a code line
   'tests/test_one.py': 'pass\n',      // discovered by unittest
   'tests/prove_red.py': 'pass\n',     // a harness no workflow names
+  'tests/fixtures/site/engine/draft_town.py': 'pass\n',     // a stand-in a test reads, not a harness
   'worker/report.test.mjs': 'x\n',    // run by name in tests.yml
   '.github/workflows/tests.yml': 'run: python -I -m unittest discover -s tests\n      run: node --test worker/report.test.mjs\n',
 });

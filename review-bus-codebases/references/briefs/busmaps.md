@@ -4,7 +4,7 @@ Slice heading in the findings document: **Review 3 — the public pipeline, site
 
 Subject: the PUBLIC repository `C:\Buses\busmaps` (repo busmaps, GitHub `PeterC66/busmaps`), which builds the catalogue of town maps and publishes them. It is the new approach: its workflow `.github/workflows/build.yml` pins the engine by `ENGINE_SHA`, and nothing in the portal (`community-bus-maps`) is part of it. Your scope is:
 
-- `pipeline/` (every `.py`: `plan_run.py`, `tiles.py`, `region_feed_build.py`, `fingerprint.py`, `tile_record.py`, `near_copies.py`, `publish.py`, `upload_sheets.py`, `print_sheets.py`, `faults.py`, `feed_check.py`, `feed_lacks.py`, `record_failure.py`, `release_args.py`, `services_census.py` and anything else there).
+- `pipeline/` (every `.py`: `plan_run.py`, `tiles.py`, `region_feed_build.py`, `fingerprint.py`, `tile_record.py`, `near_copies.py`, `publish.py`, `upload_sheets.py`, `print_sheets.py`, `faults.py`, `feed_check.py`, `feed_lacks.py`, `record_failure.py`, `release_args.py` and anything else there).
 - `site/` (`build_site.py` and the `.js` modules it reads, `preview.py`, `make_fonts.py`, `make_outline.py`, `check_links.py`).
 - `worker/` (`report.mjs` and its test).
 - `tests/` (every test file and `prove_red.py`, and what `tests.yml` runs).

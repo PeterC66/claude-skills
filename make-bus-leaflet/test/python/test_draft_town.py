@@ -1947,19 +1947,26 @@ class AThroughRouteIsTitledThroughTheTown(unittest.TestCase):
 
     def test_a_through_route_with_one_spoke_names_its_near_end_too(self):
         """Talke's 36 starts at Clough Hall in Kidsgrove, too near for a spoke."""
-        ext, ends = [{"route": "36", "label": "Hanley"}], {"36": {"start": "Kidsgrove", "end": "Hanley"}}
-        self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, {"36"}), "Kidsgrove – Talke – Hanley")
-        self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, set()), "Kidsgrove – Talke – Hanley")
-        self.assertEqual(dt.describe_route("36", "Talke", ext, {"36": {"end": "Hanley"}}, None, set()), "Talke – Hanley")
+        def title(start, town="Talke", end="Hanley", near=None):
+            return dt.describe_route("36", town, [{"route": "36", "label": "Hanley"}], {"36": {"start": start, "end": end}},
+                                     None, set(), None, {"36": {start, end} if near is None else near})
+        self.assertEqual(title("Kidsgrove"), "Kidsgrove – Talke – Hanley")
+        self.assertEqual(title("Kidsgrove", near={"Hanley"}), "Talke – Hanley", "it does not end in Kidsgrove itself")
+        # The spoke and the arrow call the far end by two names: which is the near one is not known.
+        self.assertEqual(title("Kidsgrove", end="Stoke-on-Trent"), "Talke – Hanley")
         for near, town in (("Blandford", "Blandford Forum"), ("Bishops Cleeve", "Bishop's Cleeve"),
                            ("Bowness on Windermere", "Bowness-on-Windermere"), ("Old Felixstowe", "Felixstowe")):
-            t = {"36": {"start": near, "end": "Hanley"}}
-            self.assertEqual(dt.describe_route("36", town, ext, t, None, set()), f"{town} – Hanley")
-        # The spoke and the arrow call the far end by two names: which is the near one is not known.
-        ends = {"36": {"start": "Kidsgrove", "end": "Stoke-on-Trent"}}
-        self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, {"36"}), "Talke – Hanley")
-        ends = {"36": {"start": "Kidsgrove <check>", "end": "Hanley"}}
-        self.assertEqual(dt.describe_route("36", "Talke", ext, ends, None, {"36"}), "Talke – Hanley")
+            self.assertEqual(title(near, town), f"{town} – Hanley")
+
+    def test_an_end_in_a_citys_suburb_across_the_village_is_not_the_city(self):
+        """Nether Poppleton's 5 ends in Acomb, filed under York, and York is the other way."""
+        namer = _namer(self, [_stop("T001", "Town"), _stop("A001", "Acomb", "York"), _stop("K001", "Clough", "Kidsgrove"),
+                              _stop("P001", "Brow", "Town")],
+                       ipn=[("BUA", "York", *_at(3)), ("BUA", "Kidsgrove", *_at(1)), ("BUA", "Town", *_at(0)), ("LOC", "Brow", *_at(0.3))])
+        ll = {"T001": _at(0), "A001": _at(0.5), "K001": _at(0.5), "P001": _at(0.3)}
+        near = lambda *stops: dt.near_ends({"canonical": [{"stops": list(stops)}]}, ll, namer, "Town")
+        self.assertEqual(near("A001", "T001", "K001"), {"Kidsgrove"})
+        self.assertEqual(near("P001", "T001", "A001"), set())
 
     def test_through_routes_reads_the_patterns(self):
         chains = {"302": {"directions": [{"stops": ["M1", "T001", "T002", "S1"]}]},

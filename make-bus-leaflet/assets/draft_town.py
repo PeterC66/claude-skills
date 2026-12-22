@@ -2349,6 +2349,29 @@ def through_routes(chains, prefixes, town_stops=()):
     return out
 
 
+NEAR_END_KM = 2.5      # an end stop this near the middle of the place it is named after is in it
+
+
+def near_ends(chain, ll, namer, town):
+    """The places outside the town this route ends IN -> set, for describe_route()'s `near`.
+
+    terminus() lifts a suburb to its city, which is right for a bus going there. Nether Poppleton's
+    5 ends at Acomb Library, filed under York and on the far side of the village from it, and "York
+    – Nether Poppleton – Strensall" sends a reader the wrong way. So the place's own ONS point must
+    be near the end stop. The town's own suburbs (Chapel Brow, Billinge) are no other place."""
+    out = set()
+    for d in chain.get("canonical") or chain.get("directions") or []:
+        stops = [a for a in d["stops"] if a in ll]
+        for a in {*stops[:1], *stops[-1:]}:
+            if namer.of_town(a, town):
+                continue
+            name, sure = namer.terminus(a, *ll[a], town=town)
+            at = namer._ons(name, *ll[a]) if sure else []
+            if any(km_between(*ll[a], p[0], p[1]) <= NEAR_END_KM for p in at):
+                out.add(name)
+    return out
+
+
 def _one_name(a, b):
     """Is every word of one name in the other? "Blandford – Blandford Forum – Salisbury" and "Bishops
     Cleeve – Bishop's Cleeve – Cheltenham" name the town twice, and would be read as two places."""
@@ -2356,7 +2379,7 @@ def _one_name(a, b):
     return a <= b or b <= a
 
 
-def describe_route(route, town, externals, termini, lead_of=None, through=None, titles=None):
+def describe_route(route, town, externals, termini, lead_of=None, through=None, titles=None, near=None):
     """The Services panel's title for a route, in the house form -> str.
 
     "<Town> – A" for one road out, "<Town> Town Service" for one that never leaves
@@ -2375,7 +2398,8 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None, 
     near to draw. `termini` still names it, and "<Town> – Stoke-on-Trent" for Talke's 36, which
     starts at Clough Hall in Kidsgrove, said the bus starts in Talke. termini_for_route() keeps an
     end only when it is outside the town, so two of them are a bus that passes through; `through`
-    is not asked, because its stop-number block takes Clough Hall for Talke's.
+    is not asked, because its stop-number block takes Clough Hall for Talke's. `near` is
+    {route: near_ends()}, and only an end in it is named.
 
     What it never prints is the fallback it replaces: the first GTFS headsign, which is
     a stop ("Durham Road - South Street", "Middelburg Square F3", "BASFORD BRIDGE LANE
@@ -2398,9 +2422,9 @@ def describe_route(route, town, externals, termini, lead_of=None, through=None, 
     title = (titles or {}).get(key)
     if title and (not ends or title.startswith(CIRCULAR_FROM)):
         return title
-    if len(ends) == 1 and through is not None:
+    if len(ends) == 1 and (near or {}).get(key):
         both = list((termini.get(key) or {}).values())
-        other = [v for v in both if v and "<check>" not in v and not any(_one_name(v, n) for n in (ends[0], town))]
+        other = [v for v in both if v in near[key] and not any(_one_name(v, n) for n in (ends[0], town))]
         if ends[0] in both and other:
             return f"{other[0]} – {town} – {ends[0]}"
     if not ends:
@@ -2455,7 +2479,8 @@ def route_destinations(routes, chains, ll, prefixes, anchor, namer, town, town_s
         ends = termini_for_route(ch, ll, prefixes, namer, town) or {}
         where[r] = describe_route(r, town, [{"route": r, "label": a["label"]} for a in arms],
                                   {r: ends}, None, through,
-                                  {r: title_facts(ch, both, ll, prefixes, anchor_ll, namer, town)})
+                                  {r: title_facts(ch, both, ll, prefixes, anchor_ll, namer, town)},
+                                  {r: near_ends(ch, ll, namer, town)})
     ticked = {p for _r, a in arms_of for p in a["stops"]}
     spokes = []
     for r, a in arms_of:
@@ -3524,11 +3549,12 @@ def main():
     lead_of = {m: lead for lead, members in families.items() for m in members}
     through = through_routes(chains, prefixes, town_stops)
     titles = {r: title_facts(chains[r], x, ll, prefixes, anchor_ll, namer, a.town) for r, x in arms_of.items()}
+    near = {r: near_ends(ch, ll, namer, a.town) for r, ch in chains.items()}
     via_of = {}
     for r in list(draft.get("internalDesc", {})):
         f = facts_by_route.get(r, {})
         via_of[r] = describe_via(r, a.town, externals, lead_of)
-        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of, through, titles),
+        draft["internalDesc"][r] = [describe_route(r, a.town, externals, termini, lead_of, through, titles, near),
                                     panel_subtitle(panel_days(f), via_of[r], "")]
     # THE SHARED-ROAD PANEL ROW (plan C16 item 10, engine 1.2). A merged variant is drawn as its
     # lead's line and nowhere else -- no line, no badge of its own -- and the merge took its panel

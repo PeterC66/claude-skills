@@ -196,11 +196,14 @@ function readJson(dir, name) {
 }
 
 /* The anchor as gen_internal.js draws it: a 3.4 mm #111 square with a 2 mm white
- * square inside it, then the interchange's name. The only mark of that shape. */
-function anchorOf(P) {
+ * square inside it, then the interchange's name. The only mark of that shape. Under
+ * design.anchorMark "explained" it may be a stop dot instead (anchor_mark.js): the dot
+ * drawn immediately before the anchor's own bold name. */
+function anchorOf(P, routes) {
   const sq = P.rects.filter(r => Math.abs(r.x1 - r.x0 - 3.4) < 0.02 && Math.abs(r.y1 - r.y0 - 3.4) < 0.02 && r.fill === '#111');
   const real = sq.filter(r => P.rects.some(w => w.seq === r.seq + 1 && Math.abs(w.x1 - w.x0 - 2) < 0.02 && /^#?f{3,6}$/.test(w.fill)));
-  return real.map(r => [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]);
+  if (real.length || !(routes && routes.design && routes.design.anchorMark === 'explained')) return real.map(r => [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]);
+  return P.circles.filter(c => Math.abs(c.r - 0.8) < 0.02 && P.texts.some(t => t.seq === c.seq + 1 && t.bold && t.halo && t.text === routes.anchorLabel)).map(c => [c.cx, c.cy]);
 }
 
 /* The external sheet as gen_external_radial.js draws it: each spoke a 3.4 mm path,
@@ -382,7 +385,7 @@ function checkWrongArm(b) {
   const labels = P.texts.filter(t => /^(to|from)\s+\S/i.test(t.text) && (!P.mapFrame || t.x <= P.mapFrame.x1) && !t.afterPlate);
   if (!labels.length) return { id, verdict: 'pass', why: 'no "to X" label on the internal sheet', labels: 0 };
   if (b.rotationDeg) return { id, verdict: 'blind', why: `the internal sheet is rotated ${b.rotationDeg}°, and this check reads north as up` };
-  const ancSheet = anchorOf(P);
+  const ancSheet = anchorOf(P, b.routes);
   if (ancSheet.length !== 1) return { id, verdict: 'blind', why: `${ancSheet.length} anchor squares on the internal sheet, so there is no point to measure a bearing from` };
   const ancAtco = (b.intownCfg && b.intownCfg.anchor) || (b.routes && b.routes.anchor);
   const anc = ancAtco && b.ll[ancAtco];
@@ -472,7 +475,7 @@ function checkInwardExit(b) {
   const printed = P.texts.filter(t => /^to\s+\S/i.test(t.text) && (!P.mapFrame || t.x <= P.mapFrame.x1) && !t.afterPlate)
     .map(t => ({ key: normPlace(t.text.replace(/^to\s+/i, '')), at: cutOf(quadCentre(t), P.mapFrame) }));
   if (!printed.length) return { id, verdict: 'pass', why: 'no "to X" label on the internal sheet', exits: 0 };
-  const ancSheet = anchorOf(P), anc = b.ll[(b.intownCfg && b.intownCfg.anchor) || b.routes.anchor];
+  const ancSheet = anchorOf(P, b.routes), anc = b.ll[(b.intownCfg && b.intownCfg.anchor) || b.routes.anchor];
   if (ancSheet.length !== 1 || !anc) return { id, verdict: 'blind', why: 'no anchor to measure an exit from' };
   if (!b.paths || !b.full) return { id, verdict: 'blind', why: 'no routes_paths.json or routes_full_atco.json, so no exit can be placed on a road' };
   const reach = frameReach(b.intownCfg), findings = [];
@@ -538,7 +541,7 @@ function checkEndCaption(b) {
   if (!P) return { id, verdict: 'blind', why: 'no internal.svg' };
   if (!IR || IR.terminiLiteral !== true) return { id, verdict: 'pass', why: 'not a drafted sheet: its captions are not tied to an end' };
   if (b.rotationDeg) return { id, verdict: 'blind', why: `the internal sheet is rotated ${b.rotationDeg}°, and this check reads north as up` };
-  const ancSheet = anchorOf(P), anc = b.ll[(b.intownCfg && b.intownCfg.anchor) || b.routes.anchor];
+  const ancSheet = anchorOf(P, b.routes), anc = b.ll[(b.intownCfg && b.intownCfg.anchor) || b.routes.anchor];
   if (ancSheet.length !== 1 || !anc) return { id, verdict: 'blind', why: 'no anchor to measure from' };
   if (!b.paths || !b.full) return { id, verdict: 'blind', why: 'no drawn line or journeys (routes_paths.json, routes_full_atco.json), so no end can be traced' };
   const labels = P.texts.filter(t => /^to\s+\S/i.test(t.text) && (!P.mapFrame || t.x <= P.mapFrame.x1) && !t.afterPlate)
@@ -817,13 +820,13 @@ function checkAnchorOffFrame(b) {
   const P = b.internal;
   if (!P) return { id, verdict: 'blind', why: 'no internal.svg' };
   if (!P.mapFrame) return { id, verdict: 'blind', why: 'the internal sheet has no map frame (clipPath)' };
-  const sq = anchorOf(P);
+  const sq = anchorOf(P, b.routes);
   if (!sq.length) {
     // gen_internal.js leaves the square out when a coreBox or an internalDiagram
     // lozenge stands for the interchange. Anything else means it was never drawn.
     const r = b.routes || {};
     if (r.coreBox || r.internalDiagram || (r.internalRoads && r.internalRoads.coreBox)) return { id, verdict: 'pass', why: 'a coreBox or diagram lozenge stands for the anchor' };
-    return { id, verdict: 'fail', findings: [{ why: 'no anchor square is drawn on the internal sheet' }] };
+    return { id, verdict: 'fail', findings: [{ why: 'no anchor square, and no anchor dot, is drawn on the internal sheet' }] };
   }
   const F = P.mapFrame, s = T.frameSlackMm, findings = [];
   for (const [x, y] of sq) {

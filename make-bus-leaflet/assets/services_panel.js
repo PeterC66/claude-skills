@@ -136,13 +136,13 @@ function drawServicesPanel(deps) {
     FTIER, FTIER_LABEL,                // design.frequencyTiers and its default words
     IR, ICON_INK, ICON_SET,            // internalRoads stroke width; the icon style
     MINORITY,                          // minorityNotes(): the workings the line leaves out (OA-452)
-    ANCHOR_ENDS = null,                // design.anchorEndsKey: {label, routes} ending at the anchor, or null
+    ANCHOR_ENDS = null,                // design.anchorEndsKey: {label, routes, station} ending at the anchor, or null
     KEY_LIFT = 0,                      // mm the Key must rise for a note placed under it (note_place.js panelLift)
   } = deps;
   // The frequency tiers a drawn lane uses, in config order; the Key's tier block says why it asks `order`.
   const keyTiers = () => { const used = new Set(order.map(r=>(RJ.frequency||{})[r]).filter(Boolean)); return Object.keys(FTIER).filter(t=>used.has(t)); };
   // The anchor row is drawn only when some drawn route ends there; null otherwise.
-  const AE = (ANCHOR_ENDS && ANCHOR_ENDS.routes.length) ? ANCHOR_ENDS : null;
+  const AE = (ANCHOR_ENDS && (ANCHOR_ENDS.routes.length || ANCHOR_ENDS.station)) ? ANCHOR_ENDS : null;
   // ---------- right service panel ----------
   const PX=(OV.panel&&OV.panel.x!=null)?OV.panel.x:200; let py=(OV.panel&&OV.panel.y!=null)?OV.panel.y:14;
   const PROW=RJ.panelRow||8, KROW=RJ.keyRow||4.4, PBR=RJ.panelBadge||4;
@@ -918,7 +918,7 @@ function drawServicesPanel(deps) {
     const kx=PX+3;
     const ty = py+KFIRST+(KEYROWS + (FTIER?0:0.5))*KROW_FIT;   // the tier rows already carry their half row of air
     const rs=AE.routes, list = rs.length===1 ? rs[0] : rs.slice(0,-1).join(', ')+' and '+rs[rs.length-1];
-    const text = list+' start'+(rs.length===1?'s':'')+' and finish'+(rs.length===1?'es':'')+' here';
+    const text = !rs.length ? AE.station : list+' start'+(rs.length===1?'s':'')+' and finish'+(rs.length===1?'es':'')+' here';   // a bus station nothing ends at is named as one (anchor_mark.js)
     // 3.2 mm, not the anchor's 3.4: silent_faults.js's anchorOf() knows the anchor by its
     // exact 3.4 mm square with a 2 mm white centre, and an identical one in the panel is
     // what an anchor printed off the map looks like (anchor-off-frame refused the first cut).

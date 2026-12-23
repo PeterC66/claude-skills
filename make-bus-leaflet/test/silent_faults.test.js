@@ -62,9 +62,10 @@ function internalSvg(o) {
     ...(o.edgeLabel ? ['<text x="190" y="60" font-family="Arial" font-size="2.7" fill="#111">to Worksop</text>'] : []),
     ...(o.crowd ? Array.from({ length: o.crowd }, (_, i) => `<circle cx="${12 + 4.5 * i}" cy="185" r="2.6" fill="#228833"/>`) : []),
     B(150, ay, 2.4, 'R1'),
-    `<rect x="${ax - 1.7}" y="${ay - 1.7}" width="3.4" height="3.4" rx="0.5" fill="#111"/>`,
-    `<rect x="${ax - 1}" y="${ay - 1}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`,
-    `<text x="${ax + 2.6}" y="${ay + 1}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111">Middleton</text>`,
+    ...(o.dot ? [`<circle cx="${ax}" cy="${ay}" r="0.8" fill="#fff" stroke="#555" stroke-width="0.4"/>`] : [
+      `<rect x="${ax - 1.7}" y="${ay - 1.7}" width="3.4" height="3.4" rx="0.5" fill="#111"/>`,
+      `<rect x="${ax - 1}" y="${ay - 1}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`]),
+    `<text x="${ax + 2.6}" y="${ay + 1}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111"${o.dot ? ' stroke="#fff" stroke-width="0.7"' : ''}>Middleton</text>`,
     `<text x="${lx}" y="${ly}" font-family="Arial" font-size="2.7" fill="#111" text-anchor="end">to Eastham</text>`,
     ...(o.endBadge ? [B(lx + 4, ly - 1, 2.4, 'R1')] : []),   // the exit row's badge beside its caption (end-caption)
     '<text x="200" y="14" font-family="Arial" font-weight="bold" font-size="5" fill="#222">Services</text>',
@@ -117,7 +118,7 @@ function build(o = {}) {
   fs.writeFileSync(path.join(s4, 'internal.svg'), internalSvg(o));
   fs.writeFileSync(path.join(s4, 'external.svg'), externalSvg(o));
   const w = (f, v) => fs.writeFileSync(path.join(s4, f), JSON.stringify(v));
-  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton', external: [{ route: 'R1', label: 'Eastham' }],
+  w('routes.json', { anchor: 'A', anchorLabel: 'Middleton', town: 'Middleton', ...(o.dot ? { design: { anchorMark: 'explained' } } : {}), external: [{ route: 'R1', label: 'Eastham' }],
     ...(o.drafted ? { internalRoads: { terminiLiteral: true, termini: { R1: o.swapEnds ? { start: 'Westville', end: 'Eastham' } : { start: 'Eastham', end: 'Westville' } } } } : {}) });
   w('intown_cfg.json', { anchor: 'A', coreRadiusKm: 1.2 });
   w('atco2ll.json', o.loop ? { ...LL, N1: [52.015, 0], N2: [52.015, 0.01], A2: [52.001, 0.003] } : LL);
@@ -220,6 +221,12 @@ test('badge-no-panel: a spoke badge no panel lists fails', () => {
   const r = checkBuild(build({ strayBadge: true }));
   onlyFails(r, 'badge-no-panel');
   assert.strictEqual(r.checks[3].findings[0].badge, 'R9');
+});
+
+test('an anchor drawn as a dot (design.anchorMark) is found: nothing goes blind, and its two faults still fail', () => {
+  assert.deepStrictEqual(verdicts(checkBuild(build({ dot: true }))), ALL_PASS);
+  assert.strictEqual(verdicts(checkBuild(build({ dot: true, anchorAt: [100, 200], labelAt: [180, 150] })))['anchor-off-frame'], 'fail');
+  assert.strictEqual(verdicts(checkBuild(build({ dot: true, labelAt: [30, 110] })))['wrong-arm'], 'fail');
 });
 
 test('anchor-off-frame: an anchor under the footer fails, and wrong-arm says it cannot look', () => {

@@ -212,6 +212,7 @@ const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, queueSheetEn
 const TS = require(_dep('trunk_segments.js'));
 const { featureLabels, autoFeatureSiting, resiteUnderLabels } = require(_dep('feature_labels.js'));
 const { placePointer, pointerOn, inkFromSvg } = require(_dep('place_pointer.js'));
+const { anchorSquare, stationWords, settleAnchor } = require(_dep('anchor_mark.js'));
 const { placeSearchedNotes, placeNotesInColumn, panelLift } = require(_dep('note_place.js'));
 const { roadLabels } = require(_dep('road_labels.js'));
 // wcag.js — the three DIFFERENT questions asked with the 0.2126/0.7152/0.0722
@@ -908,7 +909,7 @@ const XYS=a=> baseXY(a);            // base accessor (anchor / road labels share
 
 // ---------- svg helpers ----------
 const { W, H, svgOpen } = require(_dep('page.js'));
-let s=''; const out=x=>{s+=x+'\n';};
+let s='', ANCHOR_TICK=null; const out=x=>{s+=x+'\n';};
 // The eight primitives every mark on this sheet is made of live in
 // svg_primitives.js, along with the design.badgeFit reasoning. They append
 // through `out` and return measurements, so the document stays here.
@@ -1595,7 +1596,7 @@ if(IR){
     for(const [c,w] of [['#fff',t.w+2*TRUNKCFG.casing],[TRUNKCFG.color,t.w]]) out(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w.toFixed(2)}" stroke-linecap="butt" stroke-linejoin="round"/>`); }
   // -- stop ticks ON the route lines (one per physical stop, first route wins;
   //    stops[ATCO].pos override moves the tick)
-  const tickSeen=new Set();
+  const tickSeen=new Set();   // ANCHOR_TICK: where the anchor's own tick is, for anchor_mark.js
   // internalDiagram: curated stops — only keepStops + stops near a drawn POI
   // (the hand-drawn convention: "only main stops or stops near places of
   // interest are shown"). ID absent => filter never engages (gate-safe).
@@ -1607,7 +1608,7 @@ if(IR){
     for(const a in tr.st){ if(tickSeen.has(a))continue; const o=tr.st[a]; if(o.i>=tr.sh.length-1)continue;
       let p=baseOv[a] || [tr.sh[o.i][0]+(tr.sh[o.i+1][0]-tr.sh[o.i][0])*o.t, tr.sh[o.i][1]+(tr.sh[o.i+1][1]-tr.sh[o.i][1])*o.t];
       if(!baseOv[a] && trunkOf(r,o.i)) p=TS.squeeze(p,trunkOf(r,o.i),TRUNKCFG,fw(r));   // OA-549: a stop on a trunk is on its ribbon
-      if(!inFrame(p))continue; if(inCore(p))continue; if(!keepStop(a))continue; tickSeen.add(a);
+      if(!inFrame(p))continue; if(inCore(p))continue; if(!keepStop(a))continue; tickSeen.add(a); if(a===ANCHOR) ANCHOR_TICK=p;
       if(IDKEEP && !IDKEEP.has(a) && !IDPOI.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=IDPD)) continue;
       out(gk('stop',a,`<circle cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="0.8" fill="#fff" stroke="#555" stroke-width="0.4"/>`)); } }
 } else {
@@ -1698,7 +1699,7 @@ function panelDeps(sink){ return {
   pois: DESIGN.keyDrawnOnly===true ? pois.filter(p=>POI_DRAWN.has(p)) : pois,
   FTIER, FTIER_LABEL, IR, ICON_INK, ICON_SET, MINORITY: readMinorityNotes(DIR, { atco2name, override: RJ.minorityNote }),
   // design.anchorEndsKey: one Key row, the anchor's square, naming the routes that end there
-  ANCHOR_ENDS: (DESIGN.anchorEndsKey===true && ANCHOR_SQ) ? { label: ANCHOR_LABEL, routes: panelOrder.filter(r=>ANCHOR_ENDS.has(r)) } : null,
+  ANCHOR_ENDS: (DESIGN.anchorEndsKey===true && ANCHOR_SQ) ? { label: ANCHOR_LABEL, routes: panelOrder.filter(r=>ANCHOR_ENDS.has(r)), station: DESIGN.anchorMark==='explained' ? stationWords(ANCHOR_LABEL) : null } : null,
 }; }
 const quietPanel = ()=>{ const say=process.stderr.write; process.stderr.write=()=>true; try { return drawServicesPanel(panelDeps(()=>{})); } finally { process.stderr.write=say; } };   // badge() still draws, with the sheet's own pen: a caller that minds puts `s` back
 reserve(197,0,297,210,'the services panel', !EXIT_IN_PANEL);
@@ -1966,10 +1967,7 @@ if(DESIGN.reserveIcons) reserveIcons();
 // (also suppressed by a coreBox that CONTAINS the anchor — the box IS the interchange then;
 //  a box recentred with `at` leaves it drawn: test/corebox_anchor.test.js, buses-data OA-549)
 if(ANCHOR_SQ){const[x,y]=ANCHOR_SQ;
-  const _a=[`<rect x="${x-1.7}" y="${y-1.7}" width="3.4" height="3.4" rx="0.5" fill="#111"/>`,
-    `<rect x="${x-1.0}" y="${y-1.0}" width="2.0" height="2.0" rx="0.3" fill="#fff"/>`,
-    `<text x="${x+2.6}" y="${y+1.0}" font-family="Arial" font-weight="bold" font-size="3.0" fill="#111" stroke="#fff" stroke-width="0.7" paint-order="stroke">${esc(ANCHOR_LABEL)}</text>`].join('\n');
-  out(gk('stop',ANCHOR,_a));
+  out(gk('stop',ANCHOR,anchorSquare(x,y,ANCHOR_LABEL,esc)));   // design.anchorMark may settle it to a dot, before the panel is drawn
   // MEASURED, NOT GUESSED (2026-08-30, OA-148). This reserved to x+24 whatever the
   // town's interchange is called — a 26 mm constant in front of a label that starts
   // 2.6 mm right of the anchor and is as long as its name. "Huntingdon Bus Station"
@@ -3074,6 +3072,8 @@ if(POINTER) out(POINTER.svg);                   // last on the map, so nothing p
 // The whole right-hand column is in services_panel.js: the Services list in its four layouts, the Key, the
 // frequency-tier rows and the fare note. `panelGroups: "ifRoom"` is measured first (panel_groups.js).
 if(RJ.panelGroups==='ifRoom') RJ.panelGroups = require(_dep('panel_groups.js')).panelMode({ names: LAB ? LAB.unplaced().length : 0, heads: (RJ.operators||[]).map(o=>FONT.textWidth(String(o.name).toUpperCase(),2.9,true)), notesWaiting: NOTES_LATER.length>0, footerTop: FOOTER_PLATE_TOP, measure: (g)=>{ const drawn=s; RJ.panelGroups=g; try { return quietPanel(); } finally { s=drawn; } } });
+// design.anchorMark: the terminus pass has said who ends at the anchor, so its square stays or becomes a dot (anchor_mark.js)
+s=settleAnchor(s,{ on:DESIGN.anchorMark==='explained', sq:ANCHOR_SQ, tick:ANCHOR_TICK, lines:order.map(r=>TRIM[r]&&TRIM[r].sh).filter(Boolean), label:ANCHOR_LABEL, esc, ends:panelOrder.some(r=>ANCHOR_ENDS.has(r)) });
 const PANEL = drawServicesPanel({ ...panelDeps(out), KEY_LIFT: panelLift({ notes:NOTES_LATER, panel:()=>{ const drawn=s; try { return quietPanel(); } finally { s=drawn; } }, footerTop:FOOTER_PLATE_TOP, measure:(ln,z)=>FONT.textWidth(ln,z,false) }) });
 placeNotesInColumn({ notes:NOTES_LATER, panel:PANEL, blocks:whatBlocksInk, frame:{x0:MX0,y0:MY0,x1:MX1,y1:MY1}, footerTop:FOOTER_PLATE_TOP, esc, reserve, refuse, measure:(ln,z)=>FONT.textWidth(ln,z,false), warn:m=>process.stderr.write(m) }).forEach(out);   // the frame had no room: under the Key (note_place.js)
 

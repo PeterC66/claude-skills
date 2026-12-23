@@ -1596,7 +1596,7 @@ if(IR){
     for(const [c,w] of [['#fff',t.w+2*TRUNKCFG.casing],[TRUNKCFG.color,t.w]]) out(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w.toFixed(2)}" stroke-linecap="butt" stroke-linejoin="round"/>`); }
   // -- stop ticks ON the route lines (one per physical stop, first route wins;
   //    stops[ATCO].pos override moves the tick)
-  const tickSeen=new Set();   // ANCHOR_TICK: where the anchor's own tick is, for anchor_mark.js
+  const tickSeen=new Set(), DOT_MAX=DESIGN.stopDotMaxM||Infinity;   // metres: a line passing further than this from a stop does not draw its dot, the next route's may (design-quality.md). ANCHOR_TICK: where the anchor's own tick is, for anchor_mark.js
   // internalDiagram: curated stops — only keepStops + stops near a drawn POI
   // (the hand-drawn convention: "only main stops or stops near places of
   // interest are shown"). ID absent => filter never engages (gate-safe).
@@ -1605,7 +1605,7 @@ if(IR){
     const q=XY(pp.ll); if(o2.pos){q[0]=o2.pos.x;q[1]=o2.pos.y;} else if(o2.move){q[0]+=o2.move.dx;q[1]+=o2.move.dy;} return q; }).filter(Boolean) : null;
   const IDPD = (ID && ID.poiStopDist!=null) ? ID.poiStopDist : 8;
   for(const r of order){ const tr=TRIM[r]; if(!tr||!tr.sh)continue;
-    for(const a in tr.st){ if(tickSeen.has(a))continue; const o=tr.st[a]; if(o.i>=tr.sh.length-1)continue;
+    for(const a in tr.st){ if(tickSeen.has(a))continue; const o=tr.st[a]; if(o.i>=tr.sh.length-1)continue; if(o.d>DOT_MAX && !baseOv[a])continue;
       let p=baseOv[a] || [tr.sh[o.i][0]+(tr.sh[o.i+1][0]-tr.sh[o.i][0])*o.t, tr.sh[o.i][1]+(tr.sh[o.i+1][1]-tr.sh[o.i][1])*o.t];
       if(!baseOv[a] && trunkOf(r,o.i)) p=TS.squeeze(p,trunkOf(r,o.i),TRUNKCFG,fw(r));   // OA-549: a stop on a trunk is on its ribbon
       if(!inFrame(p))continue; if(inCore(p))continue; if(!keepStop(a))continue; tickSeen.add(a); if(a===ANCHOR) ANCHOR_TICK=p;

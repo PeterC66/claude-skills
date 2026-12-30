@@ -212,7 +212,7 @@ const { findGapCuts, gapEvents, gapLabel, cutLabels, sheetEndNames, queueSheetEn
 const TS = require(_dep('trunk_segments.js'));
 const { featureLabels, autoFeatureSiting, resiteUnderLabels } = require(_dep('feature_labels.js'));
 const { placePointer, pointerOn, inkFromSvg } = require(_dep('place_pointer.js'));
-const { anchorSquare, stationWords, settleAnchor } = require(_dep('anchor_mark.js'));
+const { anchorSquare, stationWords, settleAnchor } = require(_dep('anchor_mark.js')), { nameStops } = require(_dep('named_stops.js')), TICKS = {};   // TICKS: atco -> its drawn dot, for named_stops.js
 const { placeSearchedNotes, placeNotesInColumn, panelLift } = require(_dep('note_place.js'));
 const { roadLabels } = require(_dep('road_labels.js'));
 // wcag.js — the three DIFFERENT questions asked with the 0.2126/0.7152/0.0722
@@ -1610,7 +1610,7 @@ if(IR){
       if(!baseOv[a] && trunkOf(r,o.i)) p=TS.squeeze(p,trunkOf(r,o.i),TRUNKCFG,fw(r));   // OA-549: a stop on a trunk is on its ribbon
       if(!inFrame(p))continue; if(inCore(p))continue; if(!keepStop(a))continue; tickSeen.add(a); if(a===ANCHOR) ANCHOR_TICK=p;
       if(IDKEEP && !IDKEEP.has(a) && !IDPOI.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=IDPD)) continue;
-      out(gk('stop',a,`<circle cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="0.8" fill="#fff" stroke="#555" stroke-width="0.4"/>`)); } }
+      TICKS[a]=p; out(gk('stop',a,`<circle cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="0.8" fill="#fff" stroke="#555" stroke-width="0.4"/>`)); } }
 } else {
 // route lines.  Default = original per-route diagonal nudge (byte-identical when
 // "internalBundle" is absent).  Opt-in routes.json "internalBundle":{gap:0.9} fans
@@ -2135,6 +2135,7 @@ function inboardKeys(ox,oy){
   // 21 defects across the eight towns, nearly all of them "label over route ink".
   return [2,6,3,5,4].map(k=>COMPASS8[(i+k)%8]);
 }
+nameStops({ named:RJ.namedStops, ticks:TICKS, LAB, Labeller, svg:s, colours:C, out, reserve, placeLabel });   // named_stops.js: before any street name or badge takes the spot
 // ---- road-name labels: placement lives in road_labels.js ------------------
 // The road-label block further down calls it at its own place in the draw order;
 // internalRoads.roadLabelPin calls it HERE, before any badge along a line is placed

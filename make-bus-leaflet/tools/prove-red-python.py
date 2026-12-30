@@ -50,6 +50,15 @@ MUTATIONS = [
     # ---------------------------------------------------------------- draft_town.py, engine 1.2.4
     # The S1 record says where each bus goes, for the page of a town that is not drawn. No sheet
     # reads it, so no byte gate sees any of this.
+    # engine 1.2.21
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a stop the register does not know names a place on the way (St Neots' 18A)",
+     "find": "if a != end and namer.naptan and not namer.locality(a)[0]:",
+     "to": "if False:"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "an end stop the register does not know is not named at all",
+     "find": "if a != end and namer.naptan and not namer.locality(a)[0]:",
+     "to": "if namer.naptan and not namer.locality(a)[0]:"},
     # engine 1.2.20
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "of two patterns run as often, the one that turns back early is drawn (St Ives' 9)",

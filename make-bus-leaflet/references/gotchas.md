@@ -695,3 +695,11 @@ Soham was built from scratch on 2026-09-24 (buses-data `3d085dc6`), and each of 
 **The first cut of that drew a new false line, and no check saw it.** The two ends were joined straight, which is off the sheet when they are on one side of the box and across it when they are not: Sandiacre's 222 ran over open country where it had been on Risley Lane. `straight-line` measures near the anchor only. It was found by looking at every sheet whose lines had moved, before and after. The join now goes by the dropped stops' own positions.
 
 **A tie is not a mode.** Each of the 9's six journeys is its own stop pattern, so "the pattern most journeys run" was whichever the feed listed first, and the sheet said Hemingford Abbots for a bus to Huntingdon. Where a pattern run as often is the chosen one carried further, it is drawn.
+
+## A town's own route cut off by the frame (engine 1.2.22, 2026-12-30)
+
+**The frame counted stops, and nobody asked which routes they belonged to.** St Ives' 300 goes round the town and nowhere else, and the sheet cut off its top while showing stops in neighbouring villages at the bottom. Moving the frame 17 mm at the same scale shows all of it. The frame now moves for a route that never leaves the town, and a neighbour's stops give way first.
+
+**The town's own locality decides what gives way, and NaPTAN draws localities loosely.** The first build did not move at all: two stops filed under St Ives sat 2 mm inside the edge the frame had to give up. So a stop needs only 1 mm of room, and the town's own edge stops may go where the moved frame shows no fewer of the town's stops altogether. St Neots' 61 is shown by that second rule.
+
+**A name placed last loses to whatever is already there.** The park and ride's name first found no room, because the guided busway's street name had taken it. What matters most is placed first: `nameStops()` runs before street names and badges.

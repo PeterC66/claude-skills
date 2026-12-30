@@ -17,7 +17,8 @@
  * are placed last. Queued with those, St Ives' found every spot taken, most of them by the box
  * round "Cambridgeshire Guided Busway", which runs aslant beside the very stop. So the labeller
  * is asked here, over the route lines drawn so far and the space claimed so far, for a spot off
- * every line (`maxInk`), and what it takes is reserved. With no such spot the name joins the
+ * every line (`maxInk`), and what it takes is reserved, and barred to the leader lines of the
+ * labels placed after it: Nether Poppleton's ran one through "Rawcliffe Bar Park and Ride". With no such spot the name joins the
  * other point labels, which can number it in the place index.
  */
 function nameStops({ named, ticks, LAB, Labeller, svg, colours, out, reserve, placeLabel }) {
@@ -31,10 +32,10 @@ function nameStops({ named, ticks, LAB, Labeller, svg, colours, out, reserve, pl
     const own = [x - 1, y - 1, x + 1, y + 1], ask = { id: 'stop:' + n.stops[0], priority: 15 };
     if (LAB) {
       const T = new Labeller({ page: LAB.page, frame: LAB.frame, bounds: LAB.frame }).stampSvg(svg, stroke => lines.has(stroke));
-      T.hard = LAB.hard;
+      T.hard = LAB.hard; T.printed = LAB.printed;
       T.add({ ...ask, at: [x, y], own, text: n.label, size: 2.7, fill: '#111', maxInk: 0.02 });
       const [got] = T.solve();
-      if (got.placed) { out(T.svg()); reserve(...got.b, 'the "' + n.label + '" stop name'); continue; }
+      if (got.placed) { out(T.svg()); reserve(...got.b, 'the "' + n.label + '" stop name'); LAB.printed.push(got.b); continue; }
     }
     placeLabel(x, y, n.label, 2.7, '#111', false, null, own, ask);
   }

@@ -2008,6 +2008,34 @@ class TheLineRunsToTheTownsTerminus(unittest.TestCase):
         self.assertEqual(dirs[1]["stops"], ["T003", "T002", "T001", "H2", "H1"])
 
 
+class ATieGoesToTheJourneyThatCarriesOn(unittest.TestCase):
+    """St Ives' 9 (30 Dec 2026): six journeys, six patterns, and the line and the title were whichever came first."""
+
+    def chains(self, *patterns):
+        trips, times = [], []
+        for p, (n, stops) in enumerate(patterns):
+            for k in range(n):
+                trips.append({"route_id": "R", "service_id": "S", "trip_id": f"{p}-{k}", "trip_headsign": "x", "direction_id": "0"})
+                times += [{"trip_id": f"{p}-{k}", "stop_id": s, "stop_sequence": str(i), "arrival_time": "09:00:00",
+                           "departure_time": "09:00:00"} for i, s in enumerate(stops)]
+        db = os.path.join(_stubs.scratch("draft-town-tie-"), "g.sqlite")
+        _stubs.gtfs_db(db, {"routes": [{"route_id": "R", "route_short_name": "9"}], "trips": trips, "stop_times": times,
+                            "stops": [{"stop_id": s, "stop_name": s, "stop_lat": "52.3", "stop_lon": "0.1"}
+                                      for s in sorted({s for _n, p in patterns for s in p})]})
+        return dt.gtfs_full_chains(db, ["9"], ("T00",))["9"]["directions"][0]["stops"]
+
+    SHORT, FULL, LOOP = ["T001", "HEM1", "HEM2"], ["T001", "HEM1", "HEM2", "GOD1", "HUNT1"], ["T001", "FEN1", "HIL1", "KNA1", "ELS1", "T001"]
+
+    def test_the_same_stops_and_on_is_the_one_drawn(self):
+        self.assertEqual(self.chains((1, self.SHORT), (1, self.FULL), (1, self.LOOP)), self.FULL)
+
+    def test_a_pattern_most_journeys_run_is_not_lengthened(self):
+        self.assertEqual(self.chains((3, self.SHORT), (1, self.FULL)), self.SHORT)
+
+    def test_a_tie_with_a_different_road_is_not_settled_by_length(self):
+        self.assertEqual(self.chains((1, self.SHORT), (1, self.LOOP)), self.SHORT)
+
+
 class TheTownsOwnRouteOfThatNumber(unittest.TestCase):
     """Fulbeck's 1 (17 Dec 2026): its stop-number block reaches Skegness, whose own 1 runs more often."""
 

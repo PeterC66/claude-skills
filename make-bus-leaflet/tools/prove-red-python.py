@@ -50,6 +50,15 @@ MUTATIONS = [
     # ---------------------------------------------------------------- draft_town.py, engine 1.2.4
     # The S1 record says where each bus goes, for the page of a town that is not drawn. No sheet
     # reads it, so no byte gate sees any of this.
+    # engine 1.2.20
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "of two patterns run as often, the one that turns back early is drawn (St Ives' 9)",
+     "find": "            if on:\n                best[did] = max(on,",
+     "to": "            if False:\n                best[did] = max(on,"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "one journey that runs further beats the pattern most journeys run",
+     "find": 'len(s2) > k and g2["n"] >= g["n"]',
+     "to": "len(s2) > k"},
     # engine 1.2.17
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "a circular bus from elsewhere is titled as starting in the town (Talke's 3)",

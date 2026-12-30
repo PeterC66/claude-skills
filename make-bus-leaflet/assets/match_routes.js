@@ -36,6 +36,12 @@ const { aimsFor } = require('./reach_toward');
 function main() {   // OA-344: the body is guarded, not re-indented — see test/asset_load.test.js
 const DIR = process.env.LEAFLET_DIR || process.cwd();
 const SNAP_M = 120, SERVICE_PEN = 1.6, LIVING_PEN = 1.3;
+// A road closed to buses (pull_roads.js `noBus`) is a last resort, not a wall: OSM is
+// sometimes wrong about a bus gate, and a wall would turn that leg into a straight chord.
+const NOBUS_PEN = 20;
+// A leg that skips stops outside the box is a GAP where going by those stops is this much
+// longer than the join; under it the join is the same road (one stop just off the box).
+const GAP_KM = 2;
 /* HOW FAR A PROJECTED TICK MAY SIT FROM ITS OWN LINE BEFORE THE BUILD SAYS SO.
  *
  * The projection above is deliberate and it rests on an assumption the header does
@@ -112,16 +118,34 @@ const nodeLL = new Map();            // nodeId -> [lat,lon]
 const adj = new Map();               // nodeId -> [{to,cost,key}]
 const edgeWay = {};                  // "a|b" -> {way,name,highway}
 const ekey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+// A closed way a stop stands on is open after all: the timetable says buses call there. The
+// stop's snapped node decides, and only when every way through that node is closed.
+const nodeWays = new Map();
+for (const w of RG.ways) if (w.tags.noBus) for (const n of w.nodes) nodeWays.set(n, []);
+if (nodeWays.size) for (const w of RG.ways) for (const n of w.nodes) if (nodeWays.has(n)) nodeWays.get(n).push(w);
+const reopened = new Set();
+if (nodeWays.size) {
+  const calls = new Set();
+  for (const r in INTOWN) for (const d of [...((FULL[r] || {}).canonical || []), ...((FULL[r] || {}).directions || [])]) for (const a of d.stops) calls.add(a);
+  for (const a of calls) {
+    const ll = atco2ll[a]; if (!ll || !inBbox(ll)) continue;
+    let best = null, bd = SNAP_M / 1000;
+    for (const w of RG.ways) for (let i = 0; i < w.nodes.length; i++) { const d = kmLL(ll, w.geometry[i]); if (d < bd) { bd = d; best = w.nodes[i]; } }
+    const ws = best != null && nodeWays.get(best);
+    if (ws && ws.every(w => w.tags.noBus)) for (const w of ws) reopened.add(w.id);
+  }
+}
 for (const w of RG.ways) {
   const pen = w.tags.highway === 'service' ? SERVICE_PEN
     : w.tags.highway === 'living_street' ? LIVING_PEN : 1;
   for (let i = 0; i < w.nodes.length; i++) nodeLL.set(w.nodes[i], w.geometry[i]);
   for (let i = 0; i < w.nodes.length - 1; i++) {
     const a = w.nodes[i], b = w.nodes[i + 1];
-    const d = kmLL(w.geometry[i], w.geometry[i + 1]) * pen;
+    const raw = kmLL(w.geometry[i], w.geometry[i + 1]) * pen;
+    const d = w.tags.noBus && !reopened.has(w.id) ? raw * NOBUS_PEN : raw;
     if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []);
-    adj.get(a).push({ to: b, cost: d, key: ekey(a, b) });
-    adj.get(b).push({ to: a, cost: d, key: ekey(a, b) });
+    adj.get(a).push({ to: b, cost: d, raw, key: ekey(a, b) });
+    adj.get(b).push({ to: a, cost: d, raw, key: ekey(a, b) });
     const k = ekey(a, b);
     if (!edgeWay[k]) edgeWay[k] = { way: w.id, name: w.tags.name || null, highway: w.tags.highway };
   }
@@ -179,15 +203,16 @@ function splitNearestEdge(a, ll) {
   const v = -(vnodeOf.size + 1);
   nodeLL.set(v, [A[0] + (B[0] - A[0]) * best.t, A[1] + (B[1] - A[1]) * best.t]);
   const full = adj.get(best.u).find(e => e.to === best.w);
-  const pen = full.cost / (kmLL(A, B) || 1e-9);
+  const pen = full.cost / (kmLL(A, B) || 1e-9), rawPen = full.raw / (kmLL(A, B) || 1e-9);
   const way = edgeWay[best.key];
   adj.set(best.u, adj.get(best.u).filter(e => e.to !== best.w));
   adj.set(best.w, adj.get(best.w).filter(e => e.to !== best.u));
   adj.set(v, []);
   for (const n of [best.u, best.w]) {
     const c = kmLL(nodeLL.get(v), nodeLL.get(n)) * pen, k = ekey(v, n);
-    adj.get(v).push({ to: n, cost: c, key: k });
-    adj.get(n).push({ to: v, cost: c, key: k });
+    const raw = kmLL(nodeLL.get(v), nodeLL.get(n)) * rawPen;
+    adj.get(v).push({ to: n, cost: c, raw, key: k });
+    adj.get(n).push({ to: v, cost: c, raw, key: k });
     edgeWay[k] = way;
   }
   vnodeOf.set(a, v);
@@ -219,8 +244,9 @@ function nearestNode(ll) {
   return best;
 }
 const reachLog = [];
-// binary-heap Dijkstra with early exit
-function dijkstra(src, dst) {
+// binary-heap Dijkstra with early exit. `w` is the weight read: 'cost', or 'raw' to ignore
+// closures. With no `dst` it runs to the end and returns { dist, prev }.
+function dijkstra(src, dst, w = 'cost') {
   if (src === dst) return [src];
   const dist = new Map(), prev = new Map();
   const heap = [[0, src]]; dist.set(src, 0);
@@ -232,13 +258,34 @@ function dijkstra(src, dst) {
     if (u === dst) break;
     if (d > (dist.get(u) ?? 1e18)) continue;
     for (const e of (adj.get(u) || [])) {
-      const nd = d + e.cost;
+      const nd = d + e[w];
       if (nd < (dist.get(e.to) ?? 1e18)) { dist.set(e.to, nd); prev.set(e.to, u); heap.push([nd, e.to]); up(heap.length - 1); }
     }
   }
+  if (dst === undefined) return { dist, prev };
   if (!prev.has(dst)) return null;
   const path = [dst]; let u = dst;
   while (u !== src) { u = prev.get(u); path.push(u); }
+  return path.reverse();
+}
+
+const pathKm = p => { let s = 0; for (let j = 0; j < p.length - 1; j++) s += kmLL(nodeLL.get(p[j]), nodeLL.get(p[j + 1])); return s; };
+// The road out of the box from node `n` toward a stop beyond it: of the nodes at or past the
+// box's edge, the one with the least road to it plus crow-fly on from it (x1.3, a road's usual
+// wander). null when no road reaches the edge.
+const EDGE_KM = 0.1;
+function wayOut(n, ll) {
+  const { dist, prev } = dijkstra(n);
+  let best = null, bd = 1e18;
+  for (const [id, d] of dist) {
+    const p = nodeLL.get(id);
+    const in_ = Math.min((p[0] - BS) * 111.32, (BN - p[0]) * 111.32, (p[1] - BW) * 111.32 * k0, (BE - p[1]) * 111.32 * k0);
+    if (in_ > EDGE_KM) continue;
+    const t = d + 1.3 * kmLL(p, ll);
+    if (t < bd) { bd = t; best = id; }
+  }
+  if (best == null) return null;
+  const path = [best]; while (path[path.length - 1] !== n) path.push(prev.get(path[path.length - 1]));
   return path.reverse();
 }
 
@@ -307,27 +354,66 @@ for (const r in INTOWN) {
   if (vias.length < 2) { console.log(r + ': <2 in-bbox stops, skipped'); continue; }
 
   const snapped = vias.map(a => ({ a, n: snapStop(a) }));
+  // The stops this line passes OUTSIDE the box between two it is drawn through, by the index
+  // of the first. Taken off the same filtered chain, so a loop a config excludes is no gap.
+  const skipped = i => {
+    if (VC === 'intown') return [];
+    const s = can.stops, a = s.indexOf(vias[i]), b = s.indexOf(vias[i + 1], a + 1);
+    if (a < 0 || b < 0) return [];
+    const drop = jwDrop(r, can.name);
+    return s.slice(a + 1, b).filter(x => atco2ll[x] && !inBbox(atco2ll[x]) && !drop.has(x)
+      && (!vp || vp.some(p => x.startsWith(p))) && !(vx && vx.includes(x)));
+  };
+  const gaps = [];
   const pts = [], edges = [], fallbacks = [];
   const push = (ll) => { const p = pts[pts.length - 1]; if (!p || p[0] !== ll[0] || p[1] !== ll[1]) return pts.push(ll); return pts.length; };
   push(snapped[0].n != null ? nodeLL.get(snapped[0].n) : atco2ll[snapped[0].a]);
+  const follow = path => {
+    for (let j = 1; j < path.length; j++) {
+      const n = push(nodeLL.get(path[j]));
+      // ordered token "from>to" — gen_internal derives the canonical corridor
+      // key AND the traversal direction (for consistent lane sides) from it
+      edges[n - 2] = path[j - 1] + '>' + path[j];
+      const ck = ekey(path[j - 1], path[j]);
+      OUT.edgeWay[ck] = edgeWay[ck];
+    }
+  };
   for (let i = 0; i < snapped.length - 1; i++) {
     const A = snapped[i], B = snapped[i + 1];
     const crow = kmLL(atco2ll[A.a], atco2ll[B.a]);
     let path = (A.n != null && B.n != null) ? dijkstra(A.n, B.n) : null;
+    // Going round a closed road is only believed while it is a believable detour.
+    if (path && path.length >= 2 && pathKm(path) > Math.max(2.5 * crow, crow + 0.6)) path = dijkstra(A.n, B.n, 'raw');
+    // A GAP: the bus leaves the box here and comes back, so no bus makes this hop and the
+    // shortest road between its ends is an invention (St Ives' 9 down Low Road, engine
+    // 1.2.20). Draw the road out toward the next stop and the road in from the last one,
+    // joined beyond the box's edge, off the sheet.
+    const out = path && path.length >= 2 ? skipped(i) : [];
+    if (out.length) {
+      const via = [A.a, ...out, B.a].reduce((s, a, j, l) => j ? s + kmLL(atco2ll[l[j - 1]], atco2ll[a]) : 0, 0);
+      if (via > pathKm(path) + GAP_KM) {
+        const go = wayOut(A.n, atco2ll[out[0]]), back = wayOut(B.n, atco2ll[out[out.length - 1]]);
+        if (go && back) {
+          follow(go);
+          // by way of the stops it calls at out there: straight from one edge of the box to
+          // another cuts the corner, on the sheet (Sandiacre's 222)
+          for (const ll of [...out.map(a => atco2ll[a]), nodeLL.get(back[back.length - 1])]) {
+            const n = push(ll);
+            if (n >= 2 && edges[n - 2] === undefined) edges[n - 2] = null;
+          }
+          follow(back.reverse());
+          gaps.push({ from: A.a, to: B.a, stops: out.length });
+          continue;
+        }
+      }
+    }
     if (path && path.length >= 2) {
       let plen = 0; for (let j = 0; j < path.length - 1; j++) plen += kmLL(nodeLL.get(path[j]), nodeLL.get(path[j + 1]));
       if (plen > Math.max(2.5 * crow, crow + 0.6)) { fallbacks.push({ from: A.a, to: B.a, why: 'ratio ' + (plen / (crow || 0.001)).toFixed(2) }); path = null; }
     } else if (A.n == null || B.n == null) { fallbacks.push({ from: A.a, to: B.a, why: 'unsnapped' }); path = null; }
     else if (!path) { fallbacks.push({ from: A.a, to: B.a, why: 'no path' }); }
     if (path && path.length >= 2) {
-      for (let j = 1; j < path.length; j++) {
-        const n = push(nodeLL.get(path[j]));
-        // ordered token "from>to" — gen_internal derives the canonical corridor
-        // key AND the traversal direction (for consistent lane sides) from it
-        edges[n - 2] = path[j - 1] + '>' + path[j];
-        const ck = ekey(path[j - 1], path[j]);
-        OUT.edgeWay[ck] = edgeWay[ck];
-      }
+      follow(path);
     } else {                                            // chord fallback
       const n = push(B.n != null ? nodeLL.get(B.n) : atco2ll[B.a]);
       if (n >= 2) edges[n - 2] = null;
@@ -404,6 +490,7 @@ for (const r in INTOWN) {
   const far = Object.entries(stopT).map(([a, v]) => ({ a, d: v.d }))
     .sort((x, y) => y.d - x.d);
   OUT.routes[r].projMaxM = far.length ? far[0].d : 0;
+  if (gaps.length) { OUT.routes[r].gaps = gaps; console.log(r + ': leaves the box and comes back ' + gaps.length + ' time(s) — ' + gaps.map(g => g.from + ' to ' + g.to + ' past ' + g.stops + ' stop(s)').join('; ')); }
   console.log(r + ': vias ' + vias.length + ', pts ' + pts.length + ', ' + km.toFixed(2) + ' km, fallbacks ' + fallbacks.length + (fallbacks.length ? ' [' + fallbacks.map(f => f.why).join('; ') + ']' : '') + ', worst tick ' + Math.round(OUT.routes[r].projMaxM) + ' m off the line');
   const over = far.filter(x => x.d > PROJ_WARN_M);
   if (over.length) {

@@ -8,7 +8,7 @@
 //   bbox = extent of the DRAWN stops (routes_intown_atco.json, falling back to
 //   routes_atco.json) + marginKm (default 0.6).
 // Output: roads_geo.json  { bbox:[s,w,n,e], ways:[{id,nodes,geometry,tags}] }
-//   tags kept: name, highway, oneway, ref.
+//   tags kept: name, highway, oneway, ref; and noBus: true on a way closed to buses.
 //
 // Overpass etiquette: GET with an explicit User-Agent (Node fetch sends none
 // and gets 406 — see gotchas), retry across mirrors.
@@ -170,6 +170,18 @@ const HW = '^(motorway_link|trunk|trunk_link|primary|primary_link|secondary|seco
 const q = `[out:json][timeout:90];way["highway"~"${HW}"](${bbox.join(',')});out geom;`;
 if (PRINT_QUERY) { process.stdout.write(q + '\n'); return; }
 
+// Is this way closed to buses? OSM's access tags run from the general to the particular and
+// the most particular one present decides, so a bus gate (motor_vehicle=no, bus=yes) is open.
+// Only a plain `no` closes a road: `private` is what most bus stations and depots say, and
+// `destination` still lets a bus call. St Ives Bridge (way 22974367, motor_vehicle=no) is the
+// case: until engine 1.2.20 the tag was dropped here and the 9 was drawn over it.
+const BUSWAY = new Set(['busway', 'bus_guideway']);
+function closedToBuses(t) {
+  if (BUSWAY.has(t.highway)) return false;
+  const k = ['bus', 'psv', 'motor_vehicle', 'vehicle', 'access'].find(x => t[x] !== undefined);
+  return !!k && t[k] === 'no';
+}
+
 function writeRoads(j) {
   const ways = [];
   for (const e of j.elements) {
@@ -179,7 +191,8 @@ function writeRoads(j) {
       id: e.id,
       nodes: e.nodes,
       geometry: e.geometry.map(p => [p.lat, p.lon]),
-      tags: { name: t.name, highway: t.highway, oneway: t.oneway, ref: t.ref }
+      // noBus only where it is true: JSON drops undefined, so an open road reads as it always did
+      tags: { name: t.name, highway: t.highway, oneway: t.oneway, ref: t.ref, noBus: closedToBuses(t) || undefined }
     });
   }
   const named = new Set(ways.filter(w => w.tags.name).map(w => w.tags.name));

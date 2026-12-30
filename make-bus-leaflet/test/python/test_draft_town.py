@@ -1417,6 +1417,40 @@ class AnUnnamedTerminusIsNotPrintedAsOne(unittest.TestCase):
         self.assertNotIn("West Suffolk", " ".join(sp["stops"]))
 
 
+class AStopTheRegisterDoesNotKnowNamesNoPlaceOnTheWay(unittest.TestCase):
+    """St Neots' 18A, 30 December 2026: its new timetable calls at two stops NaPTAN lacked
+    (Cambridge Road, Wintringham and Cambourne Village College). The nearest ONS places,
+    "Green End" and "Lower Cambourne", went on the spoke and into "via", and
+    via_on_chain.js refused the town: no stop of the route is in either."""
+
+    def setUp(self):
+        self.namer = _namer(self, [
+            _stop("T001", "St Neots"), _stop("E001", "Loves Farm"), _stop("E002", "Cambourne"),
+        ], ipn=[("LOC", "Green End", *_at(1.5)), ("LOC", "Lower Cambourne", *_at(2)),
+                ("LOC", "Upper Cambourne", *_at(4))])
+        self.ll = {"T001": _at(0), "E001": _at(1), "5921X1": _at(1.5), "5921X2": _at(2),
+                   "E002": _at(3), "5921X9": _at(4)}
+
+    def _spoke(self, *stops):
+        return dt.spoke_for_route(_chain(stops), self.ll, ("T00",), ANCHOR, self.namer,
+                                  town="St Neots")
+
+    def test_a_stop_on_the_way_adds_no_place(self):
+        sp = self._spoke("T001", "E001", "5921X1", "5921X2", "E002")
+        self.assertEqual(sp["stops"], ["Loves Farm", "Cambourne"])
+        self.assertEqual(sp["called"], ["Loves Farm", "Cambourne"])
+
+    def test_the_end_stop_is_still_named_by_the_nearest_place(self):
+        sp = self._spoke("T001", "E001", "5921X1", "5921X9")
+        self.assertEqual(sp["stops"], ["Loves Farm", "Upper Cambourne"])
+        self.assertEqual(sp["toStop"], "5921X9")
+
+    def test_with_no_register_at_all_the_ons_places_are_all_there_is(self):
+        self.namer.naptan = {}
+        sp = self._spoke("T001", "5921X1", "E002")
+        self.assertIn("Green End", sp["stops"])
+
+
 class ThePanelTitleIsAPlace(unittest.TestCase):
     """Never a headsign, never the town twice, never bootstrap's placeholder."""
 

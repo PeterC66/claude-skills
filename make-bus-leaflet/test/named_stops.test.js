@@ -71,6 +71,15 @@ test('no leader line of a label placed later runs through the name', () => {
   assert.strictEqual(seat().printed.length, 1);
 });
 
+test('a caption that must be printed is never printed over the name, even with nowhere clean to go', () => {
+  const L = new Labeller({ page: [297, 210], frame: { x0: 6, y0: 30, x1: 196, y1: 184 } }), name = [101, 97, 140, 103];
+  L.block([6, 30, 196, 184]); L.printed.push(name);   // no clean spot anywhere: only the relaxed pass can seat it
+  L.add({ id: 'term:x', at: [100, 100], text: 'to Askham Bryan', size: 2.7, wrap: false, mustPlace: true });
+  const [r] = L.solve();
+  assert.ok(r.placed, 'the caption was dropped');
+  assert.ok(r.b[2] <= name[0] || r.b[0] >= name[2] || r.b[3] <= name[1] || r.b[1] >= name[3], `the caption ${r.b} is on the name`);
+});
+
 test('with no clear spot the name joins the point labels, which can number it', () => {
   const { out, kept, queued } = seat({ block: [6, 30, 196, 184] });
   assert.strictEqual(out, '');

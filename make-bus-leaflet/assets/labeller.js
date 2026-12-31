@@ -178,7 +178,7 @@ class Labeller {
     this.bounds = opt.bounds || null;
     this.ink = new Grid(this.page[0], this.page[1], this.o.cell);
     this.hard = new Grid(this.page[0], this.page[1], this.o.cell);
-    this.printed = [];   // boxes of names already on the sheet (named_stops.js): no leader may cross one
+    this.printed = [];   // boxes of names already on the sheet (named_stops.js): no label may cover one, and a leader crosses one only as a last resort
     this.blocks = [];        // hard boxes, kept as boxes too so we can name what blocked what
     this.anchors = [];       // every symbol on the sheet: [x, y, id]
     this.items = [];
@@ -398,7 +398,8 @@ class Labeller {
       hardPenalty += this.o.wHard;
       break;
     }
-    if (cand.leaderSeg && this.printed.some(p => segHitsBox(cand.leaderSeg, p))) return null;
+    if (this.printed.some(p => boxesHit(b, p))) return null;
+    if (cand.leaderSeg && this.printed.some(p => segHitsBox(cand.leaderSeg, p))) { if (!relaxHard) return null; hardPenalty += this.o.wHard; }
     for (const pb of this.placedBoxes) {
       if (skipBoxes && skipBoxes.has(pb)) continue;
       if (boxesHit(b, pb.b)) return null;

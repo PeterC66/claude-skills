@@ -50,6 +50,23 @@ MUTATIONS = [
     # ---------------------------------------------------------------- draft_town.py, engine 1.2.4
     # The S1 record says where each bus goes, for the page of a town that is not drawn. No sheet
     # reads it, so no byte gate sees any of this.
+    # engine 1.2.22
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a route out of town is treated as a town route, so the frame slides for it",
+     "find": "routes = [r for r in intown if stays_in_town((chains or {}).get(r) or {}, ll, prefixes, namer, town)]",
+     "to": "routes = list(intown)"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a neighbouring place's stops hold the frame as the town's own do (St Ives' 300 stays cut off)",
+     "find": "if a in ll and own_stop(a, prefixes, namer, town)})",
+     "to": "if a in ll})"},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "one park and ride spelt two ways is named twice (Girton, Clyst St Mary)",
+     "find": 'key = re.sub(r"\\brd\\b", "road", re.sub(',
+     "to": 'key = key or re.sub(r"\\brd\\b", "road", re.sub('},
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a park and ride on the busway is printed with the road's name",
+     "find": "flags=re.IGNORECASE) or nm",
+     "to": "flags=re.IGNORECASE) and nm"},
     # engine 1.2.21
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "a stop the register does not know names a place on the way (St Neots' 18A)",

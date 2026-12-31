@@ -2353,6 +2353,73 @@ class TheExternalSheetSaysWhatItHasNoSpokeFor(unittest.TestCase):
         self.assertEqual(got, [])
 
 
+class ARouteThatNeverLeavesTheTownIsShownWhole(unittest.TestCase):
+    """Engine 1.2.22: internalRoads.fitAround.slide (St Ives' 300, 30 December 2026)."""
+    A = [52.323, -0.071]
+    LL = {"bus": [52.323, -0.071], "own": [52.335, -0.08], "part": [52.33, -0.06], "next": [52.314, -0.09]}
+    WHERE = {"bus": ("St Ives", None), "own": ("St Ives", None), "part": ("St Ives East", "St Ives"),
+             "next": ("Fenstanton", None)}
+
+    def _namer(self):
+        n = dt.PlaceNamer()
+        n.naptan = dict(self.WHERE)
+        return n
+
+    def _slide(self, intown, full=None):
+        chains = {r: {"directions": [{"stops": (full or intown)[r]}]} for r in intown}
+        return dt.frame_slide(intown, chains, self.LL, self.A, 1.2, ("0500",), self._namer(), "St Ives")
+
+    def test_a_town_route_is_named_and_only_the_towns_own_stops_are_kept(self):
+        got = self._slide({"300": ["bus", "own", "part"], "5A": ["bus", "next"]})
+        self.assertEqual(got["routes"], ["300"])
+        self.assertEqual(got["keep"], ["bus", "own", "part"])
+
+    def test_a_route_that_leaves_beyond_the_sheet_is_not_a_town_route(self):
+        self.assertIsNone(self._slide({"301": ["bus", "own"]}, {"301": ["bus", "own", "next"]}))
+
+    def test_the_hub_is_held_where_it_is_not_the_anchor(self):
+        got = self._slide({"300": ["own", "bus"], "1": ["own"]})
+        self.assertNotIn("hold", got, "own is 1.5 km out, past the reach")
+        got = self._slide({"300": ["part", "bus"], "1": ["part"]})
+        self.assertEqual(len(got["hold"]), 4)
+
+    def test_s3_and_the_gate_are_given_it_by_one_function(self):
+        s2 = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, s2, True)
+        for name, doc in (("routes_intown_atco.json", {"300": ["bus", "own"]}),
+                          ("routes_full_atco.json", {"300": {"directions": [{"stops": ["bus", "own"]}]}})):
+            with open(os.path.join(s2, name), "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+        rj = dt.frame_config({"anchor": "bus"}, s2, self.LL, self.A, {}, self._namer(), "St Ives", "St Ives", 1.2, ("0500",))
+        self.assertEqual(rj["internalRoads"]["fitAround"]["slide"]["routes"], ["300"])
+
+
+class AParkAndRideHasItsName(unittest.TestCase):
+    """Engine 1.2.22: routes.json's namedStops."""
+
+    def test_the_busway_is_dropped_and_two_platforms_are_one_place(self):
+        names = {"0500HSTIV071": "The Busway St Ives Park and Ride", "0500HSTIV072": "The Busway St Ives Park and Ride",
+                 "0500HSTIV074": "The Busway Station Road"}
+        got = dt.park_and_ride_stops({"A": list(names), "B": list(names)}, names, "0500HSTIV025")
+        self.assertEqual(got, [{"label": "St Ives Park and Ride", "stops": ["0500HSTIV071", "0500HSTIV072"]}])
+
+    def test_every_spelling_naptan_uses_is_one(self):
+        for nm in ("Park & Ride", "P&R", "Arle Court P & R", "Milton Park-and-Ride", "Ballinluig Park + Ride", "Park Ride"):
+            self.assertEqual(dt.park_and_ride_stops({"1": ["a"]}, {"a": nm}), [{"label": nm, "stops": ["a"]}], nm)
+        for nm in ("Park Road", "The Park", "Pride Park", "Parkside", "P Riley Close", "Riders Way"):
+            self.assertEqual(dt.park_and_ride_stops({"1": ["a"]}, {"a": nm}), [], nm)
+
+    def test_one_place_spelt_two_ways_is_named_once(self):
+        names = {"a": "Madingley Rd Park-and-Ride", "b": "Madingley Road Park & Ride", "c": "Madingley Road Park & Ride",
+                 "d": "Opposite Honiton Road Park & Ride", "e": "Honiton Road P&R"}
+        got = dt.park_and_ride_stops({"1": list(names)}, names)
+        self.assertEqual(got, [{"label": "Madingley Road Park & Ride", "stops": ["a", "b", "c"]},
+                               {"label": "Honiton Road P&R", "stops": ["d", "e"]}])
+
+    def test_the_anchors_own_place_is_named_already(self):
+        self.assertEqual(dt.park_and_ride_stops({"1": ["a", "b"]}, {"a": "Sowton P&R", "b": "Sowton P&R"}, "b"), [])
+
+
 class TheGateCountsTheSheetsFrame(unittest.TestCase):
     """Engine release 3 (buses-data plan item 19): complexity_score.js counts K5 and D5 over
     the internal sheet's frame, and the drafter gives it that frame before S3 exists."""
@@ -2360,8 +2427,9 @@ class TheGateCountsTheSheetsFrame(unittest.TestCase):
     def _rj(self, draft=None):
         s2 = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, s2, True)
-        with open(os.path.join(s2, "routes_intown_atco.json"), "w", encoding="utf-8") as fh:
-            json.dump({}, fh)
+        for name in ("routes_intown_atco.json", "routes_full_atco.json"):
+            with open(os.path.join(s2, name), "w", encoding="utf-8") as fh:
+                json.dump({}, fh)
         draft = draft or {"anchor": "A1", "atcoPrefix": "0500", "design": {"keyDrawnOnly": False}}
         return draft, dt.frame_config(draft, s2, {"A1": [52.3, -0.07]}, [52.3, -0.07], {}, None,
                                       "St Ives", "St Ives", 1.2)

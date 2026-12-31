@@ -80,7 +80,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.21"  # 1.2.21: a stop on the way that NaPTAN does not know adds no place to a spoke or to "via"; the end stop is still named by the nearest ONS place (_arm_spoke; St Neots' 18A was sent through Green End and Lower Cambourne). 1.2.20: a road OpenStreetMap closes to buses is a last resort (pull_roads.js noBus; St Ives' 9 crossed the old bridge); a route that leaves the road box and comes back is drawn out and in by its own roads, not by the shortest road between (match_routes.js GAP_KM; the same 9 down Low Road); of two patterns run equally often where one carries the other further, the further is drawn (gtfs_full_chains; the 9 to Huntingdon, not Hemingford Abbots). 1.2.19: a stop's dot is drawn only on a line that passes within 75 m of the stop, by the first route that does, and not at all where none does (design.stopDotMaxM; Loftus had one 2.4 km out). 1.2.18: the black square is drawn only where a route starts and finishes at it or it is a bus station, and the Key says so; elsewhere the stop is an ordinary dot (anchor_mark.js, design.anchorMark). 1.2.17: a route drawn as a straight line where no road was found refuses the sheet (silent_faults.js straight-line; Downside's 216 and UK910 crossed it for 30 km); a bus that starts and ends at one place elsewhere and comes back another way is titled "Circular from <place>" (circular_from; Talke's 3, 4, 38, 39), and one that ends a little way past the town names that end (describe_route; Talke's 36 from Kidsgrove); where company headings do not fit the Services list, each row names its company (panel_groups.js; Sutton in Ashfield, Billinge, Helsby). 1.2.16: a town where one route number is two operators' different buses is refused (same_number.py; Wisbech's two 46s were drawn as one, codebase review 7, R2 N53); a place is not left off as closed because of what the building used to be, and an OpenStreetMap end date is read against the day printed on the sheet (landmark_rule.js, R1 N47, N48); rung 0 is recorded as applied only when it left a route off (R2 N56). 1.2.15: a weekday a timetable declares, that no date in a feed shorter than a week could test, is kept (gtfs_query.py never_tested; High Wycombe's Carousel buses had no Thursday), and a route filed only as dates for less than a week is printed "until <date>" in place of that week's days (daysUntil; buses-data plan item 8, SC-09). 1.2.14: parallel lanes keep their order where nothing forces a swap: a stop's short back-and-forth no longer turns a corridor round (lane_normals.js minLen; Clyst St Mary), a family lane takes its normal from a member on the street (laneRefRoute; Morley), and a ribbon's members keep the corridor's side, not its leader's (ribbonSide; Perranarworthal, Preesall); exit badge rows read in the order of the lanes beneath them (exit_rows.js orderRowsByInk; Forton); silent_faults.js refuses a route whose stops near the centre are reached by road only the long way round or not at all (cut-off; Flushing, Owston Ferry) and an end caption at the end its journeys do not leave by (end-caption; Holywell Row); a public sheet says it is independent of councils, operators and the Department for Transport (L-08) and names openstreetmap.org/copyright (L-05); esc() escapes the double quote (S-12). 1.2.13: a new route's colour is the free one whose smallest CIEDE2000 difference from the routes beside it, across normal vision and simulated deuteranopia, protanopia and tritanopia, is largest (colour_register.py, site-readiness review A-04), and badges on the orange, red and teal print #111 text, not white (A-06). 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it makes at least half the trips of the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15); one line per operator and date; and silent_faults.js no longer reads that note's lines as numbered-index rows when it sits under the index. 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.22"  # 1.2.22: the internal sheet's frame slides, at the same scale, to show the whole of a route that never leaves the town (frame_slide.js, fitAround.slide; St Ives' 300), and a drawn stop NaPTAN calls a park and ride has its name beside its dot (named_stops.js, namedStops). 1.2.21: a stop on the way that NaPTAN does not know adds no place to a spoke or to "via"; the end stop is still named by the nearest ONS place (_arm_spoke; St Neots' 18A was sent through Green End and Lower Cambourne). 1.2.20: a road OpenStreetMap closes to buses is a last resort (pull_roads.js noBus; St Ives' 9 crossed the old bridge); a route that leaves the road box and comes back is drawn out and in by its own roads, not by the shortest road between (match_routes.js GAP_KM; the same 9 down Low Road); of two patterns run equally often where one carries the other further, the further is drawn (gtfs_full_chains; the 9 to Huntingdon, not Hemingford Abbots). 1.2.19: a stop's dot is drawn only on a line that passes within 75 m of the stop, by the first route that does, and not at all where none does (design.stopDotMaxM; Loftus had one 2.4 km out). 1.2.18: the black square is drawn only where a route starts and finishes at it or it is a bus station, and the Key says so; elsewhere the stop is an ordinary dot (anchor_mark.js, design.anchorMark). 1.2.17: a route drawn as a straight line where no road was found refuses the sheet (silent_faults.js straight-line; Downside's 216 and UK910 crossed it for 30 km); a bus that starts and ends at one place elsewhere and comes back another way is titled "Circular from <place>" (circular_from; Talke's 3, 4, 38, 39), and one that ends a little way past the town names that end (describe_route; Talke's 36 from Kidsgrove); where company headings do not fit the Services list, each row names its company (panel_groups.js; Sutton in Ashfield, Billinge, Helsby). 1.2.16: a town where one route number is two operators' different buses is refused (same_number.py; Wisbech's two 46s were drawn as one, codebase review 7, R2 N53); a place is not left off as closed because of what the building used to be, and an OpenStreetMap end date is read against the day printed on the sheet (landmark_rule.js, R1 N47, N48); rung 0 is recorded as applied only when it left a route off (R2 N56). 1.2.15: a weekday a timetable declares, that no date in a feed shorter than a week could test, is kept (gtfs_query.py never_tested; High Wycombe's Carousel buses had no Thursday), and a route filed only as dates for less than a week is printed "until <date>" in place of that week's days (daysUntil; buses-data plan item 8, SC-09). 1.2.14: parallel lanes keep their order where nothing forces a swap: a stop's short back-and-forth no longer turns a corridor round (lane_normals.js minLen; Clyst St Mary), a family lane takes its normal from a member on the street (laneRefRoute; Morley), and a ribbon's members keep the corridor's side, not its leader's (ribbonSide; Perranarworthal, Preesall); exit badge rows read in the order of the lanes beneath them (exit_rows.js orderRowsByInk; Forton); silent_faults.js refuses a route whose stops near the centre are reached by road only the long way round or not at all (cut-off; Flushing, Owston Ferry) and an end caption at the end its journeys do not leave by (end-caption; Holywell Row); a public sheet says it is independent of councils, operators and the Department for Transport (L-08) and names openstreetmap.org/copyright (L-05); esc() escapes the double quote (S-12). 1.2.13: a new route's colour is the free one whose smallest CIEDE2000 difference from the routes beside it, across normal vision and simulated deuteranopia, protanopia and tritanopia, is largest (colour_register.py, site-readiness review A-04), and badges on the orange, red and teal print #111 text, not white (A-06). 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it makes at least half the trips of the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15); one line per operator and date; and silent_faults.js no longer reads that note's lines as numbered-index rows when it sits under the index. 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -1118,13 +1118,16 @@ def route_arms(chain, ll, prefixes, anchor_ll, namer, town):
     return out, [a for a in arms if not any(a is o for o in out)]
 
 
+def own_stop(a, prefixes, namer, town):
+    """The stop is the town's own or one of its outlying parts'."""
+    v = namer.in_town(a, town)
+    return a.startswith(prefixes) if v is None else (v or namer.of_town(a, town))
+
+
 def stays_in_town(chain, ll, prefixes, namer, town):
     """Every stop the route calls at is the town's own or one of its outlying parts."""
-    def own(a):
-        v = namer.in_town(a, town)
-        return a.startswith(prefixes) if v is None else (v or namer.of_town(a, town))
     stops = [a for d in chain.get("directions") or [] for a in d["stops"] if a in ll]
-    return bool(stops) and all(own(a) for a in stops)
+    return bool(stops) and all(own_stop(a, prefixes, namer, town) for a in stops)
 
 
 CIRCLE_ENDS_KM = 0.4      # a journey that ends this near where it began has come round
@@ -2109,6 +2112,28 @@ def town_reach_km(radius_km, serve_km=None):
 HUB_HALF_KM = 0.35   # ground kept either side of the busiest stop (plan C16 item 7)
 
 
+def hub_square(intown, ll, anchor_ll, reach_km, in_town=None):
+    """The corners of a square HUB_HALF_KM either side of the hub -> [[lat, lon]], or [] where
+    the hub is the anchor. frame_include() says what the hub is."""
+    served = {}
+    for r, atcos in (intown or {}).items():
+        for a in atcos or []:
+            if a in ll:
+                served.setdefault(a, set()).add(r)
+    near = [(len(rs), -km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]), a)
+            for a, rs in served.items()
+            if km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]) <= reach_km
+            and (in_town is None or in_town(a) is not False)]
+    if not near:
+        return []
+    _, neg_d, hub = max(near)
+    if -neg_d <= 0.05:
+        return []
+    la, lo = ll[hub]
+    dla, dlo = HUB_HALF_KM / 111.32, HUB_HALF_KM / (111.32 * math.cos(math.radians(la)))
+    return [[la - dla, lo - dlo], [la - dla, lo + dlo], [la + dla, lo - dlo], [la + dla, lo + dlo]]
+
+
 def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km, in_town=None):
     """internalRoads.fitAround.include for a drafted town -> [[lat, lon]] (plan C16 item 7).
 
@@ -2130,22 +2155,7 @@ def frame_include(intown, ll, anchor_ll, features, features_geo, reach_km, in_to
     - for each water feature the sheet draws, the point of its line nearest the anchor,
       so the river or canal a reader steers by is on the sheet and not just past its edge.
     """
-    served = {}
-    for r, atcos in (intown or {}).items():
-        for a in atcos or []:
-            if a in ll:
-                served.setdefault(a, set()).add(r)
-    out = []
-    near = [(len(rs), -km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]), a)
-            for a, rs in served.items()
-            if km_between(anchor_ll[0], anchor_ll[1], ll[a][0], ll[a][1]) <= reach_km
-            and (in_town is None or in_town(a) is not False)]
-    if near:
-        _, neg_d, hub = max(near)
-        if -neg_d > 0.05:
-            la, lo = ll[hub]
-            dla, dlo = HUB_HALF_KM / 111.32, HUB_HALF_KM / (111.32 * math.cos(math.radians(la)))
-            out += [[la - dla, lo - dlo], [la - dla, lo + dlo], [la + dla, lo - dlo], [la + dla, lo + dlo]]
+    out = hub_square(intown, ll, anchor_ll, reach_km, in_town)
     for f in features or []:
         if f.get("type") not in WATER_TYPES:
             continue
@@ -2182,15 +2192,90 @@ def public_sheet_keys(draft, page_name):
     return draft
 
 
-def town_frame_include(s2, ll, anchor_ll, features, features_geo, reach, namer, town):
-    """frame_include() as the drafter calls it, for S3 and for the gate's frame alike."""
-    return frame_include(json.load(open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8")),
-                         ll, anchor_ll, features, features_geo, reach,
-                         in_town=lambda s: (namer.in_town(s, town) or namer.of_town(s, town))
-                         if town and namer.locality(s)[0] else None)
+def frame_slide(intown, chains, ll, anchor_ll, reach_km, prefixes, namer, town, in_town=None):
+    """internalRoads.fitAround.slide for a drafted town -> dict or None (engine 1.2.22).
+
+    The frame is centred on the stops in reach, a neighbouring village's among them, and St
+    Ives' 300, which never leaves the town, ran off the top of it (Peter, 30 December 2026).
+    Where a drawn route stays in town -- stays_in_town(), the test that titles it "Town
+    Service" -- frame_slide.js may slide the frame, at the same scale, until the whole of it
+    shows. This says which routes, and what must stay on the sheet while it does: the town's
+    own stops, and the hub's square. A neighbouring place's stops are not listed, so they are
+    the first to give way. None where no route stays in town, so no other town's config changes."""
+    routes = [r for r in intown if stays_in_town((chains or {}).get(r) or {}, ll, prefixes, namer, town)]
+    if not routes:
+        return None
+    keep = sorted({a for atcos in intown.values() for a in atcos or []
+                   if a in ll and own_stop(a, prefixes, namer, town)})
+    out = {"routes": routes, "keep": keep}
+    hub = hub_square(intown, ll, anchor_ll, reach_km, in_town)
+    if hub:
+        out["hold"] = [[round(p[0], 6), round(p[1], 6)] for p in hub]
+    return out
 
 
-def frame_config(draft, s2, ll, anchor_ll, features_geo, namer, town, page_name, reach):
+def frame_the_ground(block, s2, ll, anchor_ll, features, features_geo, reach, prefixes, namer, town):
+    """fitAround's `include` and `slide`, for S3 and for the gate's frame alike -> block."""
+    def read(name):
+        with open(os.path.join(s2, name), encoding="utf-8") as fh:
+            return json.load(fh)
+    intown = read("routes_intown_atco.json")
+
+    def in_town(s):
+        return (namer.in_town(s, town) or namer.of_town(s, town)) if town and namer.locality(s)[0] else None
+    include = frame_include(intown, ll, anchor_ll, features, features_geo, reach, in_town=in_town)
+    if include:
+        block["fitAround"]["include"] = include
+    slide = frame_slide(intown, read("routes_full_atco.json"), ll, anchor_ll, reach, prefixes, namer, town,
+                        in_town) if town else None
+    if slide:
+        block["fitAround"]["slide"] = slide
+    return block
+
+
+# NaPTAN's spellings of it: "Park and Ride", "Park & Ride", "Park-and-Ride", "Park + Ride",
+# "Park Ride", "P&R", "P & R", "P+R".
+PARK_AND_RIDE = re.compile(r"\bpark\W*(?:and\W*)?ride\b|\bp\s?[&+]\s?r\b", re.IGNORECASE)
+
+
+def park_and_ride_stops(intown, names, anchor=None):
+    """routes.json's `namedStops`: the drawn stops NaPTAN calls a park and ride -> [{label, stops}].
+
+    named_stops.js prints the name beside the dot. "The Busway" is dropped: it is the road the
+    stop is on, and it is in the name of every stop of the Cambridgeshire guided busway. One
+    place is named once however its stops spell it -- Girton's sheet has "Madingley Rd
+    Park-and-Ride" and "Madingley Road Park & Ride", Clyst St Mary's "Honiton Road P&R" and
+    "Opposite Honiton Road Park & Ride" -- by the spelling most of its stops use, and a place
+    the anchor is one of has its name already. `names` is {ATCO: NaPTAN CommonName}."""
+    places = {}
+    for a in sorted({a for atcos in intown.values() for a in atcos or []}):
+        nm = (names.get(a) or "").strip()
+        if PARK_AND_RIDE.search(nm):
+            label = re.sub(r"^(?:the\s+)?busway\b[\s,:-]*", "", nm, flags=re.IGNORECASE) or nm
+            key = PARK_AND_RIDE.sub("park and ride", label).casefold()
+            key = re.sub(r"\brd\b", "road", re.sub(r"^(?:opposite|opp|adjacent|adj|near|nr)\b\W*", "", key))
+            places.setdefault(key, []).append((a, label))
+    out = []
+    for got in places.values():
+        labels = [x for _, x in got]
+        if anchor not in [a for a, _ in got]:
+            out.append({"label": min(labels, key=lambda x: (-labels.count(x), len(x))), "stops": [a for a, _ in got]})
+    return out
+
+
+def naptan_common_names(naptan_db, atcos):
+    """{ATCO: CommonName} for the stops asked about, {} without a register."""
+    want = set(atcos)
+    if not want or not naptan_db or not os.path.exists(naptan_db):
+        return {}
+    con = sqlite3.connect(naptan_db)
+    try:
+        return {a: n for a, n in con.execute("SELECT ATCOCode, CommonName FROM naptan") if a in want}
+    finally:
+        con.close()
+
+
+def frame_config(draft, s2, ll, anchor_ll, features_geo, namer, town, page_name, reach, prefixes=()):
     """The routes.json keys the internal sheet's frame is worked out from -> dict (engine
     release 3, buses-data plan item 19).
 
@@ -2215,9 +2300,8 @@ def frame_config(draft, s2, ll, anchor_ll, features_geo, namer, town, page_name,
     today = date.today()
     rj["publicSheet"]["generated"] = f"{today.day} {MONTHS[today.month - 1]} {today.year}"
     rj["internalRoads"] = internal_roads_block({}, (), reach)
-    include = town_frame_include(s2, ll, anchor_ll, draft.get("features"), features_geo, reach, namer, town)
-    if include:
-        rj["internalRoads"]["fitAround"]["include"] = include
+    frame_the_ground(rj["internalRoads"], s2, ll, anchor_ll, draft.get("features"), features_geo, reach,
+                     prefixes, namer, town)
     return rj
 
 
@@ -3361,7 +3445,7 @@ def main():
     # THE FRAME THE GATE COUNTS (engine release 3): K5 and D5 over what the sheet shows.
     frame_file = os.path.join(s2, "_frame.json")
     json.dump(frame_config(draft, s2, ll, anchor_ll, features_geo, namer, a.town, a.page_name or a.town,
-                           town_reach_km(a.radius_km, a.serve_km)),
+                           town_reach_km(a.radius_km, a.serve_km), prefixes),
               open(frame_file, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
 
     # SHARED-ROAD FAMILIES (engine release 4, plan item 18): different routes that run
@@ -3557,10 +3641,16 @@ def main():
     # version stamp and the focus compression (see gen_internal.js `IR`).
     reach = town_reach_km(a.radius_km, a.serve_km)
     draft["internalRoads"] = internal_roads_block(termini, merged_away, reach)
-    # Plan C16 item 7: the hub and the river are in the frame, not on or past its edge.
-    include = town_frame_include(s2, ll, anchor_ll, draft.get("features"), features_geo, reach, namer, a.town)
-    if include:
-        draft["internalRoads"]["fitAround"]["include"] = include
+    # Plan C16 item 7: the hub and the river are in the frame, not on or past its edge; and the
+    # frame slides to show a route that never leaves the town (frame_slide.js).
+    frame_the_ground(draft["internalRoads"], s2, ll, anchor_ll, draft.get("features"), features_geo, reach,
+                     prefixes, namer, a.town)
+    with open(os.path.join(s2, "routes_intown_atco.json"), encoding="utf-8") as fh:
+        intown_now = json.load(fh)
+    named = park_and_ride_stops(intown_now, naptan_common_names(
+        a.naptan, (x for atcos in intown_now.values() for x in atcos or [])), draft["anchor"])
+    if named:
+        draft["namedStops"] = named
     shared = shared_now.get("families", [])
     if families or shared:
         draft["internalCorridors"] = corridors_with_shared(families, shared)

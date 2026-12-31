@@ -22,7 +22,8 @@
  *   internalFooter(RJ)         { PUB, notes, opts }: the internal sheet's footer notes
  *                              and the footerPlateTop/footerBand options
  *   frameFrom({...})           { fit, proj }: fitSet, partnerBoxFit, projection, in the
- *                              order gen_internal.js has always called them
+ *                              order gen_internal.js has always called them, then the
+ *                              slide (frame_slide.js) where fitAround.slide asks for one
  *   internalFrame({ RJ, dir }) { XY, MX0, MX1, MY0, MY1, inFrame(ll) } for an S2 folder,
  *                              or null when the frame cannot be worked out
  */
@@ -30,6 +31,7 @@ const fs = require('fs');
 const path = require('path');
 const { footerPlateTop } = require('./footer.js');
 const { fitSet } = require('./fit_set.js');
+const { frameSlide } = require('./frame_slide.js');
 const { projection } = require('./projection.js');
 const { internalRoadsConfig } = require('./internal_roads_config.js');
 const { partnerBoxFit } = require('./complexity_ladder.js');
@@ -75,8 +77,21 @@ function frameFrom({ routes, atco2ll, IR, ICFG, RP, PREFIX, ANCHOR, ZOOM, OV, DE
                      FIXED_ORIENTATION, FOOTER_SAFE, FOOTER_PLATE_TOP, refuse, say }) {
   const fit = fitSet({ routes, atco2ll, ir: IR, intownCfg: ICFG, routePaths: RP, prefix: PREFIX, anchor: atco2ll[ANCHOR] });
   const stopPts = partnerBoxFit({ PBOX: DESIGN.partnerBox, atco2ll, refuse, say, core: fit.stopPts.length }) || fit.stopPts;
-  const proj = projection({ stopPts, atco2ll, ANCHOR, IR, ZOOM, OV, FIXED_ORIENTATION,
-                            FOOTER_SAFE, FOOTER_PLATE_TOP, DESIGN });
+  const project = ov => projection({ stopPts, atco2ll, ANCHOR, IR, ZOOM, OV: ov, FIXED_ORIENTATION,
+                                     FOOTER_SAFE, FOOTER_PLATE_TOP, DESIGN });
+  let proj = project(OV);
+  // fitAround.slide: the same scale, moved to show the whole of a route that never leaves
+  // the town (frame_slide.js). A viewport a person froze is left where they put it.
+  const FA = IR && IR.fitAround;
+  if (FA && FA.slide && !OV.viewport) {
+    const by = frameSlide({ slide: FA.slide, proj, atco2ll, RP, anchor: atco2ll[ANCHOR],
+                            halfKm: FA.minHalfKm != null ? FA.minHalfKm : 0.5 });
+    if (by.routes.length) {
+      const v = proj.viewport;
+      proj = project(Object.assign({}, OV, { viewport: Object.assign({}, v, { offX: v.offX + by.dx, offY: v.offY + by.dy }) }));
+      say(`frame: moved ${by.dx.toFixed(1)} mm across and ${by.dy.toFixed(1)} mm down to show the whole of ${by.routes.join(', ')}.`);
+    }
+  }
   return { fit, stopPts, proj };
 }
 

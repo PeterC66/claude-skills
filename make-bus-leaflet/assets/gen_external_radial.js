@@ -44,7 +44,7 @@ const { wrap, externalPrimitives, hubEdgeFor, rayToRectFor } = require(_from('ex
 // relocating itself or a drop already counted by the sidecar. None of those is a
 // refusal and none becomes one here.
 const { refuse: guardRefuse, report: reportRefusals } = require(_from('strict_guards.js'));
-const { armItemsFrom, drawArmNote } = require(_from('arm_note.js'));
+const { drawArmNote } = require(_from('arm_note.js'));
 const { keyLegend, droppedWarning, drawLoopRows } = require(_from('legend_key.js'));
 
 // ---- main() ---------------------------------------------------------------
@@ -134,7 +134,7 @@ const FRAME_Y1 = Math.min(190, PLATE_TOP - 2);
 let s = '';
 let out = (x) => { s += x + '\n'; };
 // wrapMm — multi-line word wrap to a width in MILLIMETRES, measured on the real Arial
-// advances. Used for free-text notes (the "runs as two arms" note, etc.) so a long
+// advances. Used for free-text notes (externalNote, etc.) so a long
 // sentence fits a panel width instead of running off it as one unbounded line.
 //
 // This replaced wrapText(text, maxChars), a wrap by CHARACTER COUNT — see measureText
@@ -561,7 +561,6 @@ for(let _i=0;_i<EXT.length;_i++){
   townNode(tx,ty,b.label,11,_timeLabel,NODE_AT[_i]);
   if(EDK) out('</g>');
 }
-// 56 serves two arms (Manea & Wisbech) — note it once
 // hub node on top
 // externalHubLabel (optional) — override the hub box text (supports \n for a
 // second line, e.g. a combined "Bus Station/Park and Ride" label for a town
@@ -589,14 +588,8 @@ const LX0 = (D.legendAt && D.legendAt.x!=null) ? D.legendAt.x : 10;
 const LY0 = (D.legendAt && D.legendAt.y!=null) ? D.legendAt.y : 40;
 const _box = D.legendAt && D.legendAt.box;
 let _boxWarned = false;   // OA-157 — see buildLegend
-// auto-note any route that leaves town on more than one arm (e.g. "56 runs as
-// two arms — to Manea and to Wisbech"), or use D.externalNote to override.
-// Hoisted above buildLegend because its TEXT does not depend on where the legend
-// sits — only its wrap width and position do.
-// The auto note is one line per route (J10, buses-data OA-040) -- see arm_note.js.
-let armNote = D.externalNote;
-let armItems = null;
-if(armNote===undefined) ({ items: armItems, note: armNote } = armItemsFrom(EXT));
+// Hand-written only: nothing is noted automatically about a route with two spokes (arm_note.js).
+const armNote = D.externalNote;
 /*
  * ART — the artwork's own claimed boxes, snapshotted BEFORE the legend adds any
  * badge boxes of its own. design.legendPlace searches against this, so the legend
@@ -704,9 +697,8 @@ function buildLegend(lx, ly, dx, dy, wrapOverride){
     panelMaxY = Math.max(panelMaxY, _ky + 2);
     lineKeyBottom = _ky + 2;
   }
-  // Word-wrapped to the legend panel's own content width, so a long note (several
-  // multi-arm routes, or long destination names) breaks onto further lines instead
-  // of running off the page — it used to be one unbounded <text>.
+  // Word-wrapped to the legend panel's own content width, so a long note
+  // breaks onto further lines instead of running off the page — it used to be one unbounded <text>.
   if(armNote){
     const _nx=(OV.note&&OV.note.x!=null)?OV.note.x+dx:lx, _ny=(OV.note&&OV.note.y!=null)?OV.note.y+dy:(lineKeyBottom!=null ? lineKeyBottom+4.4 : ly+OPS.length*6.6+LOOPX+3);
     // Wrap width: an explicit legendAt.box caps it to the box's own interior (so the note can
@@ -717,7 +709,7 @@ function buildLegend(lx, ly, dx, dy, wrapOverride){
     // Measured in mm on the real advances, not in characters: the note now fills the
     // width it is given instead of stopping ~16% short of it (see measureText).
     const _panelW = _box ? (_box.w - 8) : Math.max(panelMaxX - lx, 100);
-    const _ink = drawArmNote({ items: armItems, note: armNote, x: _nx, y: _ny, width: _panelW,
+    const _ink = drawArmNote({ note: armNote, x: _nx, y: _ny, width: _panelW,
       out: s => out(s), wrapMm, measureText, esc });
     panelMaxX = Math.max(panelMaxX, _ink.maxX);
     panelMaxY = Math.max(panelMaxY, _ink.maxY);
@@ -1051,12 +1043,15 @@ if(HOWTO){
        * remedies, and ship the map intact.
        */
       draw = false;
+      // A DEFAULT PANEL IS ONLY LEFT OFF (engine 1.2.24, Peter: "keep where it fits"). No config asked
+      // for it, so this is a warning and the sheet goes out. A town that typed howToUse did ask:
+      if(DESIGN.howToUse == null) process.stderr.write('howToUse: no position on this sheet has room for the panel, so it was left off. The map is complete without it.\n');
       // refuse(), not stderr.write(): the message is unchanged, and build_log.js
       // has always classified it BLOCKING off the words "NOT DRAWN". What it was
       // missing was the EXIT CODE, which is the only signal the portal's publish
       // path reads — renderMap.js looks at stderr only when the status is
       // non-zero, so on the success path this stream went public unread.
-      guardRefuse('howToUse: no position on this sheet leaves a '+PW.toFixed(0)+'x'+PH.toFixed(0)
+      else guardRefuse('howToUse: no position on this sheet leaves a '+PW.toFixed(0)+'x'+PH.toFixed(0)
         +' mm panel clear of every symbol, so it was NOT DRAWN rather than cover one. '
         +'Shrink it (design.howToUse.width, or fewer bullets), make room, or place it '
         +'deliberately with design.howToUse.at — which also switches this search off.');

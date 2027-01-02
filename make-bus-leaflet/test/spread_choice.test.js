@@ -23,8 +23,24 @@ test('artwork under the legend is hard, and outweighs any soft improvement', () 
   assert.strictEqual(compare(sheet({ hard: 1, soft: 0 }), sheet({ hard: 0, soft: 30 })), 1);
 });
 
-test('a sheet that left a panel off loses to one that did not, whatever the counts', () => {
+test('a sheet that refused to draw something loses to one that did not, whatever the counts', () => {
   assert.strictEqual(compare(sheet({ hard: 3, soft: 9 }), sheet({ blocked: 1 })), -1);
+});
+
+test('a left-off help panel outweighs soft defects and no hard one', () => {
+  assert.strictEqual(compare(sheet({ soft: 9 }), sheet({ noHelp: 1 })), -1);
+  assert.strictEqual(compare(sheet({ hard: 1 }), sheet({ noHelp: 1 })), 1);
+});
+
+test('a sheet drawn with no room for the help panel is counted as having lost it, and blocks nothing', () => {
+  const ref = path.join(__dirname, 'fixtures', 'estate', 'Areas', 'March', 'ci-reference');
+  const rj = JSON.parse(fs.readFileSync(path.join(ref, 'routes.json'), 'utf8'));
+  delete (rj.design || {}).howToUse;
+  for (let i = 0; i < 8; i++) {   // spokes all round, as in howto_fit.test.js
+    rj.external.push({ ...rj.external[0], label: 'Extra ' + i, bearing: i * 45 + 5, stops: ['Via ' + i, 'Extra ' + i] });
+  }
+  const v = choose(ref, rj);
+  assert.deepStrictEqual([v.spread.noHelp, v.spread.blocked, v.plain.noHelp], [1, 0, 0], JSON.stringify(v));   // this crowd fits the panel unspread
 });
 
 test('soft decides only between sheets equal on the rest, and a tie is a tie', () => {

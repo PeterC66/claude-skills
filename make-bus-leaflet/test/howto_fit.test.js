@@ -7,7 +7,7 @@
  * design.howToUse.width". The engine now tries 84, 76, 68 and 60 mm itself when the town stored no width
  * and the default panel has nowhere to go, and keeps the widest column that finds a spot.
  *
- * Held on a copy of the fixture estate's March external with ten one-line bullets, which is the count at
+ * Held on a copy of the fixture estate's March external with a one-line externalNote and ten one-line bullets, the count at
  * which the 92 mm panel finds no ground and a narrower one does (nine fit at 92, eleven fit nowhere).
  * Absent that the fit never runs, so the byte gate holds every real map. A stored width wins, and
  * design.howToUse.fit:false is the old behaviour.
@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { ENGINE_DIR } = require('./_engine');
+const { ENGINE_DIR, load } = require('./_engine');
 
 const GEN = path.join(ENGINE_DIR, 'gen_external_radial.js');
 const FIXTURE = path.join(__dirname, 'fixtures', 'estate', 'Areas', 'March', 'ci-reference');
@@ -28,7 +28,7 @@ if (!PRESENT) {
   console.log('# howto_fit: the radial generator or its fixture is absent — nothing to check');
 }
 
-function runOn(mutate) {
+function runOn(mutate, env) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'howtofit-'));
   try {
     fs.cpSync(FIXTURE, tmp, { recursive: true });
@@ -40,7 +40,7 @@ function runOn(mutate) {
       fs.writeFileSync(f, JSON.stringify(d));
     }
     const r = spawnSync(process.execPath, [GEN], { cwd: tmp, encoding: 'utf8',
-      env: { ...process.env, SKILL_ASSETS: ENGINE_DIR } });
+      env: { ...process.env, SKILL_ASSETS: ENGINE_DIR, ...env } });
     assert.strictEqual(r.status, 0, 'gen_external_radial.js failed: ' + r.stderr);
     return { svg: fs.readFileSync(path.join(tmp, 'external.svg'), 'utf8'), err: r.stderr };
   } finally {
@@ -48,11 +48,12 @@ function runOn(mutate) {
   }
 }
 
-// Ten one-line bullets: too tall for any clear ground at the default 98.8 mm panel, not at a narrower one.
+// Ten one-line bullets, under a legend with a note: too tall for any clear ground at the default 98.8 mm panel, not at a narrower one.
 const tall = (extra) => (d) => {
   const bullets = [];
   for (let i = 1; i <= 10; i++) bullets.push('Line ' + i + '.');
   d.design.howToUse = Object.assign({ bullets }, extra || {});
+  d.externalNote = '56 runs to Manea and to Wisbech.';   // the legend's height is part of the crowding
 };
 
 function howToPanel(svg) {
@@ -98,4 +99,29 @@ test('a stored width wins: the fit never runs, even where the stored width leave
   const hand = runOn(tall({ width: 92 }));
   assert.match(hand.err, /no position on this sheet leaves a 99x\d+ mm panel/);
   assert.ok(!/design\.howToUse\.fit\)/.test(hand.err), hand.err);
+});
+
+// Eight more spokes all round March's hub, which leave no ground for the help panel at any width.
+const crowded = (howToUse) => (d) => {
+  for (let i = 0; i < 8; i++) {
+    d.external.push({ ...d.external[0], label: 'Extra ' + i, bearing: i * 45 + 5, stops: ['Via ' + i, 'Extra ' + i] });
+  }
+  delete d.design.howToUse;
+  if (howToUse) d.design.howToUse = howToUse;
+};
+
+test('a DEFAULT panel with no room is left off with a warning, and the sheet is not refused', () => {
+  if (!PRESENT) return;
+  const r = runOn(crowded(), { STRICT_GUARDS: '1' });   // runOn asserts exit 0
+  assert.match(r.err, /^howToUse: .*it was left off/m);
+  assert.strictEqual(howToPanel(r.svg), null);
+  const { parse, blocking } = load('build_log.js');
+  assert.deepStrictEqual(blocking(parse(r.err, 'external')), []);
+});
+
+test('a panel somebody typed is still refused when it has no room', () => {
+  if (!PRESENT) return;
+  const r = runOn(crowded({ bullets: ['Our own words.', 'And more.', 'And more.', 'And more.'] }));
+  assert.match(r.err, /NOT DRAWN/);
+  assert.ok(!/it was left off/.test(r.err), r.err);
 });

@@ -1836,12 +1836,20 @@ const MUTATIONS = [
     to: "  const FOOTER_PLATE_TOP = footerPlateTop(internalFooter(RJ).opts) - 2;" },
   { suite: 'spread_choice.test.js', file: 'spread_choice.js',
     what: "the spread is chosen on silent faults and soft defects alone, so artwork it buries under the legend is not counted",
-    find: "  for (const k of ['silent', 'blocked', 'hard', 'soft']) {",
-    to: "  for (const k of ['silent', 'blocked', 'soft']) {" },
+    find: "  for (const k of ['silent', 'blocked', 'hard', 'noHelp', 'soft']) {",
+    to: "  for (const k of ['silent', 'blocked', 'noHelp', 'soft']) {" },
   { suite: 'spread_choice.test.js', file: 'spread_choice.js',
-    what: "a drawing with no room for its panel beats a complete one on defect counts, and the build then stops (Whitley)",
-    find: "  for (const k of ['silent', 'blocked', 'hard', 'soft']) {",
-    to: "  for (const k of ['silent', 'hard', 'soft']) {" },
+    what: "a drawing that refused to draw something beats a complete one on defect counts, and the build then stops",
+    find: "  for (const k of ['silent', 'blocked', 'hard', 'noHelp', 'soft']) {",
+    to: "  for (const k of ['silent', 'hard', 'noHelp', 'soft']) {" },
+  { suite: 'spread_choice.test.js', file: 'spread_choice.js',
+    what: "a drawing that lost its help panel beats one that kept it on soft defects, so the panel goes where it would have fitted",
+    find: "  for (const k of ['silent', 'blocked', 'hard', 'noHelp', 'soft']) {",
+    to: "  for (const k of ['silent', 'blocked', 'hard', 'soft']) {" },
+  { suite: 'spread_choice.test.js', file: 'spread_choice.js',
+    what: "the left-off help panel is not noticed in the build's warnings, so the choice never counts it",
+    find: "/was left off/.test(w.text)",
+    to: "/NOT DRAWN/.test(w.text)" },
   { suite: 'spread_choice.test.js', file: 'spread_choice.js',
     what: "an unstamped draft is drawn without publicSheet.generated, page.js refuses both drawings, and no town is ever spread",
     find: "    if (routesJson.publicSheet && !routesJson.publicSheet.generated) {",
@@ -3808,6 +3816,16 @@ const MUTATIONS = [
     find: "if(!got.nowhere || HOWTO.width != null || HOWTO.fit === false) break;",
     to: "if(!got.nowhere || HOWTO.width != null) break;" },
 
+  { suite: 'howto_fit.test.js', file: 'gen_external_radial.js',
+    what: 'a default help panel with no room refuses the sheet again, so a place loses its map for its help text',
+    find: "if(DESIGN.howToUse == null) process.stderr.write(",
+    to: "if(false) process.stderr.write(" },
+
+  { suite: 'howto_fit.test.js', file: 'gen_external_radial.js',
+    what: 'a help panel somebody typed is dropped with only a warning, so nobody learns their words are missing',
+    find: "if(DESIGN.howToUse == null) process.stderr.write(",
+    to: "if(true) process.stderr.write(" },
+
   // engine_commit.js — the reclaim of a killed run's worktree (buses-data loop
   // adhoc reclaim-worktrees.md, 2026-10-02). Five engine-commit trees from 27–30
   // Sep were still registered on 2026-10-01, because the exit handler never runs
@@ -3963,14 +3981,19 @@ const MUTATIONS = [
   // THE CENSUS'S SIX (buses-data OA-625). Hashed files that no mutation named
   // until the census below asked; each suite already existed for five of them.
   { suite: 'arm_note.test.js', file: 'arm_note.js',
-    what: 'a route with one spoke is listed too, so every route on the sheet "runs as two arms"',
-    find: ".filter(([, v]) => v.length > 1)",
-    to: ".filter(([, v]) => v.length >= 1)" },
+    what: 'the panel is sized as if a wrapped note were one line, so its last lines hang below the panel',
+    find: "maxY: y + (lines.length - 1) * 3.6 + 2",
+    to: "maxY: y + 2" },
 
-  { suite: 'arm_note.test.js', file: 'arm_note.js',
-    what: 'the bold route number is measured as regular text, so the rest of the line runs into it',
-    find: "const bw = measureText(it.route, 2.9, true)",
-    to: "const bw = measureText(it.route, 2.9)" },
+  { suite: 'arm_note.test.js', file: 'gen_external_radial.js',
+    what: 'a route with two spokes gets an automatic note again',
+    find: "const armNote = D.externalNote;",
+    to: "const armNote = D.externalNote ?? EXT.filter((b, i) => EXT.findIndex(o => o.route === b.route) < i).map(b => b.route + ' runs as two arms.').join(' ');" },
+
+  { suite: 'arm_note.test.js', file: 'gen_external_radial.js',
+    what: 'the hand-written externalNote is no longer drawn',
+    find: "  if(armNote){",
+    to: "  if(false){" },
 
   { suite: 'casing_width.test.js', file: 'casing_width.js',
     what: 'the median may widen as well as narrow, so a 3 mm stub between wide streets turns into a grey slab',

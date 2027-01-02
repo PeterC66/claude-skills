@@ -17,10 +17,10 @@
  * only when it is strictly better:
  *   1. the external sheet's silent faults (silent_faults.js spoke-under-panel and
  *      empty-external: a box or badge under a panel refuses the town);
- *   2. what the sheet refused to draw (build_log.js BLOCKING), which stops the build: a
- *      "How to use this map" panel with no room;
+ *   2. what the sheet refused to draw (build_log.js BLOCKING), which stops the build;
  *   3. quality_metrics.js `hard`, which includes symbolsUnderLegend;
- *   4. quality_metrics.js `soft`.
+ *   4. a "How to use this map" panel left off for want of room, which stops nothing;
+ *   5. quality_metrics.js `soft`.
  * A tie keeps the sheet unspread, the drawing every town had before this release.
  *
  * HOW. Each drawing is made in its own scratch folder holding the S2 run's files and
@@ -71,7 +71,8 @@ function draw(s2, rj, spread) {
     const sf = checkBuild(dir);
     const silent = sf.checks.filter(c => SILENT.includes(c.id) && c.verdict === 'fail').map(c => c.id);
     const blocked = r.blockers.filter(w => w.source === 'external').length;
-    return { drawn: true, silent, blocked, hard: m.hard, soft: m.soft, symbolsUnderLegend: m.symbolsUnderLegend || 0 };
+    const noHelp = r.warnings.some(w => w.code === 'howToUse' && /was left off/.test(w.text)) ? 1 : 0;
+    return { drawn: true, silent, blocked, hard: m.hard, noHelp, soft: m.soft, symbolsUnderLegend: m.symbolsUnderLegend || 0 };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -80,7 +81,7 @@ function draw(s2, rj, spread) {
 // -1 when a is better than b, 1 when worse, 0 when they tie.
 function compare(a, b) {
   if (a.drawn !== b.drawn) return a.drawn ? -1 : 1;
-  for (const k of ['silent', 'blocked', 'hard', 'soft']) {
+  for (const k of ['silent', 'blocked', 'hard', 'noHelp', 'soft']) {
     const x = k === 'silent' ? a.silent.length : a[k] || 0, y = k === 'silent' ? b.silent.length : b[k] || 0;
     if (x !== y) return x < y ? -1 : 1;
   }

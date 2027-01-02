@@ -1043,12 +1043,15 @@ if(HOWTO){
        * remedies, and ship the map intact.
        */
       draw = false;
+      // A DEFAULT PANEL IS ONLY LEFT OFF (engine 1.2.24, Peter: "keep where it fits"). No config asked
+      // for it, so this is a warning and the sheet goes out. A town that typed howToUse did ask:
+      if(DESIGN.howToUse == null) process.stderr.write('howToUse: no position on this sheet has room for the panel, so it was left off. The map is complete without it.\n');
       // refuse(), not stderr.write(): the message is unchanged, and build_log.js
       // has always classified it BLOCKING off the words "NOT DRAWN". What it was
       // missing was the EXIT CODE, which is the only signal the portal's publish
       // path reads — renderMap.js looks at stderr only when the status is
       // non-zero, so on the success path this stream went public unread.
-      guardRefuse('howToUse: no position on this sheet leaves a '+PW.toFixed(0)+'x'+PH.toFixed(0)
+      else guardRefuse('howToUse: no position on this sheet leaves a '+PW.toFixed(0)+'x'+PH.toFixed(0)
         +' mm panel clear of every symbol, so it was NOT DRAWN rather than cover one. '
         +'Shrink it (design.howToUse.width, or fewer bullets), make room, or place it '
         +'deliberately with design.howToUse.at — which also switches this search off.');

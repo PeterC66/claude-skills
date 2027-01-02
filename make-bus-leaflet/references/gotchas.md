@@ -710,7 +710,7 @@ Soham was built from scratch on 2026-09-24 (buses-data `3d085dc6`), and each of 
 
 **Two lists thinned first can share nothing.** Each bus's list was cut to four places before the lists were compared, so Craven Arms' X81 and x81 to Newtown shared six places and showed none. Compare the full lists, then thin.
 
-**An extra spoke can cost a place its sheet.** Seven towns looked right. In a sample of 86, Latchingdon's ninth spoke put the Operators panel over Chelmsford, and Whitley's left no room for "How to use this map", which stops the build. Both had sheets before. So the drafter draws the sheet and, where it would be refused, joins the cheapest splits again until it is not (`rejoin_until_it_fits`).
+**An extra spoke can cost a place its sheet.** Seven towns looked right. In a sample of 86, Latchingdon's ninth spoke put the Operators panel over Chelmsford, and Whitley's left no room for "How to use this map", which stops the build. Both had sheets before. So the drafter draws the sheet and, where it would be refused, joins the cheapest splits again until it is not (`rejoin_until_it_fits`). Since engine 1.2.24 the help panel is no longer a reason: Peter chose to keep it where it fits, so with no room it is left off, and place names are not given up for it.
 
 **The sheet has a limit.** Past `SPLIT_MAX_SPOKES` the splits that lose the fewest names are joined again, so Marple's Stockport spoke still names nothing. One shared place is enough to share a spoke: Windsor's 37 and 103 to High Wycombe have only Loudwater in common.
 

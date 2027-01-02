@@ -134,50 +134,44 @@
 <rect x="125.53" y="108.00" width="52.94407999999999" height="16" rx="2.6" fill="#111" stroke="#000" stroke-width="0.5"/>
 <text x="152" y="113.40" font-family="Arial" font-weight="bold" font-size="5.2" fill="#fff" text-anchor="middle" dominant-baseline="central">St Ives Bus Station/</text>
 <text x="152" y="118.60" font-family="Arial" font-weight="bold" font-size="5.2" fill="#fff" text-anchor="middle" dominant-baseline="central">Park and Ride</text>
-<rect x="196.00" y="43.00" width="94.71" height="63.00" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/>
-<text x="200" y="49" font-family="Arial" font-weight="bold" font-size="4.4" fill="#222">Operators &amp; services</text>
-<circle cx="203.00" cy="53.00" r="2.9" fill="#AA3377" stroke="#fff" stroke-width="0.7"/>
-<text x="203.00" y="53.00" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">A</text>
-<circle cx="210.00" cy="53.00" r="2.9" fill="#4477AA" stroke="#fff" stroke-width="0.7"/>
-<text x="210.00" y="53.00" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">B</text>
-<text x="216" y="53.20" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Stagecoach East</text>
-<circle cx="203.00" cy="59.60" r="2.9" fill="#009988" stroke="#fff" stroke-width="0.7"/>
-<text x="203.00" y="59.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">9</text>
-<circle cx="210.00" cy="59.60" r="2.9" fill="#228833" stroke="#fff" stroke-width="0.7"/>
-<text x="210.00" y="59.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">300</text>
-<circle cx="217.00" cy="59.60" r="2.9" fill="#EE6677" stroke="#fff" stroke-width="0.7"/>
-<text x="217.00" y="59.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">301</text>
-<circle cx="224.00" cy="59.60" r="2.9" fill="#CCBB44" stroke="#fff" stroke-width="0.7"/>
-<text x="224.00" y="59.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#111" text-anchor="middle" dominant-baseline="central">302</text>
-<text x="230" y="59.80" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Dews Coaches</text>
-<circle cx="203.00" cy="66.20" r="2.9" fill="#1A3A8F" stroke="#fff" stroke-width="0.7"/>
-<text x="203.00" y="66.20" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">5A</text>
-<circle cx="210.00" cy="66.20" r="2.9" fill="#EE7733" stroke="#fff" stroke-width="0.7"/>
-<text x="210.00" y="66.20" font-family="Arial" font-weight="bold" font-size="2.75" fill="#111" text-anchor="middle" dominant-baseline="central">69</text>
-<text x="216" y="66.40" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Stephensons of Essex</text>
-<rect x="200.10" y="69.90" width="8.62" height="5.80" rx="2.9" fill="#E69F00" stroke="#fff" stroke-width="0.7"/>
-<text x="204.41" y="72.80" font-family="Arial" font-weight="bold" font-size="2.75" fill="#111" text-anchor="middle" dominant-baseline="central">VL14</text>
-<text x="211.815001" y="73.00" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Villager Minibus</text>
-<circle cx="203.00" cy="80.40" r="2.9" fill="#228833" stroke="#fff" stroke-width="0.7"/>
-<text x="203.00" y="80.40" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">300</text>
-<text x="208" y="80.60" font-family="Arial" font-size="3.0" fill="#666" dominant-baseline="central">town circular (Bus Station – Morrisons)</text>
-<path d="M200.00 86.40h12.00" fill="none" stroke="#888" stroke-width="3.4" stroke-dasharray="2.6 2.4" stroke-linecap="butt"/>
-<text x="214.00" y="86.60" font-family="Arial" font-size="2.9" fill="#666" dominant-baseline="central">Dashed — certain days only, check times</text>
-<text x="200" y="92.80" font-family="Arial" font-weight="bold" font-size="2.9" fill="#666">9</text>
-<text x="202.42" y="92.80" font-family="Arial" font-size="2.9" fill="#666">runs as two arms — to Hilton &amp; Elsworth and to Huntingdon.</text>
-<text x="200" y="96.40" font-family="Arial" font-weight="bold" font-size="2.9" fill="#666">301</text>
-<text x="205.64" y="96.40" font-family="Arial" font-size="2.9" fill="#666">runs as two arms — to Ramsey (via Old Hurst) and to Ramsey.</text>
-<text x="200" y="100.00" font-family="Arial" font-weight="bold" font-size="2.9" fill="#666">B</text>
-<text x="202.90" y="100.00" font-family="Arial" font-size="2.9" fill="#666">runs as two arms — to Cambridge and to Hinchingbrooke.</text>
-<rect x="6.00" y="30.00" width="98.80" height="32.44" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/>
-<text x="9.40" y="37.18" font-family="Arial" font-weight="bold" font-size="4.4" fill="#222">How to use this map</text>
-<text x="9.40" y="42.56" font-family="Arial" font-size="3.2" fill="#555">•</text>
-<text x="12.30" y="42.56" font-family="Arial" font-size="3.2" fill="#333">Find where you want to go, around the edge of the diagram.</text>
-<text x="9.40" y="47.95" font-family="Arial" font-size="3.2" fill="#555">•</text>
-<text x="12.30" y="47.95" font-family="Arial" font-size="3.2" fill="#333">Follow its coloured line in to St Ives Bus Station/ Park and</text>
-<text x="12.30" y="52.05" font-family="Arial" font-size="3.2" fill="#333">Ride at the centre.</text>
-<text x="9.40" y="57.44" font-family="Arial" font-size="3.2" fill="#555">•</text>
-<text x="12.30" y="57.44" font-family="Arial" font-size="3.2" fill="#333">The badge on that line is the bus service number.</text>
+<rect x="6.00" y="30.00" width="75.19" height="49.40" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/>
+<text x="10" y="36" font-family="Arial" font-weight="bold" font-size="4.4" fill="#222">Operators &amp; services</text>
+<circle cx="13.00" cy="40.00" r="2.9" fill="#AA3377" stroke="#fff" stroke-width="0.7"/>
+<text x="13.00" y="40.00" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">A</text>
+<circle cx="20.00" cy="40.00" r="2.9" fill="#4477AA" stroke="#fff" stroke-width="0.7"/>
+<text x="20.00" y="40.00" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">B</text>
+<text x="26" y="40.20" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Stagecoach East</text>
+<circle cx="13.00" cy="46.60" r="2.9" fill="#009988" stroke="#fff" stroke-width="0.7"/>
+<text x="13.00" y="46.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">9</text>
+<circle cx="20.00" cy="46.60" r="2.9" fill="#228833" stroke="#fff" stroke-width="0.7"/>
+<text x="20.00" y="46.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">300</text>
+<circle cx="27.00" cy="46.60" r="2.9" fill="#EE6677" stroke="#fff" stroke-width="0.7"/>
+<text x="27.00" y="46.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">301</text>
+<circle cx="34.00" cy="46.60" r="2.9" fill="#CCBB44" stroke="#fff" stroke-width="0.7"/>
+<text x="34.00" y="46.60" font-family="Arial" font-weight="bold" font-size="2.75" fill="#111" text-anchor="middle" dominant-baseline="central">302</text>
+<text x="40" y="46.80" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Dews Coaches</text>
+<circle cx="13.00" cy="53.20" r="2.9" fill="#1A3A8F" stroke="#fff" stroke-width="0.7"/>
+<text x="13.00" y="53.20" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">5A</text>
+<circle cx="20.00" cy="53.20" r="2.9" fill="#EE7733" stroke="#fff" stroke-width="0.7"/>
+<text x="20.00" y="53.20" font-family="Arial" font-weight="bold" font-size="2.75" fill="#111" text-anchor="middle" dominant-baseline="central">69</text>
+<text x="26" y="53.40" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Stephensons of Essex</text>
+<rect x="10.10" y="56.90" width="8.62" height="5.80" rx="2.9" fill="#E69F00" stroke="#fff" stroke-width="0.7"/>
+<text x="14.41" y="59.80" font-family="Arial" font-weight="bold" font-size="2.75" fill="#111" text-anchor="middle" dominant-baseline="central">VL14</text>
+<text x="21.815001" y="60.00" font-family="Arial" font-size="3.4" fill="#333" dominant-baseline="central">Villager Minibus</text>
+<circle cx="13.00" cy="67.40" r="2.9" fill="#228833" stroke="#fff" stroke-width="0.7"/>
+<text x="13.00" y="67.40" font-family="Arial" font-weight="bold" font-size="2.75" fill="#fff" text-anchor="middle" dominant-baseline="central">300</text>
+<text x="18" y="67.60" font-family="Arial" font-size="3.0" fill="#666" dominant-baseline="central">town circular (Bus Station – Morrisons)</text>
+<path d="M10.00 73.40h12.00" fill="none" stroke="#888" stroke-width="3.4" stroke-dasharray="2.6 2.4" stroke-linecap="butt"/>
+<text x="24.00" y="73.60" font-family="Arial" font-size="2.9" fill="#666" dominant-baseline="central">Dashed — certain days only, check times</text>
+<rect x="192.00" y="43.00" width="98.80" height="32.44" rx="2" fill="#ffffff" fill-opacity="0.94" stroke="#ccc" stroke-width="0.4"/>
+<text x="195.40" y="50.18" font-family="Arial" font-weight="bold" font-size="4.4" fill="#222">How to use this map</text>
+<text x="195.40" y="55.56" font-family="Arial" font-size="3.2" fill="#555">•</text>
+<text x="198.30" y="55.56" font-family="Arial" font-size="3.2" fill="#333">Find where you want to go, around the edge of the diagram.</text>
+<text x="195.40" y="60.95" font-family="Arial" font-size="3.2" fill="#555">•</text>
+<text x="198.30" y="60.95" font-family="Arial" font-size="3.2" fill="#333">Follow its coloured line in to St Ives Bus Station/ Park and</text>
+<text x="198.30" y="65.05" font-family="Arial" font-size="3.2" fill="#333">Ride at the centre.</text>
+<text x="195.40" y="70.44" font-family="Arial" font-size="3.2" fill="#555">•</text>
+<text x="198.30" y="70.44" font-family="Arial" font-size="3.2" fill="#333">The badge on that line is the bus service number.</text>
 <text x="197.44" y="119.88" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Fen Drayton Lakes</text>
 <text x="226.97" y="125.08" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Longstanton P&amp;R</text>
 <path d="M237.71 131.11L230.36 131.32" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
@@ -227,12 +221,13 @@
 <text x="133.50" y="72.88" font-family="Arial" font-size="2.9" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Somersham</text>
 <text x="131.47" y="66.63" font-family="Arial" font-size="2.9" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Woodhurst</text>
 <text x="129.44" y="60.39" font-family="Arial" font-size="2.9" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Old Hurst</text>
-<text x="150.84" y="61.92" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Pidley</text>
+<path d="M148.71 58.65L154.16 64.30" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
+<text x="154.61" y="66.82" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Pidley</text>
 <path d="M148.23 51.02L151.16 53.69" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="151.61" y="56.22" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Warboys</text>
 <text x="167.37" y="90.70" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Warboys</text>
 <text x="173.23" y="76.88" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Chatteris</text>
-<text x="179.10" y="63.06" font-family="Arial" font-size="2.9" fill="#222" text-anchor="start" stroke="#fff" stroke-width="0.7" paint-order="stroke">Doddington</text>
+<text x="171.04" y="63.06" font-family="Arial" font-size="2.9" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Doddington</text>
 <path d="M179.04 47.82L175.93 47.82" stroke="#222" stroke-width="0.3" fill="none" stroke-opacity="0.75"/>
 <text x="175.48" y="49.73" font-family="Arial" font-size="2.9" fill="#222" text-anchor="end" stroke="#fff" stroke-width="0.7" paint-order="stroke">Wimblington</text>
 <rect x="0" y="188.10" width="297" height="21.90" fill="#fff" fill-opacity="0.97"/>

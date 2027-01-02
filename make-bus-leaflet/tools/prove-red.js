@@ -3963,14 +3963,19 @@ const MUTATIONS = [
   // THE CENSUS'S SIX (buses-data OA-625). Hashed files that no mutation named
   // until the census below asked; each suite already existed for five of them.
   { suite: 'arm_note.test.js', file: 'arm_note.js',
-    what: 'a route with one spoke is listed too, so every route on the sheet "runs as two arms"',
-    find: ".filter(([, v]) => v.length > 1)",
-    to: ".filter(([, v]) => v.length >= 1)" },
+    what: 'the panel is sized as if a wrapped note were one line, so its last lines hang below the panel',
+    find: "maxY: y + (lines.length - 1) * 3.6 + 2",
+    to: "maxY: y + 2" },
 
-  { suite: 'arm_note.test.js', file: 'arm_note.js',
-    what: 'the bold route number is measured as regular text, so the rest of the line runs into it',
-    find: "const bw = measureText(it.route, 2.9, true)",
-    to: "const bw = measureText(it.route, 2.9)" },
+  { suite: 'arm_note.test.js', file: 'gen_external_radial.js',
+    what: 'a route with two spokes gets an automatic note again',
+    find: "const armNote = D.externalNote;",
+    to: "const armNote = D.externalNote ?? EXT.filter((b, i) => EXT.findIndex(o => o.route === b.route) < i).map(b => b.route + ' runs as two arms.').join(' ');" },
+
+  { suite: 'arm_note.test.js', file: 'gen_external_radial.js',
+    what: 'the hand-written externalNote is no longer drawn',
+    find: "  if(armNote){",
+    to: "  if(false){" },
 
   { suite: 'casing_width.test.js', file: 'casing_width.js',
     what: 'the median may widen as well as narrow, so a 3 mm stub between wide streets turns into a grey slab',

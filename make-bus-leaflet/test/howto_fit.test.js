@@ -7,7 +7,7 @@
  * design.howToUse.width". The engine now tries 84, 76, 68 and 60 mm itself when the town stored no width
  * and the default panel has nowhere to go, and keeps the widest column that finds a spot.
  *
- * Held on a copy of the fixture estate's March external with ten one-line bullets, which is the count at
+ * Held on a copy of the fixture estate's March external with a one-line externalNote and ten one-line bullets, the count at
  * which the 92 mm panel finds no ground and a narrower one does (nine fit at 92, eleven fit nowhere).
  * Absent that the fit never runs, so the byte gate holds every real map. A stored width wins, and
  * design.howToUse.fit:false is the old behaviour.
@@ -48,11 +48,12 @@ function runOn(mutate) {
   }
 }
 
-// Ten one-line bullets: too tall for any clear ground at the default 98.8 mm panel, not at a narrower one.
+// Ten one-line bullets, under a legend with a note: too tall for any clear ground at the default 98.8 mm panel, not at a narrower one.
 const tall = (extra) => (d) => {
   const bullets = [];
   for (let i = 1; i <= 10; i++) bullets.push('Line ' + i + '.');
   d.design.howToUse = Object.assign({ bullets }, extra || {});
+  d.externalNote = '56 runs to Manea and to Wisbech.';   // the legend's height is part of the crowding
 };
 
 function howToPanel(svg) {

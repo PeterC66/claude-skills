@@ -23,6 +23,10 @@ test('artwork under the legend is hard, and outweighs any soft improvement', () 
   assert.strictEqual(compare(sheet({ hard: 1, soft: 0 }), sheet({ hard: 0, soft: 30 })), 1);
 });
 
+test('a sheet that left a panel off loses to one that did not, whatever the counts', () => {
+  assert.strictEqual(compare(sheet({ hard: 3, soft: 9 }), sheet({ blocked: 1 })), -1);
+});
+
 test('soft decides only between sheets equal on the rest, and a tie is a tie', () => {
   assert.strictEqual(compare(sheet({ soft: 2 }), sheet({ soft: 3 })), -1);
   assert.strictEqual(compare(sheet({}), sheet({})), 0);

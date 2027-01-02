@@ -80,7 +80,7 @@ MAX_INTERMEDIATE = 4     # places drawn along a spoke before the terminus
 # public_page() are the town page's address; the static site generator (plan C11) must
 # make the same address from the same name, so change the rule here and there together.
 PUBLIC_URL_LABEL = ""   # plan C16 item 11: the bare address beside the QR -- any label made the two footer notes wrap (measured)
-ENGINE_RELEASE = "1.2.22"  # 1.2.22: the internal sheet's frame slides, at the same scale, to show the whole of a route that never leaves the town (frame_slide.js, fitAround.slide; St Ives' 300), and a drawn stop NaPTAN calls a park and ride has its name beside its dot (named_stops.js, namedStops). 1.2.21: a stop on the way that NaPTAN does not know adds no place to a spoke or to "via"; the end stop is still named by the nearest ONS place (_arm_spoke; St Neots' 18A was sent through Green End and Lower Cambourne). 1.2.20: a road OpenStreetMap closes to buses is a last resort (pull_roads.js noBus; St Ives' 9 crossed the old bridge); a route that leaves the road box and comes back is drawn out and in by its own roads, not by the shortest road between (match_routes.js GAP_KM; the same 9 down Low Road); of two patterns run equally often where one carries the other further, the further is drawn (gtfs_full_chains; the 9 to Huntingdon, not Hemingford Abbots). 1.2.19: a stop's dot is drawn only on a line that passes within 75 m of the stop, by the first route that does, and not at all where none does (design.stopDotMaxM; Loftus had one 2.4 km out). 1.2.18: the black square is drawn only where a route starts and finishes at it or it is a bus station, and the Key says so; elsewhere the stop is an ordinary dot (anchor_mark.js, design.anchorMark). 1.2.17: a route drawn as a straight line where no road was found refuses the sheet (silent_faults.js straight-line; Downside's 216 and UK910 crossed it for 30 km); a bus that starts and ends at one place elsewhere and comes back another way is titled "Circular from <place>" (circular_from; Talke's 3, 4, 38, 39), and one that ends a little way past the town names that end (describe_route; Talke's 36 from Kidsgrove); where company headings do not fit the Services list, each row names its company (panel_groups.js; Sutton in Ashfield, Billinge, Helsby). 1.2.16: a town where one route number is two operators' different buses is refused (same_number.py; Wisbech's two 46s were drawn as one, codebase review 7, R2 N53); a place is not left off as closed because of what the building used to be, and an OpenStreetMap end date is read against the day printed on the sheet (landmark_rule.js, R1 N47, N48); rung 0 is recorded as applied only when it left a route off (R2 N56). 1.2.15: a weekday a timetable declares, that no date in a feed shorter than a week could test, is kept (gtfs_query.py never_tested; High Wycombe's Carousel buses had no Thursday), and a route filed only as dates for less than a week is printed "until <date>" in place of that week's days (daysUntil; buses-data plan item 8, SC-09). 1.2.14: parallel lanes keep their order where nothing forces a swap: a stop's short back-and-forth no longer turns a corridor round (lane_normals.js minLen; Clyst St Mary), a family lane takes its normal from a member on the street (laneRefRoute; Morley), and a ribbon's members keep the corridor's side, not its leader's (ribbonSide; Perranarworthal, Preesall); exit badge rows read in the order of the lanes beneath them (exit_rows.js orderRowsByInk; Forton); silent_faults.js refuses a route whose stops near the centre are reached by road only the long way round or not at all (cut-off; Flushing, Owston Ferry) and an end caption at the end its journeys do not leave by (end-caption; Holywell Row); a public sheet says it is independent of councils, operators and the Department for Transport (L-08) and names openstreetmap.org/copyright (L-05); esc() escapes the double quote (S-12). 1.2.13: a new route's colour is the free one whose smallest CIEDE2000 difference from the routes beside it, across normal vision and simulated deuteranopia, protanopia and tritanopia, is largest (colour_register.py, site-readiness review A-04), and badges on the orange, red and teal print #111 text, not white (A-06). 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it makes at least half the trips of the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15); one line per operator and date; and silent_faults.js no longer reads that note's lines as numbered-index rows when it sits under the index. 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
+ENGINE_RELEASE = "1.2.23"  # 1.2.23: buses to one destination share a spoke only while they have a place on the way in common, and the shared places are compared before they are thinned (_by_road, _one_spoke; St Ives' 9 and B to Huntingdon, St Neots' 18 and 905 to Cambridge). 1.2.22: the internal sheet's frame slides, at the same scale, to show the whole of a route that never leaves the town (frame_slide.js, fitAround.slide; St Ives' 300), and a drawn stop NaPTAN calls a park and ride has its name beside its dot (named_stops.js, namedStops). 1.2.21: a stop on the way that NaPTAN does not know adds no place to a spoke or to "via"; the end stop is still named by the nearest ONS place (_arm_spoke; St Neots' 18A was sent through Green End and Lower Cambourne). 1.2.20: a road OpenStreetMap closes to buses is a last resort (pull_roads.js noBus; St Ives' 9 crossed the old bridge); a route that leaves the road box and comes back is drawn out and in by its own roads, not by the shortest road between (match_routes.js GAP_KM; the same 9 down Low Road); of two patterns run equally often where one carries the other further, the further is drawn (gtfs_full_chains; the 9 to Huntingdon, not Hemingford Abbots). 1.2.19: a stop's dot is drawn only on a line that passes within 75 m of the stop, by the first route that does, and not at all where none does (design.stopDotMaxM; Loftus had one 2.4 km out). 1.2.18: the black square is drawn only where a route starts and finishes at it or it is a bus station, and the Key says so; elsewhere the stop is an ordinary dot (anchor_mark.js, design.anchorMark). 1.2.17: a route drawn as a straight line where no road was found refuses the sheet (silent_faults.js straight-line; Downside's 216 and UK910 crossed it for 30 km); a bus that starts and ends at one place elsewhere and comes back another way is titled "Circular from <place>" (circular_from; Talke's 3, 4, 38, 39), and one that ends a little way past the town names that end (describe_route; Talke's 36 from Kidsgrove); where company headings do not fit the Services list, each row names its company (panel_groups.js; Sutton in Ashfield, Billinge, Helsby). 1.2.16: a town where one route number is two operators' different buses is refused (same_number.py; Wisbech's two 46s were drawn as one, codebase review 7, R2 N53); a place is not left off as closed because of what the building used to be, and an OpenStreetMap end date is read against the day printed on the sheet (landmark_rule.js, R1 N47, N48); rung 0 is recorded as applied only when it left a route off (R2 N56). 1.2.15: a weekday a timetable declares, that no date in a feed shorter than a week could test, is kept (gtfs_query.py never_tested; High Wycombe's Carousel buses had no Thursday), and a route filed only as dates for less than a week is printed "until <date>" in place of that week's days (daysUntil; buses-data plan item 8, SC-09). 1.2.14: parallel lanes keep their order where nothing forces a swap: a stop's short back-and-forth no longer turns a corridor round (lane_normals.js minLen; Clyst St Mary), a family lane takes its normal from a member on the street (laneRefRoute; Morley), and a ribbon's members keep the corridor's side, not its leader's (ribbonSide; Perranarworthal, Preesall); exit badge rows read in the order of the lanes beneath them (exit_rows.js orderRowsByInk; Forton); silent_faults.js refuses a route whose stops near the centre are reached by road only the long way round or not at all (cut-off; Flushing, Owston Ferry) and an end caption at the end its journeys do not leave by (end-caption; Holywell Row); a public sheet says it is independent of councils, operators and the Department for Transport (L-08) and names openstreetmap.org/copyright (L-05); esc() escapes the double quote (S-12). 1.2.13: a new route's colour is the free one whose smallest CIEDE2000 difference from the routes beside it, across normal vision and simulated deuteranopia, protanopia and tritanopia, is largest (colour_register.py, site-readiness review A-04), and badges on the orange, red and teal print #111 text, not white (A-06). 1.2.12: a live route the bus data lists only until a date inside 28 days, dropped by S1's expiry rule, is left off and named in the "Also serving" note with that date, and the town draws instead of being refused, unless it makes at least half the trips of the busiest route within 1 km of the centre (services_census.py, buses-data plan item 15); one line per operator and date; and silent_faults.js no longer reads that note's lines as numbered-index rows when it sits under the index. 1.2.11: a Services subtitle too long for its column even at the 2.4 mm floor takes more lines instead of running off the sheet (services_panel.js subLines; Ramsey's 301), and a merged variant's days are said once per group, the lead's own first. 1.2.10: different routes that share a road inside the frame are found (shared_families.js, measuring with corun.js, the code gen_internal.js measures with) and drawn as one ribbon of touching lines in their own colours (internalCorridors style parallel), never a tram with a bus; the gate counts a ribbon by the lanes its width takes; a ribbon member is drawn only where its own line runs, keeps its dash, and keeps its own end; the outside sheet wraps a spoke's badges into rows when the column would run through the hub, and silent_faults.js badge-off-arm refuses a badge off its spoke. 1.2.9: the complexity gate counts the crowding the internal sheet shows, over the frame the generator draws (sheet_frame.js), not the whole length of every route; the external sheet is drawn with and without design.spokeSpread and the better kept (spread_choice.js), counting what lies under the panels. 1.2.8: a town is centred where its buses meet when OpenStreetMap puts the town there too (centre_check.py, rule 8), and the sheet is rooted on the stop that was chosen, not on a neighbour's busier one (Caversham on Reading station); no other sheet moves. 1.2.7: a route is drawn from the journeys that call in the town, not from another town's route of its number (Fulbeck's 1); a route whose journeys all end in town has its spoke, or its panel row says "into town only"; one that never leaves is a Town Service (St Neots' 61); variants of one number are one line to the complexity gate (Ramsey's 301); a long title shrinks to fit (Great Shelford and Stapleford); a one-way loop is drawn by its way out (Ramsey's X31); company headings where the list has room, a dashed spoke for a bus on fewer than five days, a time from a single trip, the town's own bus captioned on the external list, and the grey edge round the lines drawn. 1.2.6: the "Also serving" note goes under the Key, whose rows close up for it, and a build that would print it over the map is refused (Wisbech). 1.2.5: no sheet moves but a town's whose centre does; a name spelt without its apostrophe or hyphens is found (King's Lynn), and a person can choose a town's centre (--centres). 1.2.4: no sheet moves; the S1 record says where each bus goes, so a town that is not drawn can too. 1.2.3: a canal is drawn solid, not dashed (Soham Lode read as a blue railway). 1.2.2: a road name on its own stretch, a line to the town's terminus, the anchor's Key row and "A – Town – B" for a through route (Chatteris). 1.2.1: a feature name gives way to an exit caption (Hartshill), and #444's note under the Key and main roads to the streets. 1.2: framing on the hub and river, rivers before roads, the station first, the
                            # shared-road panel and a QR to the town page (plan C16). 1.1: the hand maps' house style (plan C15): chequer railway, a colour
                            # register, "to X" at the edge, buses the feed lacks, frequency tiers, vias
 PUBLIC_HOST = "busmaps.uk"
@@ -937,6 +937,14 @@ def _pass_span(stops, ll, anchor_ll, in_town):
     return near, near
 
 
+def _thin(mids):
+    """At most MAX_INTERMEDIATE of the places on the way, an even sample in travel order."""
+    if len(mids) <= MAX_INTERMEDIATE:
+        return list(mids)
+    step = len(mids) / MAX_INTERMEDIATE
+    return [mids[int(i * step)] for i in range(MAX_INTERMEDIATE)]
+
+
 def _arm_spoke(arm, ll, anchor_ll, namer, town):
     """One spoke from one arm: `arm[0]` is where the bus leaves the town, the rest is
     its road out, in travel order. None when the arm names nowhere 1 km or more out.
@@ -1003,10 +1011,7 @@ def _arm_spoke(arm, ll, anchor_ll, namer, town):
     # (Ramsey->St Ives listed ten), which overflows the spoke and collides with the
     # neighbouring one; s3-config.md's crowded-radial recipe explicitly includes
     # "thin the intermediate stops". Keep the terminus plus an even sample.
-    if len(places) > MAX_INTERMEDIATE + 1:
-        mids = places[:-1]
-        step = len(mids) / MAX_INTERMEDIATE
-        places = [mids[int(i * step)] for i in range(MAX_INTERMEDIATE)] + [places[-1]]
+    places = _thin(places[:-1]) + [places[-1]]
     places = [p if sure[p] else f"{p} <check>" for p in places]
     bearing = _bearing(anchor_ll[0], anchor_ll[1], ll[end][0], ll[end][1])
     return {"label": places[-1], "stops": places, "bearing": round(bearing),
@@ -1652,6 +1657,7 @@ def corridors_with_shared(variants, shared):
     return cfg
 
 
+SPLIT_MAX_SPOKES = 10    # past this, spokes split by road are joined again
 SAME_DEST_DEG = 60       # one destination's spokes this close in bearing share one box
 
 
@@ -1699,7 +1705,46 @@ def local_loops(order, externals, descs, town):
     return out
 
 
-def one_box_per_destination(externals):
+def _on_the_way(e):
+    """Every named place the spoke's bus calls at before its destination, in travel order and
+    before any thinning. A spoke built without `_called` has only its ticks to go by."""
+    return [p for p in (e.get("_called") or e["stops"]) if p != e["label"] and "<check>" not in p]
+
+
+def _common(members):
+    """The places on the way that EVERY member calls at, in the first member's order."""
+    return [p for p in _on_the_way(members[0]) if all(p in _on_the_way(m) for m in members[1:])]
+
+
+def _by_road(members):
+    """One destination's spokes, grouped by the road they take -> [[spoke, ...], ...].
+
+    Buses share a spoke only while they have a place on the way in common, so that the shared
+    spoke still has something to say (claude-skills #475). St Ives' 9 by the Hemingfords and B
+    by Wyton Airfield have none, and one spoke for both named nothing. A bus with no named place
+    on the way joins only others like it: St Neots' 905 took Cambourne off the 18's spoke. A
+    route's second arm stays with its first, one badge not two."""
+    groups = []
+    for m in members:
+        mine = next((g for g in groups if any(x["route"] == m["route"] for x in g)), None)
+        if mine is None:
+            way = _on_the_way(m)
+            fits = [(len(set(_common(g)) & set(way)), -i) for i, g in enumerate(groups)
+                    if (set(_common(g)) & set(way)) or (not way and not any(map(_on_the_way, g)))]
+            mine = groups[-max(fits)[1]] if fits else None
+        if mine is None:
+            groups.append([m])
+        else:
+            mine.append(m)
+    return groups
+
+
+def _rejoin_cost(a, b):
+    """How many ticks the sheet loses if these two spokes become one."""
+    return len(_thin(_common(a))) + len(_thin(_common(b))) - len(_thin(_common(a + b)))
+
+
+def one_box_per_destination(externals, limit=SPLIT_MAX_SPOKES):
     """Every spoke that names the same destination becomes ONE -> (externals, kept_apart).
 
     THE FAULT. A drafted external sheet drew one spoke per route per road out, so a
@@ -1719,7 +1764,9 @@ def one_box_per_destination(externals):
         route order (externals arrive in that order), so the spoke keeps the colour
         the lead has on the internal sheet.
       * `stops`: only the places EVERY service on the spoke calls at, in the lead's
-        order, then the destination. A tick on a spoke with four badges says all four
+        order, then the destination. Compared on the full lists and thinned afterwards:
+        two lists thinned first can share nothing though the buses share six places
+        (Craven Arms' X81 and x81 to Newtown). A tick on a spoke with four badges says all four
         buses stop there; the union would put Chaddesden on the 9's road. The place
         radial goes further and draws no ticks on a multi-route spoke.
       * `bearing`: the circular mean of the members'. `_legs` keeps each member's
@@ -1730,6 +1777,11 @@ def one_box_per_destination(externals):
     the grounds that merging would be an unfounded claim. That was about drawing two
     roads as one ROAD; a box is a destination, and a spoke with two badges and only
     the shared ticks says no more than that both buses go there.
+
+    NOT WHEN THE BUSES TAKE DIFFERENT ROADS (claude-skills #475). Buses with no place on
+    the way in common get a spoke each to the same destination; see _by_road(). On a sheet
+    that would pass `limit` the splits that lose fewest ticks are joined again; main() lowers
+    it where the sheet drawn has no room for its panels (rejoin_until_it_fits).
 
     NOT WHEN THE NAME LIES ON TWO SIDES OF TOWN. A destination is one place, so its
     spokes leave in roughly one direction; members join only within SAME_DEST_DEG
@@ -1777,31 +1829,68 @@ def one_box_per_destination(externals):
                 e["stops"] = [p for p in e["stops"][:-1] if p != o] + [o]
             apart.append(f"{label}: two sides of town, so each box takes its own end's name: "
                          f"{', '.join(owns)}")
+    roads = {id(b): _by_road(b["members"]) for b in out if "members" in b}
+    while len(out) - len(roads) + sum(map(len, roads.values())) > limit:
+        pairs = [(_rejoin_cost(g[i], g[j]), n, i, j) for n, g in enumerate(roads.values())
+                 for i in range(len(g)) for j in range(i + 1, len(g))]
+        if not pairs:
+            break
+        _cost, n, i, j = min(pairs)
+        g = list(roads.values())[n]
+        order = [id(m) for m in next(x for x in out if id(x) == list(roads)[n])["members"]]
+        g[i] = sorted(g[i] + g.pop(j), key=lambda m: order.index(id(m)))     # the lead is still the first in route order
     result = []
     for item in out:
-        if not isinstance(item, dict) or "members" not in item:
+        if "members" not in item:
             result.append(item)
             continue
-        lead, members = item["entry"], item["members"]
-        if len(members) == 1:
-            result.append(lead)
-            continue
-        routes = []
-        for m in members:
-            for r in (m.get("routes") or [m["route"]]):
-                if r not in routes:
-                    routes.append(r)
-        on_every = [p for p in lead["stops"][:-1]
-                    if all(p in m["stops"][:-1] for m in members)]
-        merged = {**lead, "bearing": _mean_bearing(item["_bearings"]),
-                  "stops": on_every + [lead["label"]],
-                  "_legs": [(m["route"], m.get("_from"), m.get("_to")) for m in members]}
-        if len(routes) > 1:
-            merged["routes"] = routes
-        else:
-            merged.pop("routes", None)
-        result.append(merged)
+        for members in roads[id(item)]:
+            result.append(_one_spoke(members))
     return result, apart
+
+
+def sheet_refused(verdict):
+    """Would the sheet spread_choice.js chose be refused? True when a box or badge lies under a
+    panel, or a panel found no room and was left off."""
+    d = verdict.get(verdict.get("choice") or "") or {}
+    return bool(d.get("silent") or d.get("blocked"))
+
+
+def rejoin_until_it_fits(n_spokes, spokes_at, verdict_on):
+    """The split spokes with the cheapest splits joined again, one at a time, until the sheet is
+    not refused -> (spokes, verdict), or None when joining does not help.
+
+    A spoke more can take the room a panel needs: Latchingdon's ninth put the Operators panel
+    over Chelmsford, and Whitley's left no place for "How to use this map", so two places that
+    had sheets lost them (claude-skills #475). None keeps the split sheet: it was not the splits."""
+    for limit in range(n_spokes - 1, 0, -1):
+        spokes = spokes_at(limit)
+        if len(spokes) > limit:
+            return None                      # nothing left to join
+        v = verdict_on(spokes)
+        if v.get("choice") and not sheet_refused(v):
+            return spokes, v
+    return None
+
+
+def _one_spoke(members):
+    """The spoke these entries share, or the entry itself when it is alone."""
+    lead = members[0]
+    if len(members) == 1:
+        return lead
+    routes = []
+    for m in members:
+        for r in (m.get("routes") or [m["route"]]):
+            if r not in routes:
+                routes.append(r)
+    merged = {**lead, "bearing": _mean_bearing([m["bearing"] for m in members]),
+              "stops": _thin(_common(members)) + [lead["label"]],
+              "_legs": [(m["route"], m.get("_from"), m.get("_to")) for m in members]}
+    if len(routes) > 1:
+        merged["routes"] = routes
+    else:
+        merged.pop("routes", None)
+    return merged
 
 
 def decollide_bearings(spokes, min_gap=20):
@@ -3565,7 +3654,7 @@ def main():
                 externals.append({"route": r, "label": arm["label"], "days": svc.get("days", ""),
                                   "bearing": arm["bearing"], "side": "up", "stops": arm["stops"],
                                   "_from": arm["fromStop"], "_to": arm["toStop"],
-                                  "_own": arm.get("endOwn")})
+                                  "_own": arm.get("endOwn"), "_called": arm.get("called")})
                 if "<check>" in arm["label"]:
                     unnamed.append(f"external spoke {r} -> {arm['label']}")
             drawn = {arm["label"] for arm in arms[1:]}
@@ -3626,6 +3715,7 @@ def main():
     # One box per destination, AFTER the variant merge (a bundled member is no badge)
     # and BEFORE the spread, which must see the true bearings. See the docstring.
     n_spokes = len(externals)
+    by_route = copy.deepcopy(externals)      # for rejoin_until_it_fits(), below
     externals, kept_apart = one_box_per_destination(externals)
     if len(externals) < n_spokes:
         print(f"  one box per destination: {n_spokes} spokes became {len(externals)}")
@@ -3689,20 +3779,23 @@ def main():
             draft["internalDesc"][lead][1] = panel_subtitle(panel_days(facts_by_route.get(lead, {})),
                                                             via_of.get(lead), "", also)
     # Journey times, from the two stops each spoke is drawn between (arm_minutes).
-    times_left = []
-    con = sqlite3.connect(a.db); cur = con.cursor()
-    for e in externals:
-        legs = e.get("_legs") or [(e["route"], e["_from"], e["_to"])]
-        best, whys = box_minutes(legs, lambda r, frm, to: arm_minutes(cur, r, frm, to, ll, namer))
-        if best is not None:
-            e["minutesToDestination"] = best
-        times_left.extend(f"{r} to {e['label']}: {why}" for r, why in whys)
-    con.close()
-    for e in externals:
-        e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None); e.pop("_own", None)
-    for e in externals:
-        if part_week([e["route"], *[r for r in e.get("routes", []) if r != e["route"]]], families, facts_by_route):
-            e["limited"] = True
+    def finish_spokes(spokes):
+        left = []
+        con = sqlite3.connect(a.db); cur = con.cursor()
+        for e in spokes:
+            legs = e.get("_legs") or [(e["route"], e["_from"], e["_to"])]
+            best, whys = box_minutes(legs, lambda r, frm, to: arm_minutes(cur, r, frm, to, ll, namer))
+            if best is not None:
+                e["minutesToDestination"] = best
+            left.extend(f"{r} to {e['label']}: {why}" for r, why in whys)
+        con.close()
+        for e in spokes:
+            e.pop("_from", None); e.pop("_to", None); e.pop("_legs", None); e.pop("_own", None); e.pop("_called", None)
+        for e in spokes:
+            if part_week([e["route"], *[r for r in e.get("routes", []) if r != e["route"]]], families, facts_by_route):
+                e["limited"] = True
+        return left
+    times_left = finish_spokes(externals)
     loops = local_loops(draft.get("panelOrder") or draft.get("routeOrder") or [], externals, draft["internalDesc"], a.town)
     if loops:
         draft["localLoops"] = loops
@@ -3795,13 +3888,29 @@ def main():
     # under the panels (spread_choice.js). The answer is written into routes.json, so a
     # rebuild draws the same sheet. A value already there is somebody's decision.
     if "spokeSpread" not in (draft.get("design") or {}):
-        p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "spread_choice.js"),
-                            "--s2", s2, "--routes", rj, "--json"], capture_output=True, text=True, encoding="utf-8")
-        try:
-            v = json.loads(p.stdout)
-        except ValueError:
-            v = {"choice": None}
-        print(f"  spokeSpread: {v.get('choice') or 'not chosen (' + (p.stderr.strip().splitlines() or ['no answer'])[-1] + ')'}")
+        def drawn_both_ways(spokes):
+            with open(rj, "w", encoding="utf-8") as fh:
+                json.dump({**draft, "external": spokes}, fh, indent=2, ensure_ascii=False)
+            p = subprocess.run([shutil.which("node") or "node", os.path.join(HERE, "spread_choice.js"),
+                                "--s2", s2, "--routes", rj, "--json"], capture_output=True, text=True, encoding="utf-8")
+            try:
+                return json.loads(p.stdout)
+            except ValueError:
+                return {"choice": None, "why": (p.stderr.strip().splitlines() or ["no answer"])[-1]}
+
+        def spokes_at(limit):
+            spokes = decollide_bearings(one_box_per_destination(copy.deepcopy(by_route), limit)[0])
+            finish_spokes(spokes)
+            return spokes
+        v = drawn_both_ways(draft["external"])
+        if sheet_refused(v):
+            fits = rejoin_until_it_fits(len(draft["external"]), spokes_at, drawn_both_ways)
+            if fits:
+                print(f"  {len(draft['external'])} spokes leave no room for the panels: joined again to {len(fits[0])}")
+                draft["external"], v = fits
+            with open(rj, "w", encoding="utf-8") as fh:
+                json.dump(draft, fh, indent=2, ensure_ascii=False)
+        print(f"  spokeSpread: {v.get('choice') or 'not chosen (' + v.get('why', 'no answer') + ')'}")
         if v.get("choice") == "spread":
             draft.setdefault("design", {})["spokeSpread"] = True
             json.dump(draft, open(rj, "w", encoding="utf-8"), indent=2, ensure_ascii=False)

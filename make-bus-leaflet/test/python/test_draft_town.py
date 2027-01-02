@@ -1658,6 +1658,59 @@ class OneBoxPerDestination(unittest.TestCase):
         (box,), _ = dt.one_box_per_destination(ex)
         self.assertEqual((box.get("routes"), box["stops"]), (None, ["Ely"]))
 
+    def test_buses_with_no_place_in_common_get_a_spoke_each(self):
+        # claude-skills #475: St Ives' 9 and B, and St Neots' 18 beside the 905, which names nowhere
+        ex = [self.ext("9", "Huntingdon", 260, ["Hemingford Grey", "Godmanchester"]),
+              self.ext("B", "Huntingdon", 290, ["Wyton Airfield", "Hartford Hill"]),
+              self.ext("905", "Huntingdon", 275, [])]
+        out, apart = dt.one_box_per_destination(ex)
+        self.assertEqual([(e["route"], e["bearing"], e["stops"]) for e in out],
+                         [(e["route"], e["bearing"], e["stops"]) for e in ex])
+        self.assertTrue(all("routes" not in e for e in out))
+        self.assertEqual(apart, [])
+
+    def test_the_shared_places_are_compared_before_they_are_thinned(self):
+        # Craven Arms to Newtown: two thinned lists with nothing in common, six places shared
+        long = ["Long Meadowend", "Aston", "Clunton", "Bishops Castle", "Lydham", "Churchstoke",
+                "Montgomery", "Pentrehyling"]
+        short = [p for p in long if p not in ("Long Meadowend", "Clunton")]
+        ex = [self.ext("X81", "Newtown", 0, long[::2], _called=long + ["Newtown"]),
+              self.ext("x81", "Newtown", 5, short[1::2], _called=short + ["Newtown"])]
+        (box,), _ = dt.one_box_per_destination(ex)
+        self.assertEqual(box["stops"], ["Aston", "Bishops Castle", "Churchstoke", "Montgomery", "Newtown"])
+
+    def test_a_crowded_sheet_joins_the_split_that_costs_least(self):
+        fill = [self.ext(f"F{i}", f"Town{i}", i * 30, []) for i in range(dt.SPLIT_MAX_SPOKES - 3)]
+        ex = fill + [self.ext("1", "Ely", 0, ["A", "B"]), self.ext("2", "Ely", 9, ["C", "D"]),
+                     self.ext("3", "March", 90, ["E"]), self.ext("4", "March", 99, [])]
+        out, _ = dt.one_box_per_destination(ex)
+        self.assertEqual(len(out), dt.SPLIT_MAX_SPOKES)
+        self.assertEqual([e.get("routes") for e in out[-3:]], [None, None, ["3", "4"]])
+
+    def test_splits_are_joined_until_the_sheet_is_not_refused(self):
+        # Latchingdon and Whitley: the extra spoke took the room a panel needed
+        seen = []
+
+        def verdict(spokes):
+            seen.append(len(spokes))
+            bad = len(spokes) > 7
+            return {"choice": "spread", "spread": {"silent": [], "blocked": int(bad)}}
+        spokes, v = dt.rejoin_until_it_fits(9, lambda n: ["s"] * max(n, 6), verdict)
+        self.assertEqual((len(spokes), seen, dt.sheet_refused(v)), (7, [8, 7], False))
+
+    def test_when_joining_does_not_help_the_split_sheet_is_kept(self):
+        bad = {"choice": "plain", "plain": {"silent": ["spoke-under-panel"], "blocked": 0}}
+        self.assertTrue(dt.sheet_refused(bad))
+        self.assertIsNone(dt.rejoin_until_it_fits(9, lambda n: ["s"] * max(n, 8), lambda s: bad))
+
+    def test_spokes_joined_again_keep_route_order(self):
+        # Marple to Stockport: 358 and 384 by Offerton, 383 by Bredbury, joined again on a full sheet
+        fill = [self.ext(f"F{i}", f"Town{i}", i * 30, []) for i in range(dt.SPLIT_MAX_SPOKES)]
+        ex = fill + [self.ext("358", "Stockport", 300, ["Offerton"]), self.ext("383", "Stockport", 305, ["Bredbury"]),
+                     self.ext("384", "Stockport", 302, ["Offerton"])]
+        out, _ = dt.one_box_per_destination(ex)
+        self.assertEqual(out[-1]["routes"], ["358", "383", "384"])
+
     def test_one_name_on_opposite_sides_of_town_stays_two_boxes_and_says_so(self):
         ex = [self.ext("7", "Newport", 10, []), self.ext("8", "Newport", 170, [])]
         out, apart = dt.one_box_per_destination(ex)

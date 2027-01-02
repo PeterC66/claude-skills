@@ -703,3 +703,15 @@ Soham was built from scratch on 2026-09-24 (buses-data `3d085dc6`), and each of 
 **The town's own locality decides what gives way, and NaPTAN draws localities loosely.** The first build did not move at all: two stops filed under St Ives sat 2 mm inside the edge the frame had to give up. So a stop needs only 1 mm of room, and the town's own edge stops may go where the moved frame shows no fewer of the town's stops altogether. St Neots' 61 is shown by that second rule.
 
 **A name placed last loses to whatever is already there.** The park and ride's name first found no room, because the guided busway's street name had taken it. What matters most is placed first: `nameStops()` runs before street names and badges. Reserving the space is not enough for what follows: the labeller's last-resort pass prints a destination over reserved space, and at Nether Poppleton it put "to Askham Bryan" on "Poppleton Bar Park & Ride". So a printed name is also in `LAB.printed`, which no pass may cover.
+
+## A shared spoke that named nothing on the way (engine 1.2.23, 2027-01-02, #475)
+
+**One box per destination hid where the buses go.** A shared spoke names only the places every bus on it calls at. St Ives' 9 goes to Huntingdon by the Hemingfords and its B by Wyton Airfield, so their spoke named nothing. On 57 sample places, 39 had a shared spoke that lost a place and 26 had one that was blank. Buses now share a spoke only while they have a place on the way in common. A bus with no named place on the way shares only with others like it: St Neots' 905 had taken Cambourne off the 18's spoke. Destinations can therefore be printed in more than one box, each with its own road, time and days.
+
+**Two lists thinned first can share nothing.** Each bus's list was cut to four places before the lists were compared, so Craven Arms' X81 and x81 to Newtown shared six places and showed none. Compare the full lists, then thin.
+
+**An extra spoke can cost a place its sheet.** Seven towns looked right. In a sample of 86, Latchingdon's ninth spoke put the Operators panel over Chelmsford, and Whitley's left no room for "How to use this map", which stops the build. Both had sheets before. So the drafter draws the sheet and, where it would be refused, joins the cheapest splits again until it is not (`rejoin_until_it_fits`).
+
+**The sheet has a limit.** Past `SPLIT_MAX_SPOKES` the splits that lose the fewest names are joined again, so Marple's Stockport spoke still names nothing. One shared place is enough to share a spoke: Windsor's 37 and 103 to High Wycombe have only Loudwater in common.
+
+**Keeping names off the lines costs names.** More spokes put a few names across a neighbouring line. Giving the outside sheet's names the inside sheet's ink limit (`maxInk` 0.02) was tried on 70 saved sheets and dropped: it cleared all 15 and lost 18 more names. A name over a line has a white edge and can be read; a missing one cannot.

@@ -1740,8 +1740,8 @@ MUTATIONS = [
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "the intermediates are never thinned, so the ten hamlets between Ramsey and St Ives overflow the spoke and collide with its neighbour",
-     "find": '    if len(places) > MAX_INTERMEDIATE + 1:',
-     "to": '    if False:'},
+     "find": '    if len(mids) <= MAX_INTERMEDIATE:',
+     "to": '    if True:'},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "colliding spokes are left where they are, so Ramsey's 303 and 305 -- both Huntingdon, both bearing 201 -- print as one unreadable stack",
@@ -2247,8 +2247,49 @@ MUTATIONS = [
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "a shared spoke ticks every member's villages, so Chaddesden is drawn on the 9's road to Derby",
-     "find": "                    if all(p in m[\"stops\"][:-1] for m in members)]",
-     "to": "                    if any(p in m[\"stops\"][:-1] for m in members)]"},
+     "find": "if all(p in _on_the_way(m) for m in members[1:])]",
+     "to": "if any(p in _on_the_way(m) for m in members)]"},
+
+    # engine 1.2.23, claude-skills #475
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "buses on different roads to one place share a spoke again, so St Ives' 9 and B name nothing on the way",
+     "find": "    roads = {id(b): _by_road(b[\"members\"]) for b in out if \"members\" in b}",
+     "to": "    roads = {id(b): [b[\"members\"]] for b in out if \"members\" in b}"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a bus with no named place on the way joins any spoke, so St Neots' 905 takes Cambourne off the 18's",
+     "find": "or (not way and not any(map(_on_the_way, g)))]",
+     "to": "or not way]"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the places are thinned before they are compared, so Craven Arms' buses to Newtown share six and name none",
+     "find": "    return [p for p in (e.get(\"_called\") or e[\"stops\"]) if",
+     "to": "    return [p for p in e[\"stops\"] if"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a crowded sheet is split without limit, so Windsor is drawn with 13 spokes",
+     "find": "sum(map(len, roads.values())) > limit:",
+     "to": "sum(map(len, roads.values())) > limit + 99:"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a panel left off for want of room is not read as a refusal, so Whitley's splits stay and it has no sheet",
+     "find": "    return bool(d.get(\"silent\") or d.get(\"blocked\"))",
+     "to": "    return bool(d.get(\"silent\"))"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "the first rejoined sheet is taken though it is refused too",
+     "find": "        if v.get(\"choice\") and not sheet_refused(v):",
+     "to": "        if v.get(\"choice\"):"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "a crowded sheet joins the split that costs most, and hides the most places",
+     "find": "        _cost, n, i, j = min(pairs)",
+     "to": "        _cost, n, i, j = max(pairs)"},
+
+    {"suite": "test_draft_town.py", "file": "draft_town.py",
+     "what": "spokes joined again lose route order, so the badges and the lead's colour change",
+     "find": "        g[i] = sorted(g[i] + g.pop(j), key=lambda m: order.index(id(m)))",
+     "to": "        g[i] = g[i] + g.pop(j)"},
 
     {"suite": "test_draft_town.py", "file": "draft_town.py",
      "what": "the shared spoke's bearing is an arithmetic mean, so spokes at 350 and 20 degrees point south",
